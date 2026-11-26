@@ -1,57 +1,57 @@
 # Poe Trade Search
 
-Path of Exile 아이템 위에서 Ctrl+C 하면 커서 옆에 팝업이 떠서 시세를 바로 보여주는 Windows 도구.
-[phiDelPark/PoeTradeSearch](https://github.com/phiDelPark/PoeTradeSearch)를 C++ / Qt 6로 다시 만들었음.
+Path of Exile 아이템 위에서 Ctrl+C를 누르면 커서 옆에 팝업을 띄워 시세를 바로 보여 주는 Windows 도구입니다.
+[phiDelPark/PoeTradeSearch](https://github.com/phiDelPark/PoeTradeSearch)를 C++ / Qt 6로 다시 만들었습니다.
 
 ## 기능
 
-- PoE1 / PoE2, 한국어(카카오) / 영어(글로벌) 클라이언트 지원
-- 아이템 옵션을 거래소 검색 조건으로 자동 변환 (수치 완화, pseudo 합산, 프리셋, 타락·두 번 타락·삿된)
-- 시세 추정가 + 매물 목록. 화폐·조각처럼 교환 가능한 템은 일괄 교환 시세로 보여줌
-- 기본으로 즉시 구입 매물 중 카오스/신성(PoE2는 엑잘티드/신성)으로 올린 것만 봄. 색채 같은 잡화폐 매물은 걸러짐 (설정에서 변경)
-- 직전 아이템과 비교, "거래소에서 찾기"로 브라우저 열기
+- PoE1 / PoE2, 한국어(카카오) / 영어(글로벌) 클라이언트를 지원합니다.
+- 아이템 옵션을 거래소 검색 조건으로 자동 변환합니다 (수치 완화, pseudo 합산, 프리셋, 타락·두 번 타락·삿된).
+- 시세 추정가와 매물 목록을 보여 줍니다. 화폐·조각처럼 교환 가능한 아이템은 일괄 교환 시세를 보여 줍니다.
+- 기본으로 즉시 구입 매물 중 카오스 오브/신성한 오브(PoE2는 엑잘티드 오브/신성한 오브)로 가격을 올린 매물만 봅니다. 색채의 오브 같은 다른 화폐로 올린 매물은 제외되며, 설정에서 바꿀 수 있습니다.
+- 직전 아이템과 비교하고, "거래소에서 찾기"로 브라우저에서 바로 열 수 있습니다.
 - 채팅 매크로: F2 `/hideout`, F4 `/exit`
-- 거래소 요청 제한 지킴 (연타해도 IP 차단 안 먹음)
+- 거래소 요청 제한을 지키므로 연속으로 검색해도 IP가 차단되지 않습니다.
 
 ## 설치
 
-[Releases](https://github.com/XzP9myVYk6/poe-trade-search/releases)에서 받으면 됨.
+[Releases](https://github.com/XzP9myVYk6/poe-trade-search/releases)에서 받을 수 있습니다.
 
-- `PoeTradeSearch-Setup.exe`: 설치 파일 (권장). 관리자 권한 없이 깔림
-- `PoeTradeSearch-win64.zip`: 포터블. 아무 폴더에 풀고 `PoeTradeSearch.exe` 실행
+- `PoeTradeSearch-Setup.exe`: 설치 파일 (권장). 관리자 권한 없이 설치됩니다.
+- `PoeTradeSearch-win64.zip`: 포터블 버전. 원하는 폴더에 압축을 풀고 `PoeTradeSearch.exe`를 실행하세요.
 
-처음 실행할 때 Windows SmartScreen 경고가 뜰 수 있음. 코드 서명이 안 돼 있어서 그런 거고 "추가 정보 → 실행" 누르면 됨.
+처음 실행할 때 Windows SmartScreen 경고가 나타날 수 있습니다. 코드 서명이 되어 있지 않아서 나타나는 경고이며, "추가 정보 → 실행"을 누르면 됩니다.
 
 ## 사용법
 
-1. 프로그램을 켜면 트레이에 아이콘이 생김
-2. 게임에서 아이템에 마우스를 올리고 Ctrl+C
-3. 팝업에서 시세 확인. 창 바깥을 클릭하면 닫히고, 트레이 아이콘을 누르면 다시 열림
+1. 프로그램을 실행하면 트레이에 아이콘이 생깁니다.
+2. 게임에서 아이템에 마우스를 올리고 Ctrl+C를 누릅니다.
+3. 팝업에서 시세를 확인합니다. 창 바깥을 클릭하면 닫히고, 트레이 아이콘을 누르면 다시 열립니다.
 
-단축키와 옵션은 트레이 아이콘 우클릭 → 설정에서 바꿈.
-게임을 관리자 권한으로 실행했으면 이 프로그램도 관리자로 실행해야 단축키가 먹음.
+단축키와 옵션은 트레이 아이콘 우클릭 → 설정에서 바꿀 수 있습니다.
+게임을 관리자 권한으로 실행했다면 이 프로그램도 관리자 권한으로 실행해야 단축키가 동작합니다.
 
 ## 업데이트
 
-새 버전이 나오면 트레이 알림이 뜨고, 트레이 메뉴 "업데이트 설치"로 바로 업데이트됨.
-설정에서 자동 설치나 확인 안 함으로 바꿀 수 있음. 설정과 캐시(`data\` 폴더)는 업데이트해도 그대로 남음.
+새 버전이 나오면 트레이 알림이 표시되고, 트레이 메뉴의 "업데이트 설치"로 바로 업데이트할 수 있습니다.
+설정에서 자동 설치 또는 확인 안 함으로 바꿀 수 있습니다. 설정과 캐시(`data\` 폴더)는 업데이트해도 그대로 유지됩니다.
 
 ## 빌드
 
-Qt 6.5+, CMake 3.21+ 필요.
+Qt 6.5 이상, CMake 3.21 이상이 필요합니다.
 
 ```bat
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
 cmake --build build
 ```
 
-테스트, 릴리즈 방법, 코드 구조는 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)에 있음.
+테스트, 릴리즈 방법, 코드 구조는 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)를 참고하세요.
 
 ## 라이선스
 
-GPL-3.0. 원본이 GPL-3.0이라 같은 라이선스를 씀.
+GPL-3.0입니다. 원본이 GPL-3.0이므로 같은 라이선스를 따릅니다.
 
 - 시세 데이터: GGG / 카카오 공식 거래소 API
 - 옵션 매칭 데이터: [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade), [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (MIT)
 
-이 프로젝트는 Grinding Gear Games나 Kakao Games와 관계없음.
+이 프로젝트는 Grinding Gear Games 및 Kakao Games와 관계가 없습니다.
