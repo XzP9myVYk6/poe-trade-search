@@ -2230,6 +2230,75 @@ private slots:
         QVERIFY(!activeStat(query, "explicit.stat_2901986750").isEmpty());
     }
 
+    void headerBadgeFiltersQuery()
+    {
+        ParsedItem item;
+        item.game = Game::Poe1;
+        item.isGear = true;
+        item.rarityId = QStringLiteral("rare");
+        item.fractured = true;
+        item.searing = true;
+        item.tangled = true;
+        auto st = defaultFilterState(item);
+        const auto miscFilters = [&] {
+            return searchFilters(searchQuery(item, st, false), "misc_filters");
+        };
+        const auto optionValue = [](const QJsonObject& filters, const QString& key) {
+            return filters.value(key).toObject().value(QStringLiteral("option")).toString();
+        };
+        const auto enabled = QStringLiteral("true");
+        const auto fracture = QStringLiteral("fractured_item");
+        const auto searing = QStringLiteral("searing_item");
+        const auto tangled = QStringLiteral("tangled_item");
+        const auto synthesised = QStringLiteral("synthesised_item");
+
+        QVERIFY(st.searing && st.tangled);
+        QVERIFY(!st.fractured && !st.notFractured);
+        auto misc = miscFilters();
+        QCOMPARE(optionValue(misc, searing), enabled);
+        QCOMPARE(optionValue(misc, tangled), enabled);
+        QVERIFY(!misc.contains(fracture));
+
+        st.searing = false;
+        misc = miscFilters();
+        QVERIFY(!misc.contains(searing));
+        QCOMPARE(optionValue(misc, tangled), enabled);
+
+        st.searing = true;
+        st.tangled = false;
+        misc = miscFilters();
+        QCOMPARE(optionValue(misc, searing), enabled);
+        QVERIFY(!misc.contains(tangled));
+
+        st.fractured = true;
+        for (const auto game : {Game::Poe1, Game::Poe2}) {
+            item.game = game;
+            QCOMPARE(optionValue(miscFilters(), fracture), enabled);
+        }
+
+        item.game = Game::Poe1;
+        applyPreset(item, Preset::Base, 10, &st);
+        QVERIFY(st.searing && st.tangled);
+        QVERIFY(!st.fractured && !st.notFractured);
+
+        item.fractured = false;
+        item.searing = false;
+        item.tangled = false;
+        item.synthesised = true;
+        st = defaultFilterState(item);
+        QVERIFY(st.synthesised);
+        QCOMPARE(optionValue(miscFilters(), synthesised), enabled);
+        st.synthesised = false;
+        QVERIFY(!miscFilters().contains(synthesised));
+
+        item.synthesised = false;
+        st = defaultFilterState(item);
+        QVERIFY(st.notFractured);
+        QCOMPARE(optionValue(miscFilters(), fracture), QStringLiteral("false"));
+        st.fractured = true;
+        QCOMPARE(optionValue(miscFilters(), fracture), enabled);
+    }
+
     void specialItemQuery()
     {
         if (!haveData)

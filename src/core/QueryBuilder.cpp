@@ -404,7 +404,9 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
     if (it.game == Game::Poe1 && !it.foil && st.rarity == QStringLiteral("unique"))
         fs.add(QStringLiteral("foil_variation"), option(QStringLiteral("none")));
     const bool hasFractureToggle = (it.isGear || it.isJewel) && nonUnique;
-    if (!it.fractured && (st.notFractured || (gear && st.exact && !hasFractureToggle)))
+    if (st.fractured)
+        fs.add(QStringLiteral("fractured_item"), option(QStringLiteral("true")));
+    else if (!it.fractured && (st.notFractured || (gear && st.exact && !hasFractureToggle)))
         fs.add(QStringLiteral("fractured_item"), option(QStringLiteral("false")));
     if (st.synthesised && it.game == Game::Poe1)
         fs.add(QStringLiteral("synthesised_item"), option(QStringLiteral("true")));
