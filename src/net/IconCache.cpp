@@ -84,6 +84,9 @@ void IconCache::get(const QString& url, std::function<void(const QString&)> cb)
         return; // 이미 받는 중
 
     QNetworkRequest req{QUrl(abs)};
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("PoeTradeSearchQt/%1").arg(QStringLiteral(PTS_VERSION)));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(10000);
     QNetworkReply* r = m_nam->get(req);
     connect(r, &QNetworkReply::finished, this, [this, r, abs, f]() {
