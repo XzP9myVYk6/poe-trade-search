@@ -1,10 +1,10 @@
 name: build
 
-# master 푸시/PR: Windows 빌드 + 테스트 (결과물은 Actions 아티팩트)
+# main 푸시/PR: Windows 빌드 + 테스트 (결과물은 Actions 아티팩트)
 # v* 태그 푸시: 위에 더해 GitHub Release 생성 -> 앱 자동 업데이트가 이걸 받음
 on:
   push:
-    branches: [master]
+    branches: [main]
     tags: ['v*']
   pull_request:
   workflow_dispatch:
