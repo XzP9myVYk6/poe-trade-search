@@ -11,10 +11,12 @@
 #include "ui/SettingsDialog.h"
 #include "ui/UiChoices.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
@@ -238,6 +240,150 @@ private slots:
         QVERIFY2(popup.height() > before, qPrintable(QStringLiteral("height %1 -> %2").arg(before).arg(popup.height())));
         QVERIFY2(scroll->height() >= scroll->maximumHeight() - 2,
                  qPrintable(QStringLiteral("scroll %1 / max %2").arg(scroll->height()).arg(scroll->maximumHeight())));
+    }
+
+    // 헤더 배지: 분열/결합은 양쪽, 엘드리치는 하나씩 나눠서. 누르면 검색 조건을 켜고 끔
+    void headerBadgeTogglesAndSymmetry()
+    {
+        GameDb gdb;
+        Config cfg = Config::defaults();
+        auto gear = [](const QString& name) {
+            ParsedItem it;
+            it.game = Game::Poe1;
+            it.lang = Lang::Ko;
+            it.rarityId = QStringLiteral("rare");
+            it.rarityText = QStringLiteral("희귀");
+            it.name = name;
+            it.type = QStringLiteral("반지");
+            it.rawType = it.type;
+            it.isGear = true;
+            return it;
+        };
+        auto buttons = [](MainPopup& p, const QString& name, const QString& side = QString()) {
+            QList<QToolButton*> out;
+            for (QToolButton* b : p.findChildren<QToolButton*>(name)) {
+                if (side.isEmpty() || b->property("badgeSide").toString() == side)
+                    out << b;
+            }
+            return out;
+        };
+
+        // 1) 분열 + 작열 + 포식자: 왼쪽 [분열, 작열] / 오른쪽 [포식자, 분열]
+        {
+            MainPopup popup(m_kw);
+            ParsedItem it = gear(QStringLiteral("경악의 손바닥"));
+            it.fractured = it.searing = it.tangled = true;
+            popup.showItem(it, &gdb, cfg, Lang::Ko);
+            const auto frac = buttons(popup, QStringLiteral("badgeBtn_fractured"));
+            QCOMPARE(frac.size(), 2);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_fractured"), QStringLiteral("left")).size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_fractured"), QStringLiteral("right")).size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_searing")).size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_searing"), QStringLiteral("left")).size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_tangled")).size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_tangled"), QStringLiteral("right")).size(), 1);
+            for (QLabel* l : popup.findChildren<QLabel*>())
+                QVERIFY2(l->isHidden() || l->text() != QStringLiteral("엘드리치"), "old eldritch row still shown");
+            // 바깥 = 분열, 안쪽 = 작열 / 포식자
+            QWidget* leftBox = buttons(popup, QStringLiteral("badgeBtn_searing")).first()->parentWidget();
+            QWidget* rightBox = buttons(popup, QStringLiteral("badgeBtn_tangled")).first()->parentWidget();
+            QCOMPARE(leftBox->layout()->itemAt(0)->widget()->objectName(), QStringLiteral("badgeBtn_fractured"));
+            QCOMPARE(rightBox->layout()->itemAt(1)->widget()->objectName(), QStringLiteral("badgeBtn_fractured"));
+            QCOMPARE(leftBox->width(), rightBox->width());
+
+            ItemFilterState st = popup.searchSnapshot().state;
+            QVERIFY(st.searing);
+            QVERIFY(st.tangled);
+            QVERIFY(!st.fractured);
+
+            QSignalSpy spy(&popup, &MainPopup::priceFiltersChanged);
+            buttons(popup, QStringLiteral("badgeBtn_searing")).first()->click();
+            st = popup.searchSnapshot().state;
+            QVERIFY(!st.searing);
+            QVERIFY(st.tangled);
+            QCOMPARE(spy.count(), 1);
+            QVERIFY(!buttons(popup, QStringLiteral("badgeBtn_searing")).first()->isChecked());
+
+            buttons(popup, QStringLiteral("badgeBtn_tangled")).first()->click();
+            st = popup.searchSnapshot().state;
+            QVERIFY(!st.tangled);
+            QVERIFY(!st.searing);
+
+            frac[0]->click();
+            QVERIFY(popup.searchSnapshot().state.fractured);
+            QVERIFY(frac[0]->isChecked());
+            QVERIFY(frac[1]->isChecked());
+            frac[1]->click();
+            QVERIFY(!popup.searchSnapshot().state.fractured);
+            QVERIFY(!frac[0]->isChecked());
+            QVERIFY(!frac[1]->isChecked());
+            QCOMPARE(spy.count(), 4);
+        }
+
+        // 2) 결합만: 양쪽에 결합, 결합 체크와 같이 움직임
+        {
+            MainPopup popup(m_kw);
+            ParsedItem it = gear(QStringLiteral("괴로운 나뭇가지"));
+            it.synthesised = true;
+            popup.showItem(it, &gdb, cfg, Lang::Ko);
+            const auto syn = buttons(popup, QStringLiteral("badgeBtn_synthesised"));
+            QCOMPARE(syn.size(), 2);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_synthesised"), QStringLiteral("left")).size(), 1);
+            QVERIFY(popup.searchSnapshot().state.synthesised);
+            QCheckBox* special = nullptr;
+            for (QCheckBox* c : popup.findChildren<QCheckBox*>()) {
+                if (c->text() == QStringLiteral("결합"))
+                    special = c;
+            }
+            QVERIFY(special);
+            QVERIFY(special->isChecked());
+
+            syn[1]->click();
+            QVERIFY(!popup.searchSnapshot().state.synthesised);
+            QVERIFY(!special->isChecked());
+            QVERIFY(!syn[0]->isChecked());
+            special->click();
+            QVERIFY(popup.searchSnapshot().state.synthesised);
+            QVERIFY(syn[0]->isChecked());
+            QVERIFY(syn[1]->isChecked());
+
+            // 3) 아이콘: 중복 없이 한 번만 요청, 붙이면 아이콘 모드
+            const auto sources = popup.badgeIconSources();
+            QCOMPARE(sources.size(), 1);
+            QCOMPARE(sources[0].first, QStringLiteral("synthesised"));
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString png = dir.filePath(QStringLiteral("syn.png"));
+            QPixmap pm(27, 27);
+            pm.fill(Qt::cyan);
+            QVERIFY(pm.save(png));
+            popup.setBadgeSymbol(QStringLiteral("synthesised"), png);
+            for (QToolButton* b : syn) {
+                QVERIFY(!b->icon().isNull());
+                QVERIFY(b->text().isEmpty());
+            }
+        }
+
+        // 4) 영향 둘: 왼쪽 첫째 / 오른쪽 둘째. 배지 <-> 영향 콤보
+        {
+            MainPopup popup(m_kw);
+            ParsedItem it = gear(QStringLiteral("영향 반지"));
+            it.influences = {0, 1};
+            popup.showItem(it, &gdb, cfg, Lang::Ko);
+            const auto a = buttons(popup, QStringLiteral("badgeBtn_infl_0"), QStringLiteral("left"));
+            const auto b = buttons(popup, QStringLiteral("badgeBtn_infl_1"), QStringLiteral("right"));
+            QCOMPARE(a.size(), 1);
+            QCOMPARE(b.size(), 1);
+            QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_infl_0")).size(), 1);
+            QCOMPARE(popup.searchSnapshot().state.influences, (QVector<int>{0, 1}));
+            a[0]->click();
+            QCOMPARE(popup.searchSnapshot().state.influences, (QVector<int>{1}));
+            QVERIFY(!a[0]->isChecked());
+            QVERIFY(b[0]->isChecked());
+            a[0]->click();
+            QCOMPARE(popup.searchSnapshot().state.influences.size(), 2);
+            QVERIFY(a[0]->isChecked());
+        }
     }
 
     // 영향 콤보 항목 앞에 배지와 같은 문양 아이콘이 붙어야 함
