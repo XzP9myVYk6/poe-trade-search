@@ -836,10 +836,10 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
             // 소환장: 값 범위 대신 보조 기술 등급 조건 (data 가 그대로 warrantMode)
             m_range->addItem(QStringLiteral("등급 정확히"), 0);
             m_range->addItem(QStringLiteral("등급 이상"), 1);
-            m_range->addItem(QStringLiteral("등급 이상 (넓게)"), 2);
+            m_range->addItem(QStringLiteral("등급 이상 +"), 2);
             m_range->setCurrentIndex(1);
             m_range->setToolTip(QStringLiteral("체크한 보조 기술 조건: 정확히는 같은 등급만, 이상은 같거나 높은 등급, "
-                                               "넓게는 그중 2개까지 없어도 찾습니다. 보조 기술은 기본으로 꺼져 있으니 "
+                                               "이상 + 는 그중 2개까지 없어도 찾습니다. 보조 기술은 기본으로 꺼져 있으니 "
                                                "값어치 있는 것만 체크해서 좁히세요"));
             m_preset->setVisible(false);
             m_range->setVisible(true);

@@ -381,7 +381,7 @@ private slots:
         for (QComboBox* c : popup.findChildren<QComboBox*>())
             QVERIFY(c->findText(QStringLiteral("베이스")) < 0 || c->isHidden());
         QCOMPARE(range->findText(QStringLiteral("등급 정확히")), 0);
-        QCOMPARE(range->findText(QStringLiteral("등급 이상 (넓게)")), 2);
+        QCOMPARE(range->findText(QStringLiteral("등급 이상 +")), 2);
 
         // 일반 아이템으로 바꾸면 원래 범위 콤보와 프리셋, 버튼 숨김
         ParsedItem ring = w;
