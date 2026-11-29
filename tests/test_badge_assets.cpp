@@ -133,6 +133,71 @@ private slots:
         QCOMPARE(parsed->itemLevel, 87);
         QCOMPARE(parsed->type, QStringLiteral("부여된 마법봉"));
     }
+
+    void parseKoRareBodyArmour6lTriDef()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA not set");
+
+        const QString text = fixture(QStringLiteral("poe1_ko_rare_body_armour_6l_tridef.txt"));
+        QVERIFY(!text.isEmpty());
+
+        ItemParser parser(kw, dbs, &checked);
+        QString err;
+        const auto parsed = parser.parse(text, Game::Poe1, ParseOptions{}, &err);
+        QVERIFY2(parsed.has_value(), qPrintable(err));
+
+        QCOMPARE(parsed->rarityId, QStringLiteral("rare"));
+        QCOMPARE(parsed->category, QStringLiteral("armour.chest"));
+        QCOMPARE(parsed->type, QStringLiteral("탐욕스러운 사슬옷"));
+        QCOMPARE(parsed->itemLevel, 86);
+        QCOMPARE(parsed->quality, 20);
+        QCOMPARE(parsed->sockets, 6);
+        QCOMPARE(parsed->links, 6);
+        QVERIFY(parsed->checkSockets);
+        QVERIFY(!parsed->fractured);
+        QVERIFY(!parsed->synthesised);
+        QVERIFY(!parsed->searing);
+        QVERIFY(!parsed->tangled);
+
+        auto findProp = [&](const QString& key) -> const ItemProp* {
+            for (const ItemProp& p : parsed->props) {
+                if (p.key == key)
+                    return &p;
+            }
+            return nullptr;
+        };
+        const ItemProp* ar = findProp(QStringLiteral("ar"));
+        const ItemProp* ev = findProp(QStringLiteral("ev"));
+        const ItemProp* es = findProp(QStringLiteral("es"));
+        QVERIFY(ar != nullptr);
+        QVERIFY(ev != nullptr);
+        QVERIFY(es != nullptr);
+        QCOMPARE(ar->value, 427.0);
+        QCOMPARE(ev->value, 427.0);
+        QCOMPARE(es->value, 86.0);
+
+        QStringList inflFlags;
+        for (int idx : parsed->influences) {
+            QVERIFY(idx >= 0 && idx < kw.influences().size());
+            inflFlags << kw.influences()[idx].flag;
+        }
+        QCOMPARE(inflFlags.size(), 2);
+        QVERIFY(inflFlags.contains(QStringLiteral("shaper_item")));
+        QVERIFY(inflFlags.contains(QStringLiteral("elder_item")));
+
+        QCOMPARE(parsed->mods.size(), 6);
+        QVERIFY(parsed->unmatched.isEmpty());
+        int craftedCount = 0;
+        for (const ParsedMod& m : parsed->mods) {
+            QVERIFY2(!m.unmatched, qPrintable(m.raw));
+            if (m.modType == QStringLiteral("crafted"))
+                ++craftedCount;
+        }
+        QCOMPARE(craftedCount, 1);
+        QCOMPARE(parsed->emptyPrefixes, 0);
+        QCOMPARE(parsed->emptySuffixes, 0);
+    }
 };
 
 QTEST_MAIN(TestBadgeAssets)
