@@ -360,22 +360,22 @@ private slots:
             QCOMPARE(leftBox->width(), rightBox->width());
 
             ItemFilterState st = popup.searchSnapshot().state;
-            QVERIFY(st.searing);
-            QVERIFY(st.tangled);
+            QVERIFY(!st.searing);
+            QVERIFY(!st.tangled);
             QVERIFY(!st.fractured);
 
             QSignalSpy spy(&popup, &MainPopup::priceFiltersChanged);
             buttons(popup, QStringLiteral("badgeBtn_searing")).first()->click();
             st = popup.searchSnapshot().state;
-            QVERIFY(!st.searing);
-            QVERIFY(st.tangled);
+            QVERIFY(st.searing);
+            QVERIFY(!st.tangled);
             QCOMPARE(spy.count(), 1);
-            QVERIFY(!buttons(popup, QStringLiteral("badgeBtn_searing")).first()->isChecked());
+            QVERIFY(buttons(popup, QStringLiteral("badgeBtn_searing")).first()->isChecked());
 
             buttons(popup, QStringLiteral("badgeBtn_tangled")).first()->click();
             st = popup.searchSnapshot().state;
-            QVERIFY(!st.tangled);
-            QVERIFY(!st.searing);
+            QVERIFY(st.tangled);
+            QVERIFY(st.searing);
 
             frac[0]->click();
             QVERIFY(popup.searchSnapshot().state.fractured);
@@ -388,7 +388,7 @@ private slots:
             QCOMPARE(spy.count(), 4);
         }
 
-        // 2) 결합만: 양쪽에 결합. 결합 체크는 없고 헤더 배지로만 켜고 끔 (기본값이 켜짐이든 꺼짐이든)
+        // 2) 결합만: 양쪽에 결합. 기본 꺼짐, 결합 체크는 없고 헤더 배지로만 켜고 끔
         {
             MainPopup popup(m_kw);
             ParsedItem it = gear(QStringLiteral("괴로운 나뭇가지"));
@@ -399,18 +399,18 @@ private slots:
             QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_synthesised"), QStringLiteral("left")).size(), 1);
             for (QCheckBox* c : popup.findChildren<QCheckBox*>())
                 QVERIFY2(c->isHidden() || c->text() != QStringLiteral("결합"), "synthesised checkbox still shown on gear");
-            const bool initial = popup.searchSnapshot().state.synthesised;
-            QCOMPARE(syn[0]->isChecked(), initial);
-            QCOMPARE(syn[1]->isChecked(), initial);
+            QVERIFY(!popup.searchSnapshot().state.synthesised);
+            QVERIFY(!syn[0]->isChecked());
+            QVERIFY(!syn[1]->isChecked());
 
             syn[1]->click();
-            QCOMPARE(popup.searchSnapshot().state.synthesised, !initial);
-            QCOMPARE(syn[0]->isChecked(), !initial);
-            QCOMPARE(syn[1]->isChecked(), !initial);
+            QVERIFY(popup.searchSnapshot().state.synthesised);
+            QVERIFY(syn[0]->isChecked());
+            QVERIFY(syn[1]->isChecked());
             syn[0]->click();
-            QCOMPARE(popup.searchSnapshot().state.synthesised, initial);
-            QCOMPARE(syn[0]->isChecked(), initial);
-            QCOMPARE(syn[1]->isChecked(), initial);
+            QVERIFY(!popup.searchSnapshot().state.synthesised);
+            QVERIFY(!syn[0]->isChecked());
+            QVERIFY(!syn[1]->isChecked());
 
             // 3) 아이콘: 중복 없이 한 번만 요청, 붙이면 아이콘 모드
             const auto sources = popup.badgeIconSources();
