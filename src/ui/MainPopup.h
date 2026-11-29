@@ -21,6 +21,7 @@ class QPushButton;
 class QScrollArea;
 class QTableWidgetItem;
 class QTableWidget;
+class QToolButton;
 class QVBoxLayout;
 
 namespace pts {
@@ -155,18 +156,32 @@ private:
     QFrame* m_header;   // 이름/베이스 띠
     ToggleLabel* m_useName; // 고유 이름 (켜짐 = 검색에 넣음)
     ToggleLabel* m_useType; // 베이스 (끄면 유형으로 검색)
-    QLabel* m_inflL;        // 영향 표시 (왼쪽/오른쪽)
-    QLabel* m_inflR;
+    // 헤더 양쪽 배지 (영향/엘드리치/분열/결합). 눌러서 검색 조건에 넣고 뺌
+    QWidget* m_badgeBoxL;
+    QWidget* m_badgeBoxR;
+    enum class BadgeKind { Influence, Searing, Tangled, Fractured, Synthesised };
     struct Badge {
         QString symbol; // 게임 이름판 문양 (fractured / shaper / searing ...)
         QString iconId; // 문양을 못 받았을 때 쓸 거래소 정적 데이터 id
-        QString name;
-        QString color; // 아이콘 못 받았을 때 글자 배지 색
+        QString name;   // 글자 배지에 쓰는 짧은 이름
+        QString color;  // 테두리 / 글자 배지 색
+        QString title;  // 툴팁용 이름 (작열의 총주교 아이템 ...)
+        BadgeKind kind = BadgeKind::Influence;
+        int inflIndex = -1; // Keywords::influences() 인덱스 (영향만)
     };
     QVector<Badge> m_badges;
+    QVector<QToolButton*> m_badgeBtns; // 왼쪽 + 오른쪽 (대칭 배지는 두 번)
+    QVector<int> m_badgeOrder;         // 버튼마다 m_badges 번호
     QHash<QString, QString> m_badgeIcons; // 정적 id -> 아이콘 파일
+    bool m_searingChecked = false;
+    bool m_tangledChecked = false;
+    bool m_fracturedChecked = false;
+    bool m_synthesisedChecked = false;
     void renderInfluenceIcons();
-    void renderBadges();
+    void rebuildBadgeButtons(); // 아이템이 바뀔 때만 버튼을 다시 만듦
+    void renderBadges();        // 켜짐/꺼짐, 아이콘, 폭만 갱신
+    bool badgeOn(const Badge& b) const;
+    void toggleBadge(int index);
     QLabel* m_name;     // 희귀 이름 표시용
     QLabel* m_info;
     ToggleLabel* m_all;
@@ -188,7 +203,6 @@ private:
     PropRow* m_linkRow;
     PropRow* m_mirrorRow; // 복제된 아이템
     PropRow* m_notFracRow; // 분열 속성 없음
-    PropRow* m_eldritchRow;
     PropRow* m_emptyPrefixRow;
     PropRow* m_emptySuffixRow;
     QWidget* m_rowsBox;

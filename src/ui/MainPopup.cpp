@@ -26,6 +26,7 @@
 #include <QPainter>
 #include <QStyle>
 #include <QTimer>
+#include <QToolButton>
 #include <QScreen>
 #include <QIcon>
 #include <QLayout>
@@ -273,12 +274,14 @@ void MainPopup::buildUi()
     auto* hh = new QHBoxLayout(m_header);
     hh->setContentsMargins(6, 4, 6, 4);
     hh->setSpacing(4);
-    m_inflL = new QLabel(m_header);
-    m_inflR = new QLabel(m_header);
-    for (QLabel* b : {m_inflL, m_inflR}) {
-        b->setFixedWidth(64);
-        b->setAlignment(Qt::AlignCenter);
-        b->setWordWrap(true);
+    m_badgeBoxL = new QWidget(m_header);
+    m_badgeBoxR = new QWidget(m_header);
+    for (QWidget* b : {m_badgeBoxL, m_badgeBoxR}) {
+        auto* bl = new QHBoxLayout(b);
+        bl->setContentsMargins(0, 0, 0, 0);
+        bl->setSpacing(2);
+        bl->setAlignment(Qt::AlignCenter);
+        b->setVisible(false);
     }
     auto* hl = new QVBoxLayout;
     hl->setSpacing(1);
@@ -294,9 +297,9 @@ void MainPopup::buildUi()
         w->setFont(nf);
     for (QWidget* w : std::initializer_list<QWidget*>{m_useName, m_name, m_useType})
         hl->addWidget(w, 0, Qt::AlignHCenter);
-    hh->addWidget(m_inflL, 0, Qt::AlignVCenter);
+    hh->addWidget(m_badgeBoxL, 0, Qt::AlignVCenter);
     hh->addLayout(hl, 1);
-    hh->addWidget(m_inflR, 0, Qt::AlignVCenter);
+    hh->addWidget(m_badgeBoxR, 0, Qt::AlignVCenter);
     names->addWidget(m_header);
     head->addWidget(m_icon, 0, Qt::AlignTop);
     head->addLayout(names, 1);
@@ -397,9 +400,6 @@ void MainPopup::buildUi()
         m_notFracRow = addRow(); // 분열 안 된 장비: 켜면 분열된 매물 제외
         m_notFracRow->setEditsVisible(false, false);
         m_notFracRow->setToolTip(QStringLiteral("켜면 분열된 매물(분열 옵션이 있는 제작 베이스)을 뺍니다"));
-        m_eldritchRow = addRow();
-        m_eldritchRow->setEditsVisible(false, false);
-        m_eldritchRow->setToolTip(QStringLiteral("켜면 표시된 엘드리치 영향이 있는 매물만 검색합니다"));
         m_emptyPrefixRow = addRow();
         m_emptySuffixRow = addRow();
         for (PropRow* r : {m_emptyPrefixRow, m_emptySuffixRow}) {
@@ -593,13 +593,22 @@ void MainPopup::buildUi()
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
     for (QCheckBox* c : {m_special1, m_special2, m_collapse, m_modifiable})
         connect(c, &QCheckBox::toggled, this, stale);
+    // 결합 체크 <-> 헤더 결합 배지, 영향 콤보 -> 헤더 영향 배지
+    connect(m_special1, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_item.game == Game::Poe1 && m_item.isMap)
+            return; // 지도에선 역병 체크
+        m_synthesisedChecked = on;
+        renderBadges();
+    });
+    for (QComboBox* c : {m_infl1, m_infl2})
+        connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { renderBadges(); });
     // 수정 가능은 타락 아님 + 복제 아님이라 켜져 있는 동안 타락 콤보 / 복제 줄은 잠금
     connect(m_modifiable, &QCheckBox::toggled, this, [this](bool on) {
         m_corrupt->setEnabled(!on);
         m_mirrorRow->setEnabled(!on);
     });
     for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow, m_mirrorRow, m_notFracRow,
-                       m_eldritchRow, m_emptyPrefixRow, m_emptySuffixRow})
+                       m_emptyPrefixRow, m_emptySuffixRow})
         connect(r, &PropRow::changed, this, stale);
     // 레어도 콤보를 고르면 레어도 줄도 켬 ("모두"면 끔)
     connect(m_rarity, qOverload<int>(&QComboBox::currentIndexChanged), this,
@@ -793,27 +802,40 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
         m_useType->setVisible(!base.isEmpty());
         applyRarityColor(it);
     }
-    // 영향/엘드리치/분열 배지: 첫째 왼쪽, 나머지 오른쪽 (게임 헤더 양쪽 아이콘 자리). 아이콘은 Application 이 받아서 붙임
+    // 영향/엘드리치/분열/결합 배지 (게임 헤더 양쪽 아이콘 자리). 아이콘은 Application 이 받아서 붙임
     {
+        const bool poe1 = it.game == Game::Poe1;
         m_badges.clear();
-        for (int i : it.influences) {
-            if (i >= 0 && i < m_kw.influences().size()) {
-                const auto& inf = m_kw.influences()[i];
-                const InflIcon ic = inflIconFor(inf.flag);
-                m_badges.push_back({QString::fromLatin1(ic.symbol), QString::fromLatin1(ic.id), inf.name.first(Lang::Ko),
-                                    QString::fromLatin1(ic.color)});
+        if (poe1) {
+            for (int i : it.influences) {
+                if (i >= 0 && i < m_kw.influences().size()) {
+                    const auto& inf = m_kw.influences()[i];
+                    const InflIcon ic = inflIconFor(inf.flag);
+                    const QString name = inf.name.first(Lang::Ko);
+                    m_badges.push_back({QString::fromLatin1(ic.symbol), QString::fromLatin1(ic.id), name,
+                                        QString::fromLatin1(ic.color), name + QStringLiteral(" 영향 아이템"),
+                                        BadgeKind::Influence, i});
+                }
             }
         }
-        if (it.searing)
+        if (it.searing && poe1)
             m_badges.push_back({QStringLiteral("searing"), QStringLiteral("exceptional-eldritch-ember"), QStringLiteral("총주교"),
-                                QStringLiteral("#ff8a3d")});
-        if (it.tangled)
+                                QStringLiteral("#ff8a3d"), QStringLiteral("작열의 총주교 아이템"), BadgeKind::Searing, -1});
+        if (it.tangled && poe1)
             m_badges.push_back({QStringLiteral("tangled"), QStringLiteral("exceptional-eldritch-ichor"), QStringLiteral("포식자"),
-                                QStringLiteral("#5fd0b8")});
+                                QStringLiteral("#5fd0b8"), QStringLiteral("세계 포식자 아이템"), BadgeKind::Tangled, -1});
         if (it.fractured) // 분열된 아이템 (PoE1/PoE2 둘 다)
             m_badges.push_back({QStringLiteral("fractured"), QStringLiteral("fracturing-orb"), QStringLiteral("분열"),
-                                QStringLiteral("#a29162")});
-        renderBadges();
+                                QStringLiteral("#a29162"), QStringLiteral("분열된 아이템"), BadgeKind::Fractured, -1});
+        if (it.synthesised && poe1)
+            m_badges.push_back({QStringLiteral("synthesised"), QStringLiteral("synthesising-fragment"), QStringLiteral("결합"),
+                                QStringLiteral("#5cc8ff"), QStringLiteral("결합된 아이템"), BadgeKind::Synthesised, -1});
+        // renderMisc 전까지는 아이템 기본값으로 보여 줌
+        m_searingChecked = it.searing;
+        m_tangledChecked = it.tangled;
+        m_fracturedChecked = false;
+        m_synthesisedChecked = it.synthesised;
+        rebuildBadgeButtons();
     }
     m_icon->clear();
     m_icon->setVisible(false);
@@ -1084,12 +1106,11 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_notFracRow->setLabel(QStringLiteral("분열"), QStringLiteral("분열 속성 없음"));
     m_notFracRow->setVisible((it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured);
     m_notFracRow->setChecked(st.notFractured);
-    const QString eldritch = it.searing && it.tangled ? QStringLiteral("작열의 총주교 · 세계 포식자")
-                             : it.searing            ? QStringLiteral("작열의 총주교")
-                                                     : QStringLiteral("세계 포식자");
-    m_eldritchRow->setLabel(QStringLiteral("엘드리치"), eldritch);
-    m_eldritchRow->setVisible(poe1 && (it.searing || it.tangled));
-    m_eldritchRow->setChecked(st.searing || st.tangled);
+    // 엘드리치 / 분열 / 결합은 헤더 배지로 켜고 끔
+    m_searingChecked = st.searing;
+    m_tangledChecked = st.tangled;
+    m_fracturedChecked = st.fractured;
+    m_synthesisedChecked = st.synthesised;
     auto renderEmptyAffix = [](PropRow* row, const QString& label, int count, const MinFilterState& filter) {
         row->setLabel(label, QString::number(count));
         row->setVisible(count > 0);
@@ -1163,6 +1184,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_infl2->setVisible(showInfl);
     m_infl1->setCurrentIndex(st.influences.size() > 0 ? m_infl1->findData(st.influences[0]) : 0);
     m_infl2->setCurrentIndex(st.influences.size() > 1 ? m_infl2->findData(st.influences[1]) : 0);
+    renderBadges();
 
     // 강탈 가치 / 결전 보상
     m_alt->clear();
@@ -1258,9 +1280,9 @@ ItemFilterState MainPopup::collectState() const
     if (!m_mirrorRow->isHidden())
         s.mirrored = m_mirrorRow->isChecked() ? 1 : 0;
     s.notFractured = !m_notFracRow->isHidden() && m_notFracRow->isChecked();
-    const bool eldritchOn = !m_eldritchRow->isHidden() && m_eldritchRow->isChecked();
-    s.searing = s.searing && eldritchOn;
-    s.tangled = s.tangled && eldritchOn;
+    s.searing = m_item.game == Game::Poe1 && m_item.searing && m_searingChecked;
+    s.tangled = m_item.game == Game::Poe1 && m_item.tangled && m_tangledChecked;
+    s.fractured = m_item.fractured && m_fracturedChecked;
     s.emptyPrefixes = {!m_emptyPrefixRow->isHidden() && m_emptyPrefixRow->isChecked(), m_emptyPrefixRow->minValue()};
     s.emptySuffixes = {!m_emptySuffixRow->isHidden() && m_emptySuffixRow->isChecked(), m_emptySuffixRow->minValue()};
     s.modifiable = !m_modifiable->isHidden() && m_modifiable->isChecked();
@@ -1286,7 +1308,9 @@ ItemFilterState MainPopup::collectState() const
         }
     }
     const bool mapP1 = m_item.game == Game::Poe1 && m_item.isMap;
-    s.synthesised = !mapP1 && !m_special1->isHidden() && m_special1->isChecked();
+    // 결합 체크와 헤더 결합 배지는 같이 움직임. 체크가 없는 아이템이면 배지만 봄
+    s.synthesised = !mapP1 && (!m_special1->isHidden() ? m_special1->isChecked()
+                                                       : m_item.game == Game::Poe1 && m_item.synthesised && m_synthesisedChecked);
     s.blighted = mapP1 && m_special1->isChecked();
     s.blightRavaged = mapP1 && m_special2->isChecked();
     if (m_item.isHeist)
@@ -1572,8 +1596,11 @@ void MainPopup::refreshCurrencyCombo()
 QVector<QPair<QString, QString>> MainPopup::badgeIconSources() const
 {
     QVector<QPair<QString, QString>> out;
-    for (const Badge& b : m_badges)
-        out.push_back({b.symbol, b.iconId});
+    for (const Badge& b : m_badges) {
+        const QPair<QString, QString> src{b.symbol, b.iconId};
+        if (!out.contains(src))
+            out.push_back(src);
+    }
     return out;
 }
 
@@ -1621,72 +1648,182 @@ void MainPopup::renderInfluenceIcons()
     }
 }
 
+void MainPopup::rebuildBadgeButtons()
+{
+    qDeleteAll(m_badgeBtns); // 바로 지움 (deleteLater 면 이전 버튼이 잠깐 남음)
+    m_badgeBtns.clear();
+    // 게임 이름판처럼 대칭: 분열/결합은 양쪽 바깥, 영향/엘드리치는 하나면 양쪽, 둘 이상이면 첫째 왼쪽 / 나머지 오른쪽
+    QVector<int> frame, infl;
+    for (int k = 0; k < m_badges.size(); ++k) {
+        const BadgeKind kind = m_badges[k].kind;
+        (kind == BadgeKind::Fractured || kind == BadgeKind::Synthesised ? frame : infl).push_back(k);
+    }
+    QVector<int> left = frame, right;
+    if (infl.size() == 1) {
+        left << infl;
+        right << infl;
+    } else if (!infl.isEmpty()) {
+        left << infl.first();
+        right << infl.mid(1);
+    }
+    for (auto f = frame.crbegin(); f != frame.crend(); ++f)
+        right << *f;
+    auto add = [this](QWidget* box, int k, const char* side) {
+        const Badge& b = m_badges[k];
+        auto* btn = new QToolButton(box);
+        btn->setObjectName(b.kind == BadgeKind::Influence ? QStringLiteral("badgeBtn_infl_%1").arg(b.inflIndex)
+                                                          : QStringLiteral("badgeBtn_") + b.symbol);
+        btn->setProperty("badgeSide", QString::fromLatin1(side));
+        btn->setCheckable(true);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setAutoRaise(true);
+        btn->setIconSize(QSize(27, 27));
+        connect(btn, &QToolButton::clicked, this, [this, k]() { toggleBadge(k); });
+        box->layout()->addWidget(btn);
+        m_badgeBtns.push_back(btn);
+    };
+    for (int k : left)
+        add(m_badgeBoxL, k, "left");
+    for (int k : right)
+        add(m_badgeBoxR, k, "right");
+    // 버튼 -> 배지 번호 (왼쪽 먼저)
+    m_badgeOrder = left + right;
+    renderBadges();
+}
+
+bool MainPopup::badgeOn(const Badge& b) const
+{
+    switch (b.kind) {
+    case BadgeKind::Influence:
+        return m_infl1->currentData().toInt() == b.inflIndex || m_infl2->currentData().toInt() == b.inflIndex;
+    case BadgeKind::Searing:
+        return m_searingChecked;
+    case BadgeKind::Tangled:
+        return m_tangledChecked;
+    case BadgeKind::Fractured:
+        return m_fracturedChecked;
+    case BadgeKind::Synthesised:
+        return m_synthesisedChecked;
+    }
+    return false;
+}
+
+void MainPopup::toggleBadge(int index)
+{
+    if (index < 0 || index >= m_badges.size())
+        return;
+    const Badge& b = m_badges[index];
+    const bool on = !badgeOn(b);
+    switch (b.kind) {
+    case BadgeKind::Influence: {
+        // 끄면 들어 있는 콤보에서 빼고, 켜면 빈 콤보(없으면 둘째)에 넣음. 콤보 변경이 markStale / renderBadges
+        QComboBox* target = nullptr;
+        if (!on)
+            target = m_infl1->currentData().toInt() == b.inflIndex ? m_infl1 : m_infl2;
+        else
+            target = m_infl1->currentData().toInt() < 0 ? m_infl1 : m_infl2;
+        const int ci = on ? target->findData(b.inflIndex) : 0;
+        if (ci >= 0 && ci != target->currentIndex()) {
+            target->setCurrentIndex(ci);
+            return;
+        }
+        break;
+    }
+    case BadgeKind::Searing:
+        m_searingChecked = on;
+        break;
+    case BadgeKind::Tangled:
+        m_tangledChecked = on;
+        break;
+    case BadgeKind::Fractured:
+        m_fracturedChecked = on;
+        break;
+    case BadgeKind::Synthesised:
+        m_synthesisedChecked = on;
+        if (!(m_item.game == Game::Poe1 && m_item.isMap)) {
+            QSignalBlocker block(m_special1);
+            m_special1->setChecked(on);
+        }
+        break;
+    }
+    renderBadges();
+    markStale();
+}
+
 void MainPopup::renderBadges()
 {
-    // 게임 이름판처럼: 하나면 양쪽에 같은 문양, 둘 이상이면 첫째 왼쪽 / 나머지 오른쪽
-    // 문양(게임 이름판) > 오브 아이콘(거래소 정적 데이터) > 글자 배지 순
-    const QVector<Badge> left = m_badges.mid(0, 1), right = m_badges.size() == 1 ? m_badges : m_badges.mid(1);
-    constexpr int kIcon = 27, kGap = 2; // 문양 원본 27x27
-    auto iconsFor = [this](const QVector<Badge>& bs, QVector<QPixmap>* out) {
-        for (const Badge& b : bs) {
-            QPixmap pm(m_badgeIcons.value(QStringLiteral("symbol:") + b.symbol));
-            if (pm.isNull())
-                pm = QPixmap(m_badgeIcons.value(b.iconId));
-            if (pm.isNull())
-                return false;
-            out->push_back(pm);
-        }
-        return true;
+    // 문양(게임 이름판) > 오브 아이콘(거래소 정적 데이터) > 글자 배지 순. 아이콘은 모두 있을 때만 (섞이면 지저분)
+    constexpr int kIcon = 27; // 문양 원본 27x27
+    auto pixmapFor = [this](const Badge& b) {
+        QPixmap pm(m_badgeIcons.value(QStringLiteral("symbol:") + b.symbol));
+        if (pm.isNull())
+            pm = QPixmap(m_badgeIcons.value(b.iconId));
+        return pm;
     };
-    QVector<QPixmap> li, ri;
-    const bool iconMode = !m_badges.isEmpty() && iconsFor(left, &li) && iconsFor(right, &ri);
+    QVector<QPixmap> pms;
+    bool iconMode = !m_badges.isEmpty();
+    for (const Badge& b : m_badges) {
+        pms.push_back(pixmapFor(b));
+        iconMode = iconMode && !pms.back().isNull();
+    }
     const int dpr = qMax(1, qRound(devicePixelRatioF()));
-    auto compose = [&](const QVector<QPixmap>& ps) {
-        if (ps.isEmpty())
-            return QPixmap();
-        QPixmap out(QSize(ps.size() * kIcon + (ps.size() - 1) * kGap, kIcon) * dpr);
+    auto draw = [&](const QPixmap& src, bool on) {
+        QPixmap out(QSize(kIcon, kIcon) * dpr);
         out.setDevicePixelRatio(dpr);
         out.fill(Qt::transparent);
         QPainter p(&out);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        for (int k = 0; k < ps.size(); ++k)
-            p.drawPixmap(QRect(k * (kIcon + kGap), 0, kIcon, kIcon), ps[k]);
+        p.setOpacity(on ? 1.0 : 0.32); // 꺼짐: 흐리게 (안 사라지게)
+        p.drawPixmap(QRect(0, 0, kIcon, kIcon), src);
         return out;
     };
-    auto names = [](const QVector<Badge>& bs) {
-        QStringList n;
-        for (const Badge& b : bs)
-            n << b.name;
-        return n;
-    };
-    auto apply = [&](QLabel* l, const QVector<Badge>& bs, const QVector<QPixmap>& ps) {
-        l->setToolTip(names(bs).join(QStringLiteral(", ")));
-        if (bs.isEmpty()) {
-            l->clear();
-            l->setStyleSheet(QStringLiteral("QLabel{background:transparent;}"));
-        } else if (iconMode) {
-            l->setStyleSheet(QStringLiteral("QLabel{background:transparent; border:none;}"));
-            l->setWordWrap(false); // 줄바꿈 켠 채 픽스맵 넣으면 높이가 0 으로 잡힘
-            l->setMinimumHeight(kIcon);
-            l->setPixmap(compose(ps));
+    for (int n = 0; n < m_badgeBtns.size() && n < m_badgeOrder.size(); ++n) {
+        QToolButton* btn = m_badgeBtns[n];
+        const int k = m_badgeOrder[n];
+        const Badge& b = m_badges[k];
+        const bool on = badgeOn(b);
+        const QColor c(b.color);
+        const QString tint = QStringLiteral("rgba(%1,%2,%3,0.18)").arg(c.red()).arg(c.green()).arg(c.blue());
+        btn->setChecked(on);
+        btn->setToolTip(on ? b.title + QStringLiteral(" — 검색에 포함 (클릭해 끄기)")
+                           : b.title + QStringLiteral(" — 클릭해 검색 조건에 포함"));
+        // 켜짐 2px 테두리 + 1px 여백 = 꺼짐 1px + 2px 여백 (크기 안 변함)
+        const QString onCss = QStringLiteral("QToolButton{color:%1; background:%2; border:2px solid %1; border-radius:5px; "
+                                             "padding:1px; font-weight:bold;}")
+                                  .arg(b.color, tint);
+        const QString offCss = QStringLiteral("QToolButton{color:#777; background:transparent; border:1px solid %1; "
+                                              "border-radius:5px; padding:2px; font-weight:bold;}"
+                                              "QToolButton:hover{border:1px solid #555;}")
+                                   .arg(iconMode ? QStringLiteral("transparent") : QStringLiteral("#3a3a3a"));
+        btn->setStyleSheet(on ? onCss : offCss);
+        if (iconMode) {
+            btn->setToolButtonStyle(Qt::ToolButtonIconOnly);
+            btn->setText(QString());
+            btn->setIcon(QIcon(draw(pms[k], on)));
+            btn->setFixedSize(kIcon + 6, kIcon + 6);
         } else {
-            l->setPixmap(QPixmap());
-            l->setWordWrap(true);
-            l->setMinimumHeight(0);
-            l->setText(names(bs).join(QLatin1Char('\n')));
-            l->setStyleSheet(QStringLiteral("QLabel{color:%1; border:1px solid %1; border-radius:8px; "
-                                            "padding:1px 3px; font-weight:bold; background:transparent;}")
-                                 .arg(bs.first().color));
+            btn->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            btn->setIcon(QIcon());
+            btn->setText(b.name);
+            btn->setMinimumSize(0, 0);
+            btn->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
         }
+    }
+    // 이름이 가운데 오게 양쪽 폭을 같게
+    auto need = [](QWidget* box) {
+        int w = 0, n = 0;
+        for (QToolButton* btn : box->findChildren<QToolButton*>(QString(), Qt::FindDirectChildrenOnly)) {
+            w += btn->sizeHint().width();
+            ++n;
+        }
+        return w + qMax(0, n - 1) * 2;
     };
-    apply(m_inflL, left, li);
-    apply(m_inflR, right, ri);
-    // 이름이 가운데 오게 양쪽 폭을 같게. 아이콘이면 아이콘 폭만큼만
-    const int w = iconMode ? qMax(kIcon, qMax(li.size(), ri.size()) * (kIcon + kGap) - kGap) + 4 : 64;
-    m_inflL->setFixedWidth(w);
-    m_inflR->setFixedWidth(w);
-    m_inflL->setVisible(!m_badges.isEmpty());
-    m_inflR->setVisible(!m_badges.isEmpty());
+    const int w = qMax(need(m_badgeBoxL), need(m_badgeBoxR));
+    m_badgeBoxL->setFixedWidth(w);
+    m_badgeBoxR->setFixedWidth(w);
+    m_badgeBoxL->setVisible(!m_badges.isEmpty());
+    m_badgeBoxR->setVisible(!m_badges.isEmpty());
 }
 
 void MainPopup::setUnitIcon(const QString& unitName, const QString& path)
