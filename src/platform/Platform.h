@@ -4,6 +4,7 @@
 #include "core/Types.h"
 
 #include <QString>
+#include <QVector>
 #include <functional>
 
 class QWidget;
@@ -54,5 +55,37 @@ void stopWatchingOutsideMousePress();
 // Qt 키 -> Windows VK (단축키 입력 상자용). Windows 에선 nativeVirtualKey 를 우선 씀
 int qtKeyToVk(int qtKey);
 QString vkName(int vk);
+
+// 테스트 제어용 훅 (StubPlatform.cpp 에서만 구현; WinPlatform.cpp 는 변경하지 않음)
+namespace stub {
+
+struct NoActivateCall {
+    QWidget* widget = nullptr;
+    bool on = false;
+};
+
+struct State {
+    bool overrideForeground = false;
+    bool foreground = true;
+    Game game = Game::Poe1;
+    bool watchHookInstalled = false;
+    bool overrideMouse = false;
+    bool mouseDown = false;
+    GameClickTarget cursorTarget = GameClickTarget::Game;
+
+    QVector<NoActivateCall> noActivateCalls;
+    QVector<QWidget*> activateWindowCalls;
+    QWidget* watchedPopup = nullptr;
+    int watchStartCount = 0;
+    int watchStopCount = 0;
+};
+
+State& state();
+void reset();
+void setForeground(bool fg, Game game = Game::Poe1);
+bool triggerOutsideMousePress(GameClickTarget target);
+bool isWatchingOutsideMousePress();
+
+} // namespace stub
 
 } // namespace pts::platform

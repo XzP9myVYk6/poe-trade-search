@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
+#include <QUrl>
 #include <functional>
 
 class QNetworkAccessManager;
@@ -30,16 +32,30 @@ public:
         QString setupShaUrl;
     };
 
+    enum class Mode { Off, Notify, Auto };
+
+    struct Hooks {
+        std::function<void(std::function<void(const Release* newer, const QString& error)>)> check;
+        std::function<void(const Release& rel, std::function<void(const QString& zipPath, const QString& error)>)> download;
+        std::function<bool(QString* why)> canSelfInstall;
+        std::function<bool(const QString& zipPath, QString* error, const QString& dataDir)> install;
+        std::function<bool()> isSafeToApply;
+        QString dataDir;
+        int applyDeferMs = 2000;
+    };
+
     // 설치 프로그램으로 깔린 것인지 (설치 폴더에 Inno Setup 제거 프로그램이 있음)
     static bool isInstalled();
 
     Updater(const QString& repo, const QString& workDir, QObject* parent = nullptr);
+    Updater(const QString& repo, const QString& workDir, Hooks hooks, QObject* parent = nullptr);
 
     bool enabled() const { return !m_repo.isEmpty(); }
     static QString currentVersion();
     static bool isNewer(const QString& current, const QString& candidate);
     // 배포 빌드 + Windows + 실행 폴더 쓰기 가능할 때만 스스로 교체
     static bool canSelfInstall(QString* why = nullptr);
+    static Mode parseMode(const QString& mode);
 
     // newer == nullptr 이면 최신
     void check(std::function<void(const Release* newer, const QString& error)> cb);
@@ -47,14 +63,55 @@ public:
     // 성공하면 호출한 쪽이 바로 앱을 종료해야 함
     bool install(const QString& zipPath, QString* error, const QString& dataDir = QString());
 
+    // 업데이트 수명주기 상태 기계
+    void setMode(Mode mode) { m_mode = mode; }
+    Mode mode() const { return m_mode; }
+    void checkForUpdate(bool manual);
+    void installUpdate();
+    void triggerManual(); // 새 버전을 모르면 확인(있으면 바로 설치), 알면 설치
+    void onNoticeClicked();
+    void clearNoticeShown() { m_noticeShown = false; }
+
+    bool hasUpdate() const { return !m_release.tag.isEmpty(); }
+    const Release& latestRelease() const { return m_release; }
+    QString downloadedPath() const { return m_downloadedZip; }
+    bool applyPending() const { return m_applyPending; }
+    bool applying() const { return m_applying; }
+    bool noticeShown() const { return m_noticeShown; }
+
+    QString buttonText() const;
+    QString trayActionText() const;
+
     bool busy() const { return m_busy; }
     QString logPath() const;
 
+signals:
+    void stateChanged();
+    void notification(const QString& message, bool warning, bool clickableNotice);
+    void openPageRequested(const QUrl& url);
+    void quitRequested();
+
 private:
-    QNetworkAccessManager* m_nam;
+    QNetworkAccessManager* ensureNam();
+    bool canSelfInstallNow(QString* why = nullptr) const;
+    void checkOverNetwork(std::function<void(const Release* newer, const QString& error)> cb);
+    void downloadOverNetwork(const Release& r, std::function<void(const QString& zipPath, const QString& error)> cb);
+    bool installWithPowerShell(const QString& zipPath, QString* error, const QString& dataDir) const;
+    void applyDownloadedUpdate();
+    void emitNotification(const QString& message, bool warning, bool clickableNotice);
+
+    QNetworkAccessManager* m_nam = nullptr;
     QString m_repo;
     QString m_dir;
+    Hooks m_hooks;
+    Mode m_mode = Mode::Notify;
     bool m_busy = false;
+    Release m_release;
+    QString m_downloadedZip;
+    QTimer m_applyTimer;
+    bool m_applyPending = false;
+    bool m_applying = false;
+    bool m_noticeShown = false;
 };
 
 } // namespace pts

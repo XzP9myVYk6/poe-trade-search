@@ -72,6 +72,7 @@ if(PTS_BUILD_APP)
 set(PTS_APP_SOURCES
     src/main.cpp
     src/app/Application.h src/app/Application.cpp
+    src/app/PopupPresence.h src/app/PopupPresence.cpp
     src/platform/Platform.h
     src/platform/HotkeyManager.h src/platform/HotkeyManager.cpp
     src/ui/MainPopup.h src/ui/MainPopup.cpp
@@ -117,7 +118,23 @@ if(PTS_BUILD_TESTS)
     target_link_libraries(test_price_session PRIVATE pts_core Qt6::Test)
     add_test(NAME test_price_session COMMAND test_price_session)
 
+    add_executable(test_updater tests/test_updater.cpp)
+    target_link_libraries(test_updater PRIVATE pts_core Qt6::Test)
+    add_test(NAME test_updater COMMAND test_updater)
+
     if(PTS_BUILD_APP)
+        add_executable(test_presence
+            tests/test_presence.cpp
+            src/app/PopupPresence.h src/app/PopupPresence.cpp
+            src/platform/Platform.h
+            src/platform/stub/StubPlatform.cpp
+        )
+        target_link_libraries(test_presence PRIVATE pts_core Qt6::Widgets Qt6::Test)
+        add_test(NAME test_presence COMMAND test_presence)
+        if(NOT WIN32)
+            set_tests_properties(test_presence PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        endif()
+
         add_executable(test_ui
             tests/test_ui.cpp
             src/ui/MainPopup.h src/ui/MainPopup.cpp

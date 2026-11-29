@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -16,7 +17,7 @@
 #include <QNetworkRequest>
 #include <QProcess>
 #include <QVersionNumber>
-#include <memory>
+#include <utility>
 
 namespace pts {
 
@@ -97,8 +98,25 @@ bool Updater::isInstalled()
 }
 
 Updater::Updater(const QString& repo, const QString& workDir, QObject* parent)
-    : QObject(parent), m_nam(new QNetworkAccessManager(this)), m_repo(repo), m_dir(workDir)
+    : Updater(repo, workDir, Hooks{}, parent)
 {
+}
+
+Updater::Updater(const QString& repo, const QString& workDir, Hooks hooks, QObject* parent)
+    : QObject(parent), m_repo(repo), m_dir(workDir), m_hooks(std::move(hooks))
+{
+    m_applyTimer.setSingleShot(true);
+    connect(&m_applyTimer, &QTimer::timeout, this, [this]() {
+        m_applyPending = false;
+        applyDownloadedUpdate();
+    });
+}
+
+QNetworkAccessManager* Updater::ensureNam()
+{
+    if (!m_nam)
+        m_nam = new QNetworkAccessManager(this);
+    return m_nam;
 }
 
 QString Updater::currentVersion()
@@ -142,9 +160,41 @@ bool Updater::canSelfInstall(QString* why)
 #endif
 }
 
+Updater::Mode Updater::parseMode(const QString& mode)
+{
+    if (mode == QStringLiteral("off"))
+        return Mode::Off;
+    if (mode == QStringLiteral("auto"))
+        return Mode::Auto;
+    return Mode::Notify;
+}
+
+bool Updater::canSelfInstallNow(QString* why) const
+{
+    if (m_hooks.canSelfInstall)
+        return m_hooks.canSelfInstall(why);
+    return canSelfInstall(why);
+}
+
 QString Updater::logPath() const
 {
     return QDir(m_dir).filePath(QStringLiteral("update.log"));
+}
+
+QString Updater::buttonText() const
+{
+    if (!hasUpdate())
+        return QStringLiteral("지금 확인");
+    return canSelfInstallNow() ? QStringLiteral("%1 설치").arg(m_release.tag)
+                               : QStringLiteral("%1 릴리즈 페이지 열기").arg(m_release.tag);
+}
+
+QString Updater::trayActionText() const
+{
+    if (!hasUpdate())
+        return QStringLiteral("업데이트 확인 (현재 %1)").arg(currentVersion());
+    return canSelfInstallNow() ? QStringLiteral("업데이트 설치 (%1 → %2)").arg(currentVersion(), m_release.tag)
+                               : QStringLiteral("새 버전 %1 릴리즈 페이지 열기").arg(m_release.tag);
 }
 
 void Updater::check(std::function<void(const Release*, const QString&)> cb)
@@ -158,11 +208,23 @@ void Updater::check(std::function<void(const Release*, const QString&)> cb)
         return;
     }
     m_busy = true;
-    const QUrl url(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(m_repo));
-    QNetworkReply* r = m_nam->get(request(url, 15000));
-    connect(r, &QNetworkReply::finished, this, [this, r, cb]() {
-        r->deleteLater();
+    auto finish = [this, cb = std::move(cb)](const Release* rel, const QString& error) {
         m_busy = false;
+        cb(rel, error);
+    };
+    if (m_hooks.check) {
+        m_hooks.check(std::move(finish));
+        return;
+    }
+    checkOverNetwork(std::move(finish));
+}
+
+void Updater::checkOverNetwork(std::function<void(const Release*, const QString&)> cb)
+{
+    const QUrl url(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(m_repo));
+    QNetworkReply* r = ensureNam()->get(request(url, 15000));
+    connect(r, &QNetworkReply::finished, this, [r, cb = std::move(cb)]() {
+        r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (status == 404) {
             cb(nullptr, QString()); // 릴리즈 아직 없음
@@ -180,15 +242,15 @@ void Updater::check(std::function<void(const Release*, const QString&)> cb)
         for (const auto& av : o.value(QStringLiteral("assets")).toArray()) {
             const QJsonObject a = av.toObject();
             const QString name = a.value(QStringLiteral("name")).toString();
-            const QString url = a.value(QStringLiteral("browser_download_url")).toString();
+            const QString assetUrl = a.value(QStringLiteral("browser_download_url")).toString();
             if (name == kZipName)
-                rel.zipUrl = url;
+                rel.zipUrl = assetUrl;
             else if (name == kZipName + QStringLiteral(".sha256"))
-                rel.shaUrl = url;
+                rel.shaUrl = assetUrl;
             else if (name == kSetupName)
-                rel.setupUrl = url;
+                rel.setupUrl = assetUrl;
             else if (name == kSetupName + QStringLiteral(".sha256"))
-                rel.setupShaUrl = url;
+                rel.setupShaUrl = assetUrl;
         }
         if (o.value(QStringLiteral("draft")).toBool() || o.value(QStringLiteral("prerelease")).toBool() ||
             !isNewer(currentVersion(), rel.tag)) {
@@ -205,6 +267,20 @@ void Updater::download(const Release& rel, std::function<void(const QString&, co
         cb(QString(), QStringLiteral("이미 받는 중입니다"));
         return;
     }
+    m_busy = true;
+    auto finish = [this, cb = std::move(cb)](const QString& zipPath, const QString& error) {
+        m_busy = false;
+        cb(zipPath, error);
+    };
+    if (m_hooks.download) {
+        m_hooks.download(rel, std::move(finish));
+        return;
+    }
+    downloadOverNetwork(rel, std::move(finish));
+}
+
+void Updater::downloadOverNetwork(const Release& rel, std::function<void(const QString&, const QString&)> cb)
+{
     // 설치판은 설치 프로그램, 포터블은 zip
     const bool setup = isInstalled() && !rel.setupUrl.isEmpty() && !rel.setupShaUrl.isEmpty();
     const QString fileName = setup ? kSetupName : kZipName;
@@ -214,23 +290,20 @@ void Updater::download(const Release& rel, std::function<void(const QString&, co
         cb(QString(), QStringLiteral("릴리즈에 %1 / .sha256 파일이 없습니다").arg(fileName));
         return;
     }
-    m_busy = true;
     QDir().mkpath(m_dir);
     const QString zipPath = QDir(m_dir).filePath(fileName);
 
-    QNetworkReply* shaReply = m_nam->get(request(QUrl(shaUrl), 30000));
-    connect(shaReply, &QNetworkReply::finished, this, [this, shaReply, fileUrl, zipPath, cb]() {
+    QNetworkReply* shaReply = ensureNam()->get(request(QUrl(shaUrl), 30000));
+    connect(shaReply, &QNetworkReply::finished, this, [this, shaReply, fileUrl, zipPath, cb = std::move(cb)]() {
         shaReply->deleteLater();
         const QByteArray expected = shaReply->readAll().trimmed().split(' ').value(0).toLower();
         if (shaReply->error() != QNetworkReply::NoError || expected.size() != 64) {
-            m_busy = false;
             cb(QString(), QStringLiteral("체크섬 파일을 받지 못했습니다: %1").arg(shaReply->errorString()));
             return;
         }
-        QNetworkReply* zr = m_nam->get(request(QUrl(fileUrl), 300000));
-        connect(zr, &QNetworkReply::finished, this, [this, zr, expected, zipPath, cb]() {
+        QNetworkReply* zr = ensureNam()->get(request(QUrl(fileUrl), 300000));
+        connect(zr, &QNetworkReply::finished, this, [zr, expected, zipPath, cb]() {
             zr->deleteLater();
-            m_busy = false;
             const QByteArray data = zr->readAll();
             if (zr->error() != QNetworkReply::NoError || data.isEmpty()) {
                 cb(QString(), QStringLiteral("업데이트 파일을 받지 못했습니다: %1").arg(zr->errorString()));
@@ -252,6 +325,13 @@ void Updater::download(const Release& rel, std::function<void(const QString&, co
 }
 
 bool Updater::install(const QString& zipPath, QString* error, const QString& dataDir)
+{
+    if (m_hooks.install)
+        return m_hooks.install(zipPath, error, dataDir);
+    return installWithPowerShell(zipPath, error, dataDir);
+}
+
+bool Updater::installWithPowerShell(const QString& zipPath, QString* error, const QString& dataDir) const
 {
     QString why;
     if (!canSelfInstall(&why)) {
@@ -292,6 +372,149 @@ bool Updater::install(const QString& zipPath, QString* error, const QString& dat
         return false;
     }
     return true;
+}
+
+void Updater::emitNotification(const QString& message, bool warning, bool clickableNotice)
+{
+    m_noticeShown = clickableNotice;
+    emit notification(message, warning, clickableNotice);
+}
+
+void Updater::triggerManual()
+{
+    if (!hasUpdate())
+        checkForUpdate(true);
+    else
+        installUpdate();
+}
+
+void Updater::onNoticeClicked()
+{
+    if (m_noticeShown && hasUpdate())
+        installUpdate();
+}
+
+void Updater::checkForUpdate(bool manual)
+{
+    if (m_applying)
+        return;
+    if (!manual && m_mode == Mode::Off)
+        return;
+    if (!enabled() || m_busy) {
+        if (manual && !m_busy)
+            emit stateChanged();
+        return;
+    }
+    check([this, manual](const Release* rel, const QString& error) {
+        if (!error.isEmpty()) {
+            qWarning() << "update check failed" << error;
+            if (manual)
+                emitNotification(QStringLiteral("업데이트를 확인하지 못했습니다: %1").arg(error), true, false);
+            emit stateChanged();
+            return;
+        }
+        if (!rel) {
+            if (manual)
+                emitNotification(QStringLiteral("최신 버전입니다 (%1).").arg(currentVersion()), false, false);
+            emit stateChanged();
+            return;
+        }
+        const bool firstSeen = m_release.tag != rel->tag;
+        if (firstSeen) {
+            m_downloadedZip.clear(); // 받아 둔 건 이전 버전 -> 새 버전으로 다시 받음
+            m_applyTimer.stop();
+            m_applyPending = false;
+        }
+        m_release = *rel;
+        QString why;
+        const bool canInstall = canSelfInstallNow(&why);
+        if (canInstall && (manual || m_mode == Mode::Auto)) {
+            if (manual)
+                emitNotification(QStringLiteral("새 버전(%1)을 받아서 설치합니다.").arg(rel->tag), false, false);
+            installUpdate();
+            emit stateChanged();
+            return;
+        }
+        if (manual) {
+            emitNotification(QStringLiteral("새 버전(%1)이 있습니다 (%2). 릴리즈 페이지를 엽니다.").arg(rel->tag, why), false, false);
+            installUpdate();
+            return;
+        }
+        if (firstSeen) {
+            emitNotification(
+                canInstall
+                    ? QStringLiteral("새 버전(%1)이 있습니다. 이 알림을 누르거나 트레이 메뉴 / 설정 > 프로그램 업데이트에서 설치하세요.")
+                          .arg(rel->tag)
+                    : QStringLiteral("새 버전(%1)이 있습니다 (%2). 이 알림을 누르면 릴리즈 페이지를 엽니다.").arg(rel->tag, why),
+                false, true);
+        }
+        emit stateChanged();
+    });
+}
+
+void Updater::installUpdate()
+{
+    if (m_applying)
+        return;
+    if (!hasUpdate()) {
+        emit stateChanged();
+        return;
+    }
+    QString why;
+    if (!canSelfInstallNow(&why)) {
+        emit openPageRequested(QUrl(m_release.page));
+        emit stateChanged();
+        return;
+    }
+    if (!m_downloadedZip.isEmpty()) {
+        applyDownloadedUpdate();
+        emit stateChanged();
+        return;
+    }
+    if (m_busy) // 이미 받는 중이면 끝나고 알아서 설치함
+        return;
+    const Release rel = m_release;
+    download(rel, [this, tag = rel.tag](const QString& zip, const QString& error) {
+        if (!error.isEmpty()) {
+            emitNotification(QStringLiteral("업데이트를 받지 못했습니다: %1").arg(error), true, false);
+            emit stateChanged();
+            return;
+        }
+        if (m_release.tag != tag) {
+            emit stateChanged();
+            return;
+        }
+        m_downloadedZip = zip;
+        emit stateChanged();
+        applyDownloadedUpdate();
+    });
+}
+
+void Updater::applyDownloadedUpdate()
+{
+    // 팝업이나 설정 같은 모달 대화상자가 열려 있으면 닫힐 때까지 기다렸다가 교체
+    // 기다리는 타이머는 하나만 (설치를 여러 번 눌러도 설치 프로그램이 두 번 뜨지 않게)
+    if (m_applying || m_downloadedZip.isEmpty())
+        return;
+    const bool safe = !m_hooks.isSafeToApply || m_hooks.isSafeToApply();
+    if (!safe) {
+        if (!m_applyPending) {
+            m_applyPending = true;
+            const int delayMs = m_hooks.applyDeferMs >= 0 ? m_hooks.applyDeferMs : 2000;
+            m_applyTimer.start(delayMs);
+        }
+        return;
+    }
+    // 받고 나면 알림 없이 바로 설치 후 재실행 (실패할 때만 알림)
+    QString err;
+    if (!install(m_downloadedZip, &err, m_hooks.dataDir)) {
+        emitNotification(QStringLiteral("업데이트를 설치하지 못했습니다: %1").arg(err), true, false);
+        emit stateChanged();
+        return;
+    }
+    m_applying = true;
+    emit stateChanged();
+    emit quitRequested();
 }
 
 } // namespace pts
