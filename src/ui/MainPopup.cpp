@@ -55,7 +55,8 @@ namespace pts {
 namespace {
 
 const QString kRangeTip = QStringLiteral("옵션 값 완화: 최소값을 N% 낮춰서 검색 (고유는 롤 범위 폭 기준)");
-constexpr int kMaxFilterViewportHeight = 420;
+// 화면 높이를 아직 모를 때(fitToAvailableHeight 전) 옵션 영역 최대 높이
+constexpr int kDefaultFilterViewportCap = 720;
 constexpr int kPriceAmountRole = Qt::UserRole + 1;
 constexpr int kPriceCurrencyRole = Qt::UserRole + 2;
 constexpr int kBaseTooltipRole = Qt::UserRole + 3;
@@ -83,7 +84,7 @@ public:
     QSize sizeHint() const override
     {
         QSize hint = QScrollArea::sizeHint();
-        hint.setHeight(qMin(kMaxFilterViewportHeight, maximumHeight()));
+        hint.setHeight(maximumHeight()); // fitRowsArea 가 내용 높이(화면 안 넘게)로 맞춰 둠
         return hint;
     }
 };
@@ -227,9 +228,10 @@ void MainPopup::buildUi()
     m_rarity->setToolTip(QStringLiteral("검색할 희귀도"));
 
     m_preset = new QComboBox(this);
-    m_preset->addItem(QStringLiteral("기본"), static_cast<int>(Preset::Default));
-    m_preset->addItem(QStringLiteral("정확"), static_cast<int>(Preset::Exact));
-    m_preset->addItem(QStringLiteral("베이스"), static_cast<int>(Preset::Base));
+    m_preset->addItem(QStringLiteral("프리셋: 기본"), static_cast<int>(Preset::Default));
+    m_preset->addItem(QStringLiteral("프리셋: 정확"), static_cast<int>(Preset::Exact));
+    m_preset->addItem(QStringLiteral("프리셋: 베이스"), static_cast<int>(Preset::Base));
+    m_preset->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     m_preset->setToolTip(QStringLiteral("기본: pseudo 우선 / 자동 체크\n"
                                         "정확: 원래 옵션, T1~T2 만 체크 (등급 모르면 일반 옵션 전부), 값 일치\n"
                                         "베이스: 옵션을 모두 끄고 아이템 레벨·영향 위주로 검색"));
@@ -246,16 +248,11 @@ void MainPopup::buildUi()
             emit leagueRequested(m_parsed.game, next);
     });
 
-    m_server = new QComboBox(this);
-    m_server->addItem(QStringLiteral("한국 서버"), li(Lang::Ko));
-    m_server->addItem(QStringLiteral("글로벌 서버"), li(Lang::En));
     m_settings = new QPushButton(QStringLiteral("설정"), this);
     m_settings->setFixedWidth(52);
     top->addWidget(m_preset);
     top->addStretch(1); // 빈 곳을 끌어서 창 이동
-    top->addWidget(m_league);
-    top->addStretch(1);
-    top->addWidget(m_server);
+    top->addWidget(m_league); // 리그는 설정 옆 (서버는 설정 > 기본 > 검색 서버)
     top->addWidget(m_settings);
     root->addLayout(top);
 
@@ -411,13 +408,13 @@ void MainPopup::buildUi()
     m_propSep = hline(m_rowsBox);
     m_rowsLayout->insertWidget(1, m_propSep);
 
-    // 결합 / 역병 / 영향 / 강탈·결전 / 삿된 / 타락
+    // 역병 / 영향 / 강탈·결전 / 삿된 / 타락
     m_miscBox = new QWidget(page1);
     auto* g = new QGridLayout(m_miscBox);
     g->setContentsMargins(0, 0, 0, 0);
     g->setHorizontalSpacing(6);
     g->setVerticalSpacing(3);
-    m_special1 = new QCheckBox(QStringLiteral("결합"), m_miscBox);
+    m_special1 = new QCheckBox(QStringLiteral("역병"), m_miscBox);
     m_special2 = new QCheckBox(QStringLiteral("역병 침식"), m_miscBox);
     m_corrupt = new QComboBox(m_miscBox);
     // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오)
@@ -589,17 +586,11 @@ void MainPopup::buildUi()
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
-    for (QComboBox* c : {m_rarity, m_server, m_corrupt, m_mutated, m_infl1, m_infl2, m_alt, m_status, m_currency, m_indexed, m_listCount})
+    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_infl1, m_infl2, m_alt, m_status, m_currency, m_indexed, m_listCount})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
     for (QCheckBox* c : {m_special1, m_special2, m_collapse, m_modifiable})
         connect(c, &QCheckBox::toggled, this, stale);
-    // 결합 체크 <-> 헤더 결합 배지, 영향 콤보 -> 헤더 영향 배지
-    connect(m_special1, &QCheckBox::toggled, this, [this](bool on) {
-        if (m_item.game == Game::Poe1 && m_item.isMap)
-            return; // 지도에선 역병 체크
-        m_synthesisedChecked = on;
-        renderBadges();
-    });
+    // 영향 콤보 -> 헤더 영향 배지 (결합은 헤더 배지로만 켜고 끔)
     for (QComboBox* c : {m_infl1, m_infl2})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { renderBadges(); });
     // 수정 가능은 타락 아님 + 복제 아님이라 켜져 있는 동안 타락 콤보 / 복제 줄은 잠금
@@ -741,13 +732,9 @@ bool MainPopup::syncConfig(const Config& cfg, Lang server)
     if (!m_hasItem)
         return false;
     bool changed = false;
-    if (this->server() != server) {
-        QSignalBlocker b(m_server);
-        const int idx = m_server->findData(li(server));
-        if (idx >= 0) {
-            m_server->setCurrentIndex(idx);
-            changed = true;
-        }
+    if (m_serverLang != server) {
+        m_serverLang = server;
+        changed = true;
     }
     if (tradeStatus() != cfg.tradeStatus) {
         QSignalBlocker b(m_status);
@@ -830,11 +817,11 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
         if (it.synthesised && poe1)
             m_badges.push_back({QStringLiteral("synthesised"), QStringLiteral("synthesising-fragment"), QStringLiteral("결합"),
                                 QStringLiteral("#5cc8ff"), QStringLiteral("결합된 아이템"), BadgeKind::Synthesised, -1});
-        // renderMisc 전까지는 아이템 기본값으로 보여 줌
-        m_searingChecked = it.searing;
-        m_tangledChecked = it.tangled;
+        // 켜짐 여부는 renderMisc 가 검색 기본값(st)으로 정함. 그 전엔 꺼짐(모두)
+        m_searingChecked = false;
+        m_tangledChecked = false;
         m_fracturedChecked = false;
-        m_synthesisedChecked = it.synthesised;
+        m_synthesisedChecked = false;
         rebuildBadgeButtons();
     }
     m_icon->clear();
@@ -845,10 +832,7 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
         const int ri = m_rarity->findData(it.rarityFilter);
         m_rarity->setCurrentIndex(ri < 0 ? 0 : ri);
     }
-    {
-        QSignalBlocker b(m_server);
-        m_server->setCurrentIndex(m_server->findData(li(server)));
-    }
+    m_serverLang = server;
     {
         QSignalBlocker b1(m_preset), b2(m_range);
         m_preset->setCurrentIndex(0);
@@ -933,6 +917,7 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
 void MainPopup::fitToAvailableHeight(int height)
 {
     m_availHeight = height;
+    fitRowsArea(); // 옵션 영역 최대 높이도 새 화면 높이 기준으로
     refitHeight();
     // Windows 에선 새로 넣은 옵션 줄이 다음 이벤트 때 보이므로 그 뒤에 한 번 더 맞춤 (안 하면 옵션 영역이 눌림)
     scheduleRefit();
@@ -1039,19 +1024,65 @@ void MainPopup::fitRowsArea()
         // (안 그러면 젬 다음에 지도를 띄울 때 옵션 영역이 2줄 높이로 눌림)
         if (!x || (x->isHidden() && x->testAttribute(Qt::WA_WState_ExplicitShowHide)))
             continue;
+        // 레이아웃은 최소 높이 아래로 못 줄이므로 heightForWidth 가 더 작아도 최소 높이를 씀 (안 그러면 늘 스크롤바)
         const int rowHeight = x == m_propRows ? propHeight
-                            : x->hasHeightForWidth() ? x->heightForWidth(w) : x->sizeHint().height();
+                            : qMax(x->hasHeightForWidth() ? x->heightForWidth(w) : x->sizeHint().height(),
+                                   x->minimumSizeHint().height());
         h += rowHeight + m_rowsLayout->spacing();
     }
     const bool hasRows = h > 0;
     m_filterHeader->parentWidget()->setVisible(hasRows);
     m_scroll->setVisible(hasRows);
-    const int wanted = qMin(kMaxFilterViewportHeight, h + 6);
+    const int wanted = qMin(filterViewportCap(), h + 6);
     m_scroll->setMinimumHeight(qMin(34, wanted));
     m_scroll->setMaximumHeight(wanted);
     // 떠 있을 때 옵션 줄이 바뀌면(프리셋/범위/히스토리 등) 창 높이도 다시 맞춤
     if (isVisible())
         scheduleRefit();
+}
+
+int MainPopup::filterViewportCap() const
+{
+    if (m_availHeight <= 0)
+        return kDefaultFilterViewportCap;
+    // 옵션 영역 말고 나머지(위 줄, 이름 띠, 기타 필터, 시세 줄, 최소 매물 목록, 여백) 높이를 빼고 남는 만큼
+    auto itemHeight = [](QLayoutItem* item) {
+        if (QWidget* w = item->widget()) {
+            if (w->isHidden() && w->testAttribute(Qt::WA_WState_ExplicitShowHide))
+                return -1;
+            return w->sizeHint().height();
+        }
+        return item->isEmpty() ? -1 : item->sizeHint().height();
+    };
+    // 레이아웃 높이 합: fixedHeight 가 0 이상이면 그 값, 아니면 보이는 항목의 sizeHint
+    auto sumLayout = [&itemHeight](QLayout* l, auto fixedHeight) {
+        const QMargins m = l->contentsMargins();
+        int total = m.top() + m.bottom();
+        int shown = 0;
+        for (int i = 0; i < l->count(); ++i) {
+            QLayoutItem* item = l->itemAt(i);
+            int ih = fixedHeight(item->widget());
+            if (ih < 0)
+                ih = itemHeight(item);
+            if (ih < 0)
+                continue;
+            total += ih;
+            ++shown;
+        }
+        if (auto* box = qobject_cast<QBoxLayout*>(l))
+            total += qMax(0, shown - 1) * box->spacing();
+        return total;
+    };
+    QWidget* page = m_scroll->parentWidget();
+    const int pageChrome = page && page->layout()
+                               ? sumLayout(page->layout(), [this](QWidget* w) { return w == m_scroll ? 0 : -1; })
+                               : 0;
+    const int pricesMin = qBound(64, m_availHeight / 5, 170); // refitHeight 와 같은 매물 목록 최소 높이
+    const int chrome = layout() ? sumLayout(layout(), [&](QWidget* w) {
+        return w == m_prices ? pricesMin : w && w == page ? pageChrome : -1;
+    }) : 0;
+    constexpr int kSlack = 8; // 창 테두리/반올림 여유
+    return qMax(120, m_availHeight - chrome - kSlack);
 }
 
 void MainPopup::renderRows()
@@ -1150,11 +1181,10 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_linkRow->setChecked(st.useSockets);
     m_linkRow->setValues(st.linksMin, st.linksMax, it.links);
 
-    // 결합 / 역병
+    // 역병 / 유린 (PoE1 지도만). 장비 결합은 헤더 결합 배지로만 켜고 끔
     const bool mapP1 = poe1 && it.isMap;
-    m_special1->setVisible(poe1 && (it.isGear || mapP1));
-    m_special1->setText(mapP1 ? QStringLiteral("역병") : QStringLiteral("결합"));
-    m_special1->setChecked(mapP1 ? st.blighted : st.synthesised);
+    m_special1->setVisible(mapP1);
+    m_special1->setChecked(mapP1 && st.blighted);
     m_special2->setVisible(mapP1);
     m_special2->setChecked(st.blightRavaged);
 
@@ -1308,9 +1338,7 @@ ItemFilterState MainPopup::collectState() const
         }
     }
     const bool mapP1 = m_item.game == Game::Poe1 && m_item.isMap;
-    // 결합 체크와 헤더 결합 배지는 같이 움직임. 체크가 없는 아이템이면 배지만 봄
-    s.synthesised = !mapP1 && (!m_special1->isHidden() ? m_special1->isChecked()
-                                                       : m_item.game == Game::Poe1 && m_item.synthesised && m_synthesisedChecked);
+    s.synthesised = m_item.game == Game::Poe1 && m_item.synthesised && m_synthesisedChecked; // 헤더 결합 배지
     s.blighted = mapP1 && m_special1->isChecked();
     s.blightRavaged = mapP1 && m_special2->isChecked();
     if (m_item.isHeist)
@@ -1324,7 +1352,7 @@ ItemFilterState MainPopup::collectState() const
 
 Lang MainPopup::server() const
 {
-    return static_cast<Lang>(m_server->currentData().toInt());
+    return m_serverLang;
 }
 
 SearchSnapshot MainPopup::searchSnapshot() const
@@ -1741,10 +1769,6 @@ void MainPopup::toggleBadge(int index)
         break;
     case BadgeKind::Synthesised:
         m_synthesisedChecked = on;
-        if (!(m_item.game == Game::Poe1 && m_item.isMap)) {
-            QSignalBlocker block(m_special1);
-            m_special1->setChecked(on);
-        }
         break;
     }
     renderBadges();

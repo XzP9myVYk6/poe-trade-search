@@ -128,6 +128,7 @@ private:
     void fitPriceColumns();
     void refreshCurrencyCombo(); // 화폐 콤보를 아이콘으로 (폭 줄이기)
     void fitRowsArea(); // 속성 줄 + 옵션 줄 높이에 맞춰 영역 크기
+    int filterViewportCap() const; // 화면 높이에서 옵션 영역 말고 나머지를 뺀 옵션 영역 최대 높이
     void fillLeagueCombo();
     int rangePct() const;
     ItemFilterState collectState() const;
@@ -154,7 +155,7 @@ private:
     QPoint m_dragOffset;
     QPoint m_dragStartPos;
     QPoint m_dragTargetPos;
-    QComboBox* m_server;
+    Lang m_serverLang = Lang::Ko; // 검색 서버 (설정 > 기본 > 검색 서버)
     QPushButton* m_settings;
     QLabel* m_icon;
     QFrame* m_header;   // 이름/베이스 띠

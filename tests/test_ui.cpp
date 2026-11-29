@@ -20,6 +20,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QTemporaryDir>
@@ -242,6 +243,73 @@ private slots:
                  qPrintable(QStringLiteral("scroll %1 / max %2").arg(scroll->height()).arg(scroll->maximumHeight())));
     }
 
+    // 옵션 많은 아이템(속성 + 옵션 20줄)은 화면이 넉넉하면 스크롤 없이 다 보이고, 작은 화면에선 창 높이 안에서 스크롤
+    void highAffixItemFitsWithoutScrolling()
+    {
+        GameDb gdb;
+        Config cfg = Config::defaults();
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.name = QStringLiteral("옵션 많은 마법봉");
+        it.type = QStringLiteral("마법봉");
+        it.rawType = it.type;
+        it.isGear = true;
+        it.synthesised = true;
+        for (int i = 0; i < 20; ++i) {
+            ParsedMod m;
+            m.raw = m.text = m.shown = QStringLiteral("옵션 %1").arg(i); // 한 줄짜리 옵션 20줄
+            m.unmatched = true;
+            m.lockedOff = true;
+            it.mods.push_back(m);
+        }
+        auto filterScroll = [](MainPopup& p) {
+            QScrollArea* scroll = nullptr;
+            for (QScrollArea* a : p.findChildren<QScrollArea*>()) {
+                if (a->maximumHeight() < QWIDGETSIZE_MAX)
+                    scroll = a;
+            }
+            return scroll;
+        };
+
+        // 1440p 급 화면: 옵션 영역이 내용 전부를 담고 스크롤바 없음
+        {
+            MainPopup popup(m_kw);
+            popup.showItem(it, &gdb, cfg, Lang::Ko);
+            popup.fitToAvailableHeight(1040);
+            popup.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&popup));
+            QTest::qWait(50);
+            QScrollArea* scroll = filterScroll(popup);
+            QVERIFY(scroll);
+            QVERIFY2(scroll->maximumHeight() > 420, qPrintable(QStringLiteral("cap %1").arg(scroll->maximumHeight())));
+            QVERIFY2(popup.height() <= 1040, qPrintable(QStringLiteral("popup %1").arg(popup.height())));
+            QVERIFY2(scroll->height() >= scroll->maximumHeight() - 2,
+                     qPrintable(QStringLiteral("scroll %1 / max %2").arg(scroll->height()).arg(scroll->maximumHeight())));
+            QVERIFY2(scroll->widget()->height() <= scroll->viewport()->height(),
+                     qPrintable(QStringLiteral("content %1 > viewport %2")
+                                    .arg(scroll->widget()->height())
+                                    .arg(scroll->viewport()->height())));
+            QVERIFY(!scroll->verticalScrollBar()->isVisible());
+            QVERIFY2(scroll->widget()->height() > 420, "content should exceed the old fixed 420px cap");
+        }
+        // 작은 화면: 창은 화면 높이를 넘지 않고 옵션 영역은 스크롤
+        {
+            MainPopup popup(m_kw);
+            popup.showItem(it, &gdb, cfg, Lang::Ko);
+            popup.fitToAvailableHeight(700);
+            popup.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&popup));
+            QTest::qWait(50);
+            QScrollArea* scroll = filterScroll(popup);
+            QVERIFY(scroll);
+            QVERIFY2(popup.height() <= 700, qPrintable(QStringLiteral("popup %1").arg(popup.height())));
+            QVERIFY2(scroll->verticalScrollBar()->maximum() > 0, "expected scrolling on small screen");
+        }
+    }
+
     // 헤더 배지: 분열/결합은 양쪽, 엘드리치는 하나씩 나눠서. 누르면 검색 조건을 켜고 끔
     void headerBadgeTogglesAndSymmetry()
     {
@@ -320,7 +388,7 @@ private slots:
             QCOMPARE(spy.count(), 4);
         }
 
-        // 2) 결합만: 양쪽에 결합, 결합 체크와 같이 움직임
+        // 2) 결합만: 양쪽에 결합. 결합 체크는 없고 헤더 배지로만 켜고 끔 (기본값이 켜짐이든 꺼짐이든)
         {
             MainPopup popup(m_kw);
             ParsedItem it = gear(QStringLiteral("괴로운 나뭇가지"));
@@ -329,23 +397,20 @@ private slots:
             const auto syn = buttons(popup, QStringLiteral("badgeBtn_synthesised"));
             QCOMPARE(syn.size(), 2);
             QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_synthesised"), QStringLiteral("left")).size(), 1);
-            QVERIFY(popup.searchSnapshot().state.synthesised);
-            QCheckBox* special = nullptr;
-            for (QCheckBox* c : popup.findChildren<QCheckBox*>()) {
-                if (c->text() == QStringLiteral("결합"))
-                    special = c;
-            }
-            QVERIFY(special);
-            QVERIFY(special->isChecked());
+            for (QCheckBox* c : popup.findChildren<QCheckBox*>())
+                QVERIFY2(c->isHidden() || c->text() != QStringLiteral("결합"), "synthesised checkbox still shown on gear");
+            const bool initial = popup.searchSnapshot().state.synthesised;
+            QCOMPARE(syn[0]->isChecked(), initial);
+            QCOMPARE(syn[1]->isChecked(), initial);
 
             syn[1]->click();
-            QVERIFY(!popup.searchSnapshot().state.synthesised);
-            QVERIFY(!special->isChecked());
-            QVERIFY(!syn[0]->isChecked());
-            special->click();
-            QVERIFY(popup.searchSnapshot().state.synthesised);
-            QVERIFY(syn[0]->isChecked());
-            QVERIFY(syn[1]->isChecked());
+            QCOMPARE(popup.searchSnapshot().state.synthesised, !initial);
+            QCOMPARE(syn[0]->isChecked(), !initial);
+            QCOMPARE(syn[1]->isChecked(), !initial);
+            syn[0]->click();
+            QCOMPARE(popup.searchSnapshot().state.synthesised, initial);
+            QCOMPARE(syn[0]->isChecked(), initial);
+            QCOMPARE(syn[1]->isChecked(), initial);
 
             // 3) 아이콘: 중복 없이 한 번만 요청, 붙이면 아이콘 모드
             const auto sources = popup.badgeIconSources();
@@ -537,7 +602,7 @@ private slots:
         QVERIFY(copy);
         QVERIFY(!copy->isHidden());
         for (QComboBox* c : popup.findChildren<QComboBox*>())
-            QVERIFY(c->findText(QStringLiteral("베이스")) < 0 || c->isHidden());
+            QVERIFY(c->findText(QStringLiteral("프리셋: 베이스")) < 0 || c->isHidden());
         QCOMPARE(range->findText(QStringLiteral("등급 정확히")), 0);
         QCOMPARE(range->findText(QStringLiteral("등급 이상 +")), 2);
 
@@ -553,7 +618,7 @@ private slots:
         QCOMPARE(range->findText(QStringLiteral("일치")), 0);
         bool presetShown = false;
         for (QComboBox* c : popup.findChildren<QComboBox*>())
-            presetShown = presetShown || (c->findText(QStringLiteral("베이스")) >= 0 && !c->isHidden());
+            presetShown = presetShown || (c->findText(QStringLiteral("프리셋: 베이스")) >= 0 && !c->isHidden());
         QVERIFY(presetShown);
     }
 
@@ -614,6 +679,16 @@ private slots:
         QCOMPARE(price.priceMin.value_or(-1), 5.0);
         QCOMPARE(price.league, league);
         QVERIFY(!popup.syncConfig(cfg, Lang::En)); // 변경 없으면 false
+        QCOMPARE(popup.server(), Lang::En);
+        QVERIFY(popup.syncConfig(cfg, Lang::Ko)); // 서버 콤보 없이도 서버만 바뀌어도 반영
+        QCOMPARE(popup.server(), Lang::Ko);
+        QCOMPARE(popup.searchSnapshot().server, Lang::Ko);
+        QVERIFY(popup.syncConfig(cfg, Lang::En));
+        // 서버는 설정 > 기본 > 검색 서버에만 있음 (팝업 위 줄에 서버 콤보 없음)
+        for (QComboBox* c : popup.findChildren<QComboBox*>()) {
+            QVERIFY(c->findText(QStringLiteral("한국 서버")) < 0);
+            QVERIFY(c->findText(QStringLiteral("글로벌 서버")) < 0);
+        }
 
         // #15: 추정가 표시 후 클릭 -> 가격 노트 복사, 필터 변경(stale) 후 클릭 -> 시세 재조회
         popup.priceDone(QStringLiteral("≈ 13 디바인"), QStringLiteral("10/10 검색"), QString(), 13, QStringLiteral("divine"));
