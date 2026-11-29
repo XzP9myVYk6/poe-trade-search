@@ -103,7 +103,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
-### v0.0.58 (미릴리즈)
+### v0.0.58
 
 - 단축키에 대상 게임(`공통` / `PoE1` / `PoE2`)을 지정할 수 있게 하고, 기본 아이템 검색 단축키를 **PoE1 `Alt+D` / PoE2 `Alt+E`**로 나눴습니다 (사용자 요청). 포그라운드 게임 창(PoE1/PoE2)에 맞는 단축키만 등록해 PoE2 WASD와 충돌하지 않습니다. 기존 v10 이하 설정의 기본 `Alt+E` `{Run}`은 자동으로 분리합니다. [설정](../src/core/Config.cpp) · [설정 창](../src/ui/SettingsDialog.cpp) · [앱](../src/app/Application.cpp)
 - 시작 트레이 알림과 데이터 수신 중 안내 문구가 하드코딩된 `Ctrl + C`/`Alt+E` 대신 현재 설정된 `{Run}` 단축키(`Config::runShortcutHint()`)를 그대로 표시하도록 고쳤습니다. [설정](../src/core/Config.cpp) · [앱](../src/app/Application.cpp)
