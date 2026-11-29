@@ -15,12 +15,14 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QGridLayout>
 #include <QLabel>
 #include <QLayout>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QSet>
 #include <QSignalSpy>
 #include <QToolButton>
 #include <QTemporaryDir>
@@ -429,7 +431,7 @@ private slots:
             }
         }
 
-        // 4) 영향 둘: 왼쪽 첫째 / 오른쪽 둘째. 배지 <-> 영향 콤보
+        // 4) 영향 둘: 왼쪽 첫째 / 오른쪽 둘째. 영향 콤보 없이 헤더 배지로만 켜고 끔
         {
             MainPopup popup(m_kw);
             ParsedItem it = gear(QStringLiteral("영향 반지"));
@@ -441,39 +443,170 @@ private slots:
             QCOMPARE(b.size(), 1);
             QCOMPARE(buttons(popup, QStringLiteral("badgeBtn_infl_0")).size(), 1);
             QCOMPARE(popup.searchSnapshot().state.influences, (QVector<int>{0, 1}));
+            // 켜짐: 1px 테두리 (2px 아님), 켜짐/꺼짐 크기 같음
+            QVERIFY(a[0]->isChecked());
+            QVERIFY(a[0]->styleSheet().contains(QStringLiteral("border:1px solid")));
+            QVERIFY(!a[0]->styleSheet().contains(QStringLiteral("border:2px")));
+            const QSize onSize = a[0]->sizeHint();
+            QSignalSpy spy(&popup, &MainPopup::priceFiltersChanged);
             a[0]->click();
+            QCOMPARE(spy.count(), 1);
             QCOMPARE(popup.searchSnapshot().state.influences, (QVector<int>{1}));
             QVERIFY(!a[0]->isChecked());
             QVERIFY(b[0]->isChecked());
+            QVERIFY(a[0]->styleSheet().contains(QStringLiteral("border:1px solid")));
+            QCOMPARE(a[0]->sizeHint(), onSize);
+            // 둘 다 끄면 영향 조건 없음 (거래소 "모두")
+            b[0]->click();
+            QVERIFY(popup.searchSnapshot().state.influences.isEmpty());
+            QVERIFY(!b[0]->isChecked());
+            // 다시 켜도 아이템 배지 순서 유지
+            b[0]->click();
             a[0]->click();
-            QCOMPARE(popup.searchSnapshot().state.influences.size(), 2);
+            QCOMPARE(popup.searchSnapshot().state.influences, (QVector<int>{0, 1}));
             QVERIFY(a[0]->isChecked());
+            QVERIFY(b[0]->isChecked());
         }
     }
 
-    // 영향 콤보 항목 앞에 배지와 같은 문양 아이콘이 붙어야 함
-    void influenceComboIcons()
+    // 아래 영향 콤보는 없앰 (헤더 배지로만)
+    void noInfluenceCombos()
     {
         MainPopup popup(m_kw);
-        const auto sources = popup.influenceIconSources();
-        QCOMPARE(sources.size(), 6);
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
-        const QString png = dir.filePath(QStringLiteral("s.png"));
-        QPixmap pm(27, 27);
-        pm.fill(Qt::red);
-        QVERIFY(pm.save(png));
-        popup.setBadgeIcon(QStringLiteral("symbol:") + sources[0].first, png);
-        int combos = 0;
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.name = QStringLiteral("영향 반지");
+        it.type = QStringLiteral("반지");
+        it.rawType = it.type;
+        it.isGear = true;
+        it.influences = {0};
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
         for (QComboBox* c : popup.findChildren<QComboBox*>()) {
-            if (c->count() < 2 || c->itemData(0).toInt() != -1 || c->itemText(0) != QStringLiteral("영향 없음"))
-                continue;
-            ++combos;
-            QVERIFY(c->itemIcon(0).isNull());
-            QVERIFY(!c->itemIcon(1).isNull());
-            QVERIFY(c->itemIcon(2).isNull());
+            for (int k = 0; k < c->count(); ++k)
+                QVERIFY2(c->itemText(k) != QStringLiteral("영향 없음"), "influence combo still exists");
         }
-        QCOMPARE(combos, 2);
+    }
+
+    // 콤보 첫 항목은 거래소 사이트처럼 "모두"
+    void comboAllLabels()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.rarityId = QStringLiteral("unique");
+        it.rarityText = QStringLiteral("고유");
+        it.name = QStringLiteral("고유 반지");
+        it.type = QStringLiteral("반지");
+        it.rawType = it.type;
+        it.isGear = true;
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
+        bool corrupt = false, mutated = false;
+        for (QComboBox* c : popup.findChildren<QComboBox*>()) {
+            for (int k = 0; k < c->count(); ++k) {
+                QVERIFY2(!c->itemText(k).contains(QStringLiteral("무관")), qPrintable(c->itemText(k)));
+                corrupt |= c->itemText(k) == QStringLiteral("타락: 모두");
+                mutated |= c->itemText(k) == QStringLiteral("삿된: 모두");
+            }
+        }
+        QVERIFY(corrupt);
+        QVERIFY(mutated);
+    }
+
+    // 속성 줄 2열: 보이는 줄만 짝 지어 배치, 이름 폭이 같아 값이 같은 X 에서 시작, 옵션 머리줄은 구분선 아래
+    void propRowsTwoColumns()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.name = QStringLiteral("2열 갑옷");
+        it.type = QStringLiteral("판금 갑옷");
+        it.rawType = it.type;
+        it.isGear = true;
+        it.itemLevel = 84;
+        it.quality = 20;
+        it.sockets = 6;
+        it.links = 6;
+        it.props = {{QStringLiteral("ar"), 1200, true}, {QStringLiteral("es"), 300, false}};
+        for (int i = 0; i < 3; ++i) {
+            ParsedMod m;
+            m.raw = m.text = m.shown = QStringLiteral("옵션 %1").arg(i);
+            m.unmatched = true;
+            m.lockedOff = true;
+            it.mods.push_back(m);
+        }
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
+        popup.fitToAvailableHeight(1040);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        QTest::qWait(50);
+
+        QList<PropRow*> shown;
+        for (PropRow* r : popup.findChildren<PropRow*>()) {
+            if (r->isVisible())
+                shown << r;
+        }
+        // 희귀도 | 분열 없음, 레벨 | 퀄리티, 홈 | 링크, 방어도 | 에너지 보호막
+        QCOMPARE(shown.size(), 8);
+        QWidget* propBox = shown.first()->parentWidget();
+        auto* grid = qobject_cast<QGridLayout*>(propBox->layout());
+        QVERIFY(grid);
+        QSet<int> lefts;
+        int rows = 0;
+        for (PropRow* r : shown) {
+            int row = 0, col = 0, rs = 0, cs = 0;
+            const int idx = grid->indexOf(r);
+            QVERIFY(idx >= 0);
+            grid->getItemPosition(idx, &row, &col, &rs, &cs);
+            rows = qMax(rows, row + 1);
+            lefts << r->x();
+        }
+        QCOMPARE(rows, 4);
+        QCOMPARE(lefts.size(), 2); // 두 열
+        // 모든 줄 이름 칸 폭이 같음 -> 값(ToggleLabel) 시작 X 가 열 안에서 같음
+        QSet<int> labelW, valueX;
+        for (PropRow* r : shown) {
+            QLabel* name = r->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly);
+            QVERIFY(name);
+            labelW << name->width();
+            for (QWidget* w : r->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+                if (w != name && w->inherits("pts::ToggleLabel"))
+                    valueX << w->x();
+            }
+        }
+        QCOMPARE(labelW.size(), 1);
+        QVERIFY(*labelW.begin() >= 48 && *labelW.begin() <= 96);
+        QCOMPARE(valueX.size(), 1);
+        // 최소/최대 자리 안내
+        QCOMPARE(shown[2]->minEdit()->placeholderText(), QStringLiteral("최소"));
+        QCOMPARE(shown[2]->maxEdit()->placeholderText(), QStringLiteral("최대"));
+
+        // 옵션 머리줄: 옵션 영역 안, 구분선 바로 아래
+        QWidget* header = popup.findChild<QWidget*>(QStringLiteral("filterHeader"));
+        QVERIFY(header);
+        QVERIFY(header->isVisible());
+        QWidget* rowsBox = propBox->parentWidget();
+        QCOMPARE(header->parentWidget(), rowsBox);
+        auto* vl = qobject_cast<QVBoxLayout*>(rowsBox->layout());
+        QVERIFY(vl);
+        QCOMPARE(vl->indexOf(propBox), 0);
+        QCOMPARE(vl->indexOf(header), 2);
+        QVERIFY(vl->itemAt(1)->widget()->isVisible()); // 구분선
+        QVERIFY(header->y() > vl->itemAt(1)->widget()->y());
+        QCOMPARE(qobject_cast<FilterRow*>(vl->itemAt(3)->widget()) != nullptr, true);
+        // 속성 영역 높이: 4줄 높이만큼 (8줄 세로 나열보다 훨씬 낮음)
+        const int rowH = shown.first()->sizeHint().height();
+        QVERIFY2(propBox->height() <= 4 * rowH + 3 * grid->verticalSpacing() + 4,
+                 qPrintable(QStringLiteral("prop height %1 row %2").arg(propBox->height()).arg(rowH)));
     }
 
     // 코드 점검(v0.0.48): 값 완화를 바꿔도 손으로 바꾼 체크는 유지, 일반/교환 줄은 따로, 새 아이템은 "더 불러오기" 상태를 물려받지 않음

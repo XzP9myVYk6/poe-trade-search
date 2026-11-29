@@ -303,26 +303,6 @@ void MainPopup::buildUi()
     root->addLayout(head);
 
 
-    auto* filterHeader = new QWidget(this);
-    m_filterHeader = new QHBoxLayout(filterHeader);
-    m_filterHeader->setSpacing(kFilterColumnSpacing);
-    m_info = new QLabel(QStringLiteral("옵션"), filterHeader);
-    auto* lmin = new QLabel(QStringLiteral("최소"), filterHeader);
-    auto* lmax = new QLabel(QStringLiteral("최대"), filterHeader);
-    lmin->setFixedWidth(kFilterValueWidth);
-    lmax->setFixedWidth(kFilterValueWidth);
-    lmin->setAlignment(Qt::AlignCenter);
-    lmax->setAlignment(Qt::AlignCenter);
-    m_all = new ToggleLabel(filterHeader);
-    m_all->setText(QStringLiteral("전체"));
-    m_all->setToolTip(QStringLiteral("일반 옵션 전체 선택/해제 (고정·제작 옵션 제외)"));
-    m_filterHeader->addWidget(m_info);
-    m_filterHeader->addWidget(m_all);
-    m_filterHeader->addStretch(1);
-    m_filterHeader->addWidget(lmin);
-    m_filterHeader->addWidget(lmax);
-    root->addWidget(filterHeader);
-
     // ---- 본문 (옵션 / 교환 / 기타 필터)
     auto* page1 = new QWidget(this);
     auto* p1 = new QVBoxLayout(page1);
@@ -336,7 +316,6 @@ void MainPopup::buildUi()
     m_rowsBox = new QWidget(scroll);
     m_rowsLayout = new QVBoxLayout(m_rowsBox);
     m_rowsLayout->setContentsMargins(0, 0, 6, 0); // 오른쪽 여유 (스크롤바/테두리에 안 잘리게)
-    m_filterHeader->setContentsMargins(0, 0, m_rowsLayout->contentsMargins().right(), 0);
     m_rowsLayout->setSpacing(2);
     m_detail = new QLabel(m_rowsBox);
     m_detail->setWordWrap(true);
@@ -354,12 +333,16 @@ void MainPopup::buildUi()
     //  레어도 / 아이템 레벨(젬 레벨, 지도 등급) / 퀄리티 / 홈 / 링크 / 방어도·DPS·지도 속성
     m_propRows = new QWidget(m_rowsBox);
     {
-        auto* prl = new QVBoxLayout(m_propRows);
-        prl->setContentsMargins(0, 0, 0, 0);
-        prl->setSpacing(2);
+        // 2열 (A 배치): 보이는 줄만 relayoutPropRows 가 의미 짝대로 채움
+        m_propGrid = new QGridLayout(m_propRows);
+        m_propGrid->setContentsMargins(0, 0, 0, 0);
+        m_propGrid->setColumnStretch(0, 1);
+        m_propGrid->setColumnStretch(1, 1);
+        m_propGrid->setHorizontalSpacing(14);
+        m_propGrid->setVerticalSpacing(2);
         auto addRow = [&]() {
             auto* r = new PropRow(m_propRows);
-            prl->addWidget(r);
+            m_propGrid->addWidget(r, m_propGrid->rowCount(), 0);
             return r;
         };
         m_rarityRow = addRow(); // 켜면 콤보의 레어도로, 끄면 레어도 조건 없이
@@ -377,9 +360,10 @@ void MainPopup::buildUi()
         m_lMin = m_linkRow->minEdit();
         m_lMax = m_linkRow->maxEdit();
         const QList<QPair<QString, QString>> keys = {
-            {QStringLiteral("ilvl"), QStringLiteral("아이템 레벨")},    {QStringLiteral("map_bonus"), QStringLiteral("아틀라스 획득물")},
+            {QStringLiteral("ilvl"), QStringLiteral("아이템 레벨")},
+            // 2열 짝: 아이템 수량 | 아이템 희귀도, 몬스터 무리 규모 | 아틀라스 획득물
             {QStringLiteral("map_iiq"), QStringLiteral("아이템 수량")}, {QStringLiteral("map_iir"), QStringLiteral("아이템 희귀도")},
-            {QStringLiteral("map_packsize"), QStringLiteral("몬스터 무리 규모")},
+            {QStringLiteral("map_packsize"), QStringLiteral("몬스터 무리 규모")}, {QStringLiteral("map_bonus"), QStringLiteral("아틀라스 획득물")},
             {QStringLiteral("ar"), QStringLiteral("방어도")},       {QStringLiteral("ev"), QStringLiteral("회피")},
             {QStringLiteral("es"), QStringLiteral("에너지 보호막")}, {QStringLiteral("ward"), QStringLiteral("수호")},
             {QStringLiteral("block"), QStringLiteral("막기 확률")},   {QStringLiteral("spirit"), QStringLiteral("정신력")},
@@ -408,6 +392,30 @@ void MainPopup::buildUi()
     m_propSep = hline(m_rowsBox);
     m_rowsLayout->insertWidget(1, m_propSep);
 
+    // 옵션 머리줄: 구분선 아래, 옵션 줄 바로 위 (옵션 줄과 같은 레이아웃이라 여백/폭이 똑같음)
+    m_filterHeaderWidget = new QWidget(m_rowsBox);
+    m_filterHeaderWidget->setObjectName(QStringLiteral("filterHeader"));
+    m_filterHeader = new QHBoxLayout(m_filterHeaderWidget);
+    m_filterHeader->setContentsMargins(0, 0, 0, 0);
+    m_filterHeader->setSpacing(kFilterColumnSpacing);
+    m_info = new QLabel(QStringLiteral("옵션"), m_filterHeaderWidget);
+    m_minHeader = new QLabel(QStringLiteral("최소"), m_filterHeaderWidget);
+    m_maxHeader = new QLabel(QStringLiteral("최대"), m_filterHeaderWidget);
+    for (QLabel* l : {m_minHeader, m_maxHeader}) {
+        l->setFixedWidth(kFilterValueWidth);
+        l->setAlignment(Qt::AlignCenter);
+    }
+    m_all = new ToggleLabel(m_filterHeaderWidget);
+    m_all->setText(QStringLiteral("전체"));
+    m_all->setToolTip(QStringLiteral("일반 옵션 전체 선택/해제 (고정·제작 옵션 제외)"));
+    m_filterHeader->addWidget(m_info);
+    m_filterHeader->addWidget(m_all);
+    m_filterHeader->addStretch(1);
+    m_filterHeader->addWidget(m_minHeader);
+    m_filterHeader->addWidget(m_maxHeader);
+    m_rowsLayout->insertWidget(2, m_filterHeaderWidget);
+    // 순서: 속성 줄(0) / 구분선(1) / 옵션 머리줄(2) / 옵션 줄(3..) / 설명 / 늘림
+
     // 역병 / 영향 / 강탈·결전 / 삿된 / 타락
     m_miscBox = new QWidget(page1);
     auto* g = new QGridLayout(m_miscBox);
@@ -418,7 +426,7 @@ void MainPopup::buildUi()
     m_special2 = new QCheckBox(QStringLiteral("역병 침식"), m_miscBox);
     m_corrupt = new QComboBox(m_miscBox);
     // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오)
-    m_corrupt->addItem(QStringLiteral("타락: 무관"), 0);
+    m_corrupt->addItem(QStringLiteral("타락: 모두"), 0); // 거래소 사이트 표기
     m_corrupt->addItem(QStringLiteral("타락: 예"), 1);
     m_corrupt->addItem(QStringLiteral("타락: 아니오"), 2);
     m_corrupt->addItem(QStringLiteral("타락: 한 번만"), 1 + 2 * 10);
@@ -430,13 +438,6 @@ void MainPopup::buildUi()
     m_mutated->addItem(QString(), 0);
     m_mutated->addItem(QString(), 1);
     m_mutated->addItem(QString(), 2);
-    m_infl1 = new QComboBox(m_miscBox);
-    m_infl2 = new QComboBox(m_miscBox);
-    for (QComboBox* c : {m_infl1, m_infl2}) {
-        c->addItem(QStringLiteral("영향 없음"), -1);
-        for (int i = 0; i < m_kw.influences().size(); ++i)
-            c->addItem(m_kw.influences()[i].name.first(Lang::Ko), i);
-    }
     m_alt = new QComboBox(m_miscBox);
 
     auto* row2 = new QHBoxLayout;
@@ -446,8 +447,6 @@ void MainPopup::buildUi()
     row2->addWidget(m_modifiable);
     row2->addStretch(1);
     row2->addWidget(m_range);
-    row2->addWidget(m_infl1);
-    row2->addWidget(m_infl2);
     row2->addWidget(m_alt);
     row2->addWidget(m_mutated);
     row2->addWidget(m_corrupt);
@@ -586,13 +585,10 @@ void MainPopup::buildUi()
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
-    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_infl1, m_infl2, m_alt, m_status, m_currency, m_indexed, m_listCount})
+    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_alt, m_status, m_currency, m_indexed, m_listCount})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
     for (QCheckBox* c : {m_special1, m_special2, m_collapse, m_modifiable})
         connect(c, &QCheckBox::toggled, this, stale);
-    // 영향 콤보 -> 헤더 영향 배지 (결합은 헤더 배지로만 켜고 끔)
-    for (QComboBox* c : {m_infl1, m_infl2})
-        connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { renderBadges(); });
     // 수정 가능은 타락 아님 + 복제 아님이라 켜져 있는 동안 타락 콤보 / 복제 줄은 잠금
     connect(m_modifiable, &QCheckBox::toggled, this, [this](bool on) {
         m_corrupt->setEnabled(!on);
@@ -645,10 +641,6 @@ bool MainPopup::eventFilter(QObject* o, QEvent* e)
         const auto* bar = m_prices->verticalScrollBar();
         if ((wheel->angleDelta().y() < 0 || wheel->pixelDelta().y() < 0) && bar->value() == bar->maximum())
             emit moreListingsRequested();
-    }
-    if (e->type() == QEvent::Resize && o == m_scroll->viewport()) {
-        const int right = m_scroll->width() - m_scroll->viewport()->geometry().right() - 1;
-        m_filterHeader->setContentsMargins(0, 0, m_rowsLayout->contentsMargins().right() + right, 0);
     }
     if (e->type() == QEvent::MouseButtonPress) {
         if (o == m_price && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton) {
@@ -868,7 +860,7 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
         m_info->setText(QStringLiteral("DPS: P.%1 + E.%2 = T.%3")
                             .arg(num(it.pdps), num(it.edps), num(it.pdps + it.edps + it.cdps)));
     else
-        m_info->setText(it.mods.isEmpty() ? QStringLiteral("속성") : QStringLiteral("옵션"));
+        m_info->setText(it.mods.isEmpty() ? QString() : QStringLiteral("옵션")); // 옵션 없으면 머리줄도 숨김
 
     // 젬/화폐/카드 설명 문단은 안 보여 줌 (게임에서 보면 됨)
     m_detail->clear();
@@ -1000,20 +992,85 @@ void MainPopup::applyRangeAndRender()
     fitRowsArea();
 }
 
+void MainPopup::relayoutPropRows()
+{
+    // 위젯은 지우지 않고 칸에서만 빼서, 보이는 줄만 2열로 다시 채움 (숨은 줄이 칸을 차지해 짝이 어긋나지 않게)
+    while (QLayoutItem* item = m_propGrid->takeAt(0))
+        delete item;
+    auto shown = [](PropRow* r) { return r && !r->isHidden(); };
+    int row = 0, col = 0;
+    auto place = [&](PropRow* r) {
+        if (!shown(r))
+            return;
+        m_propGrid->addWidget(r, row, col);
+        if (++col == 2) {
+            col = 0;
+            ++row;
+        }
+    };
+    // 0번 줄: 희귀도 | 복제(없으면 분열 없음). 숫자 줄 짝은 1번 줄부터 깔끔하게 시작
+    PropRow* rowZeroRight = shown(m_mirrorRow) ? m_mirrorRow : shown(m_notFracRow) ? m_notFracRow : nullptr;
+    if (shown(m_rarityRow))
+        m_propGrid->addWidget(m_rarityRow, 0, 0);
+    if (rowZeroRight)
+        m_propGrid->addWidget(rowZeroRight, 0, 1);
+    if (shown(m_rarityRow) || rowZeroRight)
+        row = 1;
+    for (PropRow* r : {m_lvRow, m_qRow, m_sockRow, m_linkRow})
+        place(r);
+    for (const PropWidgets& pw : m_props)
+        place(pw.row);
+    for (PropRow* r : {m_mirrorRow, m_notFracRow}) {
+        if (r != rowZeroRight)
+            place(r);
+    }
+    place(m_emptyPrefixRow);
+    place(m_emptySuffixRow);
+
+    // 모든 보이는 줄의 이름 칸 폭을 같게 -> 양쪽 열 모두 값이 같은 X 에서 시작
+    const QList<PropRow*> rows = m_propRows->findChildren<PropRow*>();
+    int maxLabel = 0;
+    for (PropRow* r : rows) {
+        if (shown(r))
+            maxLabel = qMax(maxLabel, r->naturalLabelWidth());
+    }
+    const int uniformW = qBound(48, maxLabel + 8, 96);
+    for (PropRow* r : rows) {
+        if (shown(r))
+            r->setLabelWidth(uniformW);
+    }
+}
+
 void MainPopup::fitRowsArea()
 {
-    // 속성 줄 묶음 / 구분선
+    // 속성 줄 (2열) / 구분선 / 옵션 머리줄
+    relayoutPropRows();
     int propCount = 0;
     int propHeight = 0;
-    for (PropRow* row : m_propRows->findChildren<PropRow*>()) {
-        if (!row->isHidden()) {
+    int gridRows = 0;
+    for (int r = 0; r < m_propGrid->rowCount(); ++r) {
+        int rowH = 0;
+        for (int c = 0; c < m_propGrid->columnCount(); ++c) {
+            QLayoutItem* item = m_propGrid->itemAtPosition(r, c);
+            if (!item || !item->widget())
+                continue;
             ++propCount;
-            propHeight += row->sizeHint().height();
+            rowH = qMax(rowH, item->widget()->sizeHint().height());
+        }
+        if (rowH > 0) {
+            propHeight += rowH;
+            ++gridRows;
         }
     }
+    propHeight += qMax(0, gridRows - 1) * m_propGrid->verticalSpacing();
+    const bool hasInfo = !m_info->text().isEmpty();
     m_propRows->setVisible(propCount > 0);
-    m_propSep->setVisible(propCount > 0 && !m_rows.isEmpty());
-    propHeight += qMax(0, propCount - 1) * m_propRows->layout()->spacing();
+    m_propSep->setVisible(propCount > 0 && (!m_rows.isEmpty() || hasInfo));
+    if (m_rows.isEmpty())
+        m_all->setVisible(false);
+    m_minHeader->setVisible(!m_rows.isEmpty());
+    m_maxHeader->setVisible(!m_rows.isEmpty());
+    m_filterHeaderWidget->setVisible(!m_rows.isEmpty() || hasInfo);
 
     // 옵션 영역은 내용만큼만 (빈 공간은 매물 목록에). 너무 많으면 스크롤
     const int w = qMax(m_scroll->viewport()->width(), 600);
@@ -1031,7 +1088,6 @@ void MainPopup::fitRowsArea()
         h += rowHeight + m_rowsLayout->spacing();
     }
     const bool hasRows = h > 0;
-    m_filterHeader->parentWidget()->setVisible(hasRows);
     m_scroll->setVisible(hasRows);
     const int wanted = qMin(filterViewportCap(), h + 6);
     m_scroll->setMinimumHeight(qMin(34, wanted));
@@ -1121,7 +1177,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     const ParsedItem& it = m_item;
     const TradeDb* db = m_gdb ? &(*m_gdb)[it.lang] : nullptr;
     const bool poe1 = it.game == Game::Poe1;
-    QSignalBlocker b4(m_special1), b5(m_special2), b6(m_corrupt), b6b(m_mutated), b6c(m_modifiable), b7(m_infl1), b8(m_infl2), b9(m_alt),
+    QSignalBlocker b4(m_special1), b5(m_special2), b6(m_corrupt), b6b(m_mutated), b6c(m_modifiable), b9(m_alt),
         b10(m_useName), b10b(m_useType), b11(m_rarity);
     const QColor propGray(0xc8, 0xc8, 0xc8), warn(0xe0, 0x66, 0x66);
 
@@ -1202,18 +1258,21 @@ void MainPopup::renderMisc(const ItemFilterState& st)
 
     // 삿된(PoE1) / 함양된 바알 고유(PoE2): 같은 거래소 필터(mutated), 고유만
     const QString mu = poe1 ? QStringLiteral("삿된") : QStringLiteral("함양된 바알");
-    m_mutated->setItemText(0, mu + QStringLiteral(": 무관"));
+    m_mutated->setItemText(0, mu + QStringLiteral(": 모두"));
     m_mutated->setItemText(1, mu + QStringLiteral(": 예"));
     m_mutated->setItemText(2, mu + QStringLiteral(": 아니오"));
     m_mutated->setCurrentIndex(qBound(0, st.mutated, 2));
     m_mutated->setVisible(it.rarityId == QStringLiteral("unique"));
     setBold(m_mutated, it.foulborn, QStringLiteral("#e06666"));
 
-    const bool showInfl = poe1 && it.isGear;
-    m_infl1->setVisible(showInfl);
-    m_infl2->setVisible(showInfl);
-    m_infl1->setCurrentIndex(st.influences.size() > 0 ? m_infl1->findData(st.influences[0]) : 0);
-    m_infl2->setCurrentIndex(st.influences.size() > 1 ? m_infl2->findData(st.influences[1]) : 0);
+    // 영향은 헤더 영향 배지로만 켜고 끔 (모두 끄면 영향 조건 없음 = 거래소 "모두")
+    m_selectedInfluences.clear();
+    if (poe1 && it.isGear) {
+        for (int i : st.influences) {
+            if (i >= 0 && i < m_kw.influences().size() && !m_selectedInfluences.contains(i))
+                m_selectedInfluences << i;
+        }
+    }
     renderBadges();
 
     // 강탈 가치 / 결전 보상
@@ -1329,14 +1388,7 @@ ItemFilterState MainPopup::collectState() const
     }
     s.useName = m_useName->isHidden() || m_useName->isChecked();
     s.useType = m_useType->isHidden() || m_useType->isChecked();
-    s.influences.clear();
-    if (!m_infl1->isHidden() || !m_infl2->isHidden()) {
-        for (QComboBox* c : {m_infl1, m_infl2}) {
-            const int v = c->currentData().toInt();
-            if (v >= 0 && !s.influences.contains(v))
-                s.influences << v;
-        }
-    }
+    s.influences = m_selectedInfluences;
     const bool mapP1 = m_item.game == Game::Poe1 && m_item.isMap;
     s.synthesised = m_item.game == Game::Poe1 && m_item.synthesised && m_synthesisedChecked; // 헤더 결합 배지
     s.blighted = mapP1 && m_special1->isChecked();
@@ -1644,36 +1696,6 @@ void MainPopup::setBadgeIcon(const QString& staticId, const QString& path)
         return;
     m_badgeIcons.insert(staticId, path);
     renderBadges();
-    renderInfluenceIcons();
-}
-
-QVector<QPair<QString, QString>> MainPopup::influenceIconSources() const
-{
-    QVector<QPair<QString, QString>> out;
-    for (const auto& inf : m_kw.influences()) {
-        const InflIcon ic = inflIconFor(inf.flag);
-        if (*ic.symbol)
-            out.push_back({QString::fromLatin1(ic.symbol), QString::fromLatin1(ic.id)});
-    }
-    return out;
-}
-
-void MainPopup::renderInfluenceIcons()
-{
-    // 영향 콤보 항목 앞에 배지와 같은 문양 (없으면 오브 아이콘)
-    for (QComboBox* c : {m_infl1, m_infl2}) {
-        for (int k = 0; k < c->count(); ++k) {
-            const int i = c->itemData(k).toInt();
-            if (i < 0 || i >= m_kw.influences().size())
-                continue;
-            const InflIcon ic = inflIconFor(m_kw.influences()[i].flag);
-            QString path = m_badgeIcons.value(QStringLiteral("symbol:") + QString::fromLatin1(ic.symbol));
-            if (path.isEmpty())
-                path = m_badgeIcons.value(QString::fromLatin1(ic.id));
-            if (!path.isEmpty())
-                c->setItemIcon(k, QIcon(path));
-        }
-    }
 }
 
 void MainPopup::rebuildBadgeButtons()
@@ -1724,7 +1746,7 @@ bool MainPopup::badgeOn(const Badge& b) const
 {
     switch (b.kind) {
     case BadgeKind::Influence:
-        return m_infl1->currentData().toInt() == b.inflIndex || m_infl2->currentData().toInt() == b.inflIndex;
+        return m_selectedInfluences.contains(b.inflIndex);
     case BadgeKind::Searing:
         return m_searingChecked;
     case BadgeKind::Tangled:
@@ -1745,16 +1767,20 @@ void MainPopup::toggleBadge(int index)
     const bool on = !badgeOn(b);
     switch (b.kind) {
     case BadgeKind::Influence: {
-        // 끄면 들어 있는 콤보에서 빼고, 켜면 빈 콤보(없으면 둘째)에 넣음. 콤보 변경이 markStale / renderBadges
-        QComboBox* target = nullptr;
-        if (!on)
-            target = m_infl1->currentData().toInt() == b.inflIndex ? m_infl1 : m_infl2;
-        else
-            target = m_infl1->currentData().toInt() < 0 ? m_infl1 : m_infl2;
-        const int ci = on ? target->findData(b.inflIndex) : 0;
-        if (ci >= 0 && ci != target->currentIndex()) {
-            target->setCurrentIndex(ci);
-            return;
+        // 다시 켜도 아이템 배지 순서 유지 (검색 조건 순서가 클릭 순서에 안 흔들리게)
+        m_selectedInfluences.removeAll(b.inflIndex);
+        if (on) {
+            QVector<int> ordered;
+            for (const Badge& x : m_badges) {
+                if (x.kind == BadgeKind::Influence && (x.inflIndex == b.inflIndex || m_selectedInfluences.contains(x.inflIndex)) &&
+                    !ordered.contains(x.inflIndex))
+                    ordered << x.inflIndex;
+            }
+            for (int i : m_selectedInfluences) { // 배지에 없는 영향(히스토리 등)은 뒤에 남김
+                if (!ordered.contains(i))
+                    ordered << i;
+            }
+            m_selectedInfluences = ordered;
         }
         break;
     }
@@ -1808,16 +1834,16 @@ void MainPopup::renderBadges()
         const Badge& b = m_badges[k];
         const bool on = badgeOn(b);
         const QColor c(b.color);
-        const QString tint = QStringLiteral("rgba(%1,%2,%3,0.18)").arg(c.red()).arg(c.green()).arg(c.blue());
+        const QString tint = QStringLiteral("rgba(%1,%2,%3,0.14)").arg(c.red()).arg(c.green()).arg(c.blue());
         btn->setChecked(on);
         btn->setToolTip(on ? b.title + QStringLiteral(" — 검색에 포함 (클릭해 끄기)")
                            : b.title + QStringLiteral(" — 클릭해 검색 조건에 포함"));
-        // 켜짐 2px 테두리 + 1px 여백 = 꺼짐 1px + 2px 여백 (크기 안 변함)
-        const QString onCss = QStringLiteral("QToolButton{color:%1; background:%2; border:2px solid %1; border-radius:5px; "
-                                             "padding:1px; font-weight:bold;}")
+        // 켜짐/꺼짐 모두 1px 테두리 + 2px 여백 (크기 안 변함). 켜짐은 색 테두리 + 옅은 배경
+        const QString onCss = QStringLiteral("QToolButton{color:%1; background:%2; border:1px solid %1; border-radius:4px; "
+                                             "padding:2px; font-weight:bold;}")
                                   .arg(b.color, tint);
         const QString offCss = QStringLiteral("QToolButton{color:#777; background:transparent; border:1px solid %1; "
-                                              "border-radius:5px; padding:2px; font-weight:bold;}"
+                                              "border-radius:4px; padding:2px; font-weight:bold;}"
                                               "QToolButton:hover{border:1px solid #555;}")
                                    .arg(iconMode ? QStringLiteral("transparent") : QStringLiteral("#3a3a3a"));
         btn->setStyleSheet(on ? onCss : offCss);

@@ -239,7 +239,8 @@ PropRow::PropRow(QWidget* parent) : QWidget(parent)
     lay->setContentsMargins(0, 1, 0, 1);
     lay->setSpacing(kFilterColumnSpacing);
     m_name = new QLabel(this); // FilterRow 의 종류 콤보 + 등급 열
-    m_name->setFixedWidth(84 + 4 + 26);
+    m_name->setFixedWidth(84 + 4 + 26); // MainPopup 이 2열 배치 때 보이는 줄 중 가장 긴 이름에 맞춰 다시 정함
+    m_name->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_name->setStyleSheet(QStringLiteral("QLabel{color:#9a9a9a;}"));
     m_name->setCursor(Qt::PointingHandCursor);
     m_name->installEventFilter(this);
@@ -254,7 +255,6 @@ PropRow::PropRow(QWidget* parent) : QWidget(parent)
     m_text->setToolTip(QStringLiteral("누르면 검색에 넣거나 뺍니다"));
     lay->addWidget(m_text);
     lay->addStretch(1);
-    lay->addSpacing(36); // FilterRow 의 롤 % 칸
     m_min = new FilterValueEdit(this);
     m_max = new FilterValueEdit(this);
     auto* v = new QRegularExpressionValidator(QRegularExpression(QStringLiteral("^-?\\d*(\\.\\d*)?$")), this);
@@ -265,6 +265,8 @@ PropRow::PropRow(QWidget* parent) : QWidget(parent)
         lay->addWidget(e);
         connect(e, &QLineEdit::textEdited, this, &PropRow::changed);
     }
+    m_min->setPlaceholderText(QStringLiteral("최소"));
+    m_max->setPlaceholderText(QStringLiteral("최대"));
     connect(m_text, &ToggleLabel::toggled, this, &PropRow::changed);
 }
 
@@ -272,6 +274,16 @@ void PropRow::setLabel(const QString& name, const QString& value)
 {
     m_name->setText(name);
     m_text->setText(value);
+}
+
+void PropRow::setLabelWidth(int w)
+{
+    m_name->setFixedWidth(w);
+}
+
+int PropRow::naturalLabelWidth() const
+{
+    return m_name->fontMetrics().horizontalAdvance(m_name->text());
 }
 
 bool PropRow::eventFilter(QObject* o, QEvent* e)
