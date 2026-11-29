@@ -122,6 +122,11 @@ if(PTS_BUILD_TESTS)
     target_link_libraries(test_updater PRIVATE pts_core Qt6::Test)
     add_test(NAME test_updater COMMAND test_updater)
 
+    add_executable(test_badge_assets tests/test_badge_assets.cpp)
+    target_link_libraries(test_badge_assets PRIVATE pts_core Qt6::Test)
+    target_compile_definitions(test_badge_assets PRIVATE PTS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+    add_test(NAME test_badge_assets COMMAND test_badge_assets)
+
     if(PTS_BUILD_APP)
         add_executable(test_presence
             tests/test_presence.cpp

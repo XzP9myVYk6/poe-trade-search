@@ -81,6 +81,7 @@ QString itemSymbol(const QString& name)
     // pathofexile.com CSS(.itemHeader .symbol.*) 에서 가져온 주소. key 가 바뀌면 받기가 실패하고 오브 아이콘으로 넘어감
     static const QHash<QString, QString> urls = {
         {QStringLiteral("fractured"), QStringLiteral("fractured-symbol.png?v=1709582916256&key=fM_bl3SW2hozdEIw5vh4GA")},
+        {QStringLiteral("synthesised"), QStringLiteral("https://www.poewiki.net/images/4/4c/Synthesised-item-symbol.png")},
         {QStringLiteral("shaper"), QStringLiteral("shaper-symbol.png?v=1709582916256&key=PQH0ATL4n268OngTnsQ0MQ")},
         {QStringLiteral("elder"), QStringLiteral("elder-symbol.png?v=1709582916256&key=YS6Fsnxyuc8gpqfPz_mykw")},
         {QStringLiteral("crusader"), QStringLiteral("crusader-symbol.png?v=1709582916256&key=dcLGV7cDJf-dulB8P_Q-yQ")},
@@ -91,7 +92,11 @@ QString itemSymbol(const QString& name)
         {QStringLiteral("tangled"), QStringLiteral("tangled-symbol.png?v=1709582916256&key=b-SVlhPy2jy-UJSTBaV2Cw")},
     };
     const QString u = urls.value(name);
-    return u.isEmpty() ? QString() : QStringLiteral("https://web.poecdn.com/protected/image/item/popup/") + u;
+    if (u.isEmpty())
+        return {};
+    if (u.startsWith(QStringLiteral("https://")))
+        return u;
+    return QStringLiteral("https://web.poecdn.com/protected/image/item/popup/") + u;
 }
 
 } // namespace pts::endpoints
