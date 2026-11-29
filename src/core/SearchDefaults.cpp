@@ -57,9 +57,9 @@ ItemFilterState defaultFilterState(const ParsedItem& it)
     s.useName = !it.byCategory; // auto_select_bytype 대상이면 처음부터 유형 검색
     s.useType = !it.byCategory;
     s.influences = it.influences;
-    s.synthesised = it.synthesised;
-    s.searing = it.searing;
-    s.tangled = it.tangled;
+    s.synthesised = false;
+    s.searing = false;
+    s.tangled = false;
     s.blighted = it.blighted;
     s.blightRavaged = it.blightRavaged;
     s.heistObjective = it.heistValue;

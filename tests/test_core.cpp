@@ -2298,23 +2298,21 @@ private slots:
         const auto tangled = QStringLiteral("tangled_item");
         const auto synthesised = QStringLiteral("synthesised_item");
 
-        QVERIFY(st.searing && st.tangled);
+        QVERIFY(!st.searing && !st.tangled && !st.synthesised && !st.fractured);
         QVERIFY(!st.fractured && !st.notFractured);
         auto misc = miscFilters();
-        QCOMPARE(optionValue(misc, searing), enabled);
-        QCOMPARE(optionValue(misc, tangled), enabled);
-        QVERIFY(!misc.contains(fracture));
-
-        st.searing = false;
-        misc = miscFilters();
-        QVERIFY(!misc.contains(searing));
-        QCOMPARE(optionValue(misc, tangled), enabled);
+        QVERIFY(!misc.contains(searing) && !misc.contains(tangled) && !misc.contains(synthesised) && !misc.contains(fracture));
 
         st.searing = true;
+        QCOMPARE(optionValue(miscFilters(), searing), enabled);
+        st.searing = false;
+        st.tangled = true;
+        QCOMPARE(optionValue(miscFilters(), tangled), enabled);
         st.tangled = false;
-        misc = miscFilters();
-        QCOMPARE(optionValue(misc, searing), enabled);
-        QVERIFY(!misc.contains(tangled));
+        st.synthesised = true;
+        QCOMPARE(optionValue(miscFilters(), synthesised), enabled);
+        st.synthesised = false;
+        QVERIFY(!misc.contains(fracture));
 
         st.fractured = true;
         for (const auto game : {Game::Poe1, Game::Poe2}) {
@@ -2324,7 +2322,7 @@ private slots:
 
         item.game = Game::Poe1;
         applyPreset(item, Preset::Base, 10, &st);
-        QVERIFY(st.searing && st.tangled);
+        QVERIFY(!st.searing && !st.tangled && !st.synthesised);
         QVERIFY(!st.fractured && !st.notFractured);
 
         item.fractured = false;
@@ -2332,7 +2330,9 @@ private slots:
         item.tangled = false;
         item.synthesised = true;
         st = defaultFilterState(item);
-        QVERIFY(st.synthesised);
+        QVERIFY(!st.synthesised);
+        QVERIFY(!miscFilters().contains(synthesised));
+        st.synthesised = true;
         QCOMPARE(optionValue(miscFilters(), synthesised), enabled);
         st.synthesised = false;
         QVERIFY(!miscFilters().contains(synthesised));
@@ -2356,9 +2356,13 @@ private slots:
         auto st = defaultFilterState(*glove);
         for (bool useDb : {true, false}) {
             const auto misc = searchFilters(searchQuery(*glove, st, useDb), "misc_filters");
-            for (const char* flag : {"searing_item", "tangled_item"})
-                QCOMPARE(misc.value(QLatin1String(flag)).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("true"));
+            QVERIFY(!misc.contains(QStringLiteral("searing_item")) && !misc.contains(QStringLiteral("tangled_item")));
         }
+        st.searing = true;
+        QVERIFY(searchFilters(searchQuery(*glove, st), "misc_filters").contains(QStringLiteral("searing_item")));
+        st.searing = false;
+        st.tangled = true;
+        QVERIFY(searchFilters(searchQuery(*glove, st), "misc_filters").contains(QStringLiteral("tangled_item")));
         st.searing = st.tangled = false;
         const auto misc = searchFilters(searchQuery(*glove, st), "misc_filters");
         QVERIFY(!misc.contains(QStringLiteral("searing_item")) && !misc.contains(QStringLiteral("tangled_item")));
@@ -2374,7 +2378,10 @@ private slots:
         QVERIFY(synthesised);
         const auto synthQuery = searchQuery(*synthesised, defaultFilterState(*synthesised));
         QCOMPARE(synthQuery.value(QStringLiteral("type")).toString(), QStringLiteral("토파즈 반지"));
-        QVERIFY(searchFilters(synthQuery, "misc_filters").contains(QStringLiteral("synthesised_item")));
+        QVERIFY(!searchFilters(synthQuery, "misc_filters").contains(QStringLiteral("synthesised_item")));
+        auto synthState = defaultFilterState(*synthesised);
+        synthState.synthesised = true;
+        QVERIFY(searchFilters(searchQuery(*synthesised, synthState), "misc_filters").contains(QStringLiteral("synthesised_item")));
 
         const auto flask = parseText(QStringLiteral(
             "아이템 종류: 특수 플라스크\n아이템 희귀도: 일반\n황금 플라스크\n--------\n아이템 레벨: 85\n"), Game::Poe1);
