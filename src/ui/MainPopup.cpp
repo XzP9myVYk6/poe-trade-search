@@ -256,18 +256,10 @@ void MainPopup::buildUi()
     top->addWidget(m_settings);
     root->addLayout(top);
 
-    // 아이콘 + 이름
-    auto* head = new QHBoxLayout;
-    m_icon = new QLabel(this);
-    m_icon->setFixedSize(52, 52);
-    m_icon->setAlignment(Qt::AlignCenter);
-    m_icon->setVisible(false);
-    auto* names = new QVBoxLayout;
-    names->setSpacing(2);
     // 이름/베이스: 게임 아이템 헤더처럼 어두운 띠 + 레어도 색. 체크 = 검색에 넣음
     m_header = new QFrame(this);
     m_header->setObjectName(QStringLiteral("itemHeader"));
-    // 게임 아이템 헤더처럼 [영향][이름 / 베이스 두 줄 가운데][영향]. 이름/베이스는 눌러서 검색에 넣고 뺌
+    // 게임 아이템 헤더처럼 [영향]  [아이콘][이름 / 베이스 두 줄]  [영향] (항상 팝업 전체 폭으로 좌우 대칭)
     auto* hh = new QHBoxLayout(m_header);
     hh->setContentsMargins(6, 4, 6, 4);
     hh->setSpacing(4);
@@ -280,6 +272,11 @@ void MainPopup::buildUi()
         bl->setAlignment(Qt::AlignCenter);
         b->setVisible(false);
     }
+    m_icon = new QLabel(m_header);
+    m_icon->setObjectName(QStringLiteral("itemIcon"));
+    m_icon->setFixedSize(42, 42);
+    m_icon->setAlignment(Qt::AlignCenter);
+    m_icon->setVisible(false);
     auto* hl = new QVBoxLayout;
     hl->setSpacing(1);
     m_useName = new ToggleLabel(m_header);
@@ -294,13 +291,16 @@ void MainPopup::buildUi()
         w->setFont(nf);
     for (QWidget* w : std::initializer_list<QWidget*>{m_useName, m_name, m_useType})
         hl->addWidget(w, 0, Qt::AlignHCenter);
+    auto* center = new QHBoxLayout;
+    center->setSpacing(8);
+    center->addStretch(1);
+    center->addWidget(m_icon, 0, Qt::AlignVCenter);
+    center->addLayout(hl);
+    center->addStretch(1);
     hh->addWidget(m_badgeBoxL, 0, Qt::AlignVCenter);
-    hh->addLayout(hl, 1);
+    hh->addLayout(center, 1);
     hh->addWidget(m_badgeBoxR, 0, Qt::AlignVCenter);
-    names->addWidget(m_header);
-    head->addWidget(m_icon, 0, Qt::AlignTop);
-    head->addLayout(names, 1);
-    root->addLayout(head);
+    root->addWidget(m_header);
 
 
     // ---- 본문 (옵션 / 교환 / 기타 필터)
@@ -1430,6 +1430,8 @@ void MainPopup::setIcon(const QString& imagePath)
         return;
     m_icon->setPixmap(px.scaled(m_icon->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
     m_icon->setVisible(true);
+    if (isVisible())
+        scheduleRefit();
 }
 
 void MainPopup::priceBusy(const QString& msg)

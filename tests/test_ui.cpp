@@ -894,6 +894,70 @@ private slots:
         QCOMPARE(moved.count(), 1);
         QCOMPARE(moved.first().first().toPoint(), QPoint(130, 110));
     }
+
+    // 아이템 아이콘은 헤더 띠 바깥이 아니라 헤더 내부(아이템 이름 왼쪽)에 놓여 좌우 대칭을 유지해야 함
+    void itemIconInsideHeaderLeftOfName()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        Config cfg = Config::defaults();
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.rawName = QStringLiteral("경악의 손바닥");
+        it.rawType = QStringLiteral("암살자의 미트");
+        it.type = it.rawType;
+        it.fractured = true;
+        it.searing = true;
+        it.tangled = true;
+
+        popup.showItem(it, &gdb, cfg, Lang::Ko);
+        popup.resize(660, 500);
+        popup.show();
+        QCoreApplication::processEvents();
+
+        auto* header = popup.findChild<QFrame*>(QStringLiteral("itemHeader"));
+        auto* icon = popup.findChild<QLabel*>(QStringLiteral("itemIcon"));
+        QVERIFY(header != nullptr);
+        QVERIFY(icon != nullptr);
+        QCOMPARE(icon->parentWidget(), static_cast<QWidget*>(header));
+        QVERIFY(!icon->isVisible());
+
+        const int headerWidthBefore = header->width();
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString png = dir.filePath(QStringLiteral("gloves.png"));
+        QPixmap pm(48, 48);
+        pm.fill(Qt::darkYellow);
+        QVERIFY(pm.save(png));
+
+        popup.setIcon(png);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        QCoreApplication::processEvents();
+        if (QLayout* hl = header->layout())
+            hl->activate();
+        QVERIFY(icon->isVisible());
+        // 아이콘이 생겨도 헤더 띠는 팝업 전체 폭과 좌우 대칭을 유지
+        QCOMPARE(header->width(), headerWidthBefore);
+        const int leftGap = header->geometry().left();
+        const int rightGap = popup.width() - (header->geometry().right() + 1);
+        QCOMPARE(leftGap, rightGap);
+
+        // 아이콘은 아이템 이름 라벨 바로 왼쪽에 위치
+        QLabel* nameLabel = nullptr;
+        for (QLabel* l : header->findChildren<QLabel*>()) {
+            if (l->isVisible() && l->text() == it.rawName) {
+                nameLabel = l;
+                break;
+            }
+        }
+        QVERIFY(nameLabel != nullptr);
+        QVERIFY(icon->geometry().right() < nameLabel->geometry().left());
+    }
 };
 
 QTEST_MAIN(TestAppFixes)
