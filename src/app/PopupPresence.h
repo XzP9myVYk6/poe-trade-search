@@ -9,6 +9,7 @@
 #include <QString>
 #include <QTimer>
 #include <functional>
+#include <optional>
 
 class QWidget;
 
@@ -39,6 +40,8 @@ public:
 
     void setPolicy(const Policy& policy);
     const Policy& policy() const { return m_policy; }
+    void setSavedPosition(std::optional<QPoint> pos) { m_popupPos = pos; }
+    void onUserMoved(const QPoint& pos);
 
     void show();
     void onPopupHidden();
@@ -51,7 +54,7 @@ public:
 
     bool hasActiveModalOrPopup() const;
     bool isEscHotkeyActive() const;
-    QPoint savedPosition() const { return m_popupPos; }
+    std::optional<QPoint> savedPosition() const { return m_popupPos; }
 
 private:
     void checkOutsideClick();
@@ -64,7 +67,7 @@ private:
     bool m_mouseWasDown = false;
     bool m_escRegistered = false;
     quint64 m_popupSeq = 0;
-    QPoint m_popupPos;
+    std::optional<QPoint> m_popupPos;
 };
 
 } // namespace pts

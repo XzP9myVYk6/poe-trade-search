@@ -84,8 +84,9 @@ private:
     void loadCurrencyIcons(Game g, Lang l, const QStringList& ids);
     ParseOptions parseOptions() const;
 
-    void registerHotkeys();
+    void registerHotkeys(Game activeGame);
     void unregisterHotkeys();
+    Game activeHotkeyGame(bool found, Game detectedGame) const;
     bool syncPopupLeague();
     void resetPopupPrices();
     void applyConfig();
@@ -130,6 +131,7 @@ private:
     QString m_selfClipboardText;
     qint64 m_selfClipboardAt = 0;
     bool m_hotkeysOn = false;
+    Game m_hotkeysGame = Game::Poe1;
     bool m_warnedGameInputPrivileges = false;
     bool m_unsupportedWarned = false;
     Game m_lastGame = Game::Poe1;

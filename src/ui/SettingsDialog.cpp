@@ -258,8 +258,8 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     // ---------------- 단축키
     auto* keys = new QWidget(tabs);
     auto* kl = new QVBoxLayout(keys);
-    auto* help = new QLabel(QStringLiteral("PoE 창이 활성 상태일 때만 동작합니다. 값 예시:\n"
-                                           "  {Run} 아이템 검색 (기본 Alt+E, Ctrl+Alt+C 를 대신 눌러 아이템 정보를 가져옵니다)   {Last} 마지막 창 다시 열기\n"
+    auto* help = new QLabel(QStringLiteral("PoE 창이 활성 상태일 때만 동작합니다. 게임 열로 PoE1/PoE2 전용 단축키를 나눌 수 있습니다. 값 예시:\n"
+                                           "  {Run} 아이템 검색 (기본 PoE1 Alt+D / PoE2 Alt+E, Ctrl+Alt+C 를 대신 눌러 가져옵니다)   {Last} 마지막 창 다시 열기\n"
                                            "  {Enter}/hideout{Enter} 은신처   {Enter}/exit{Enter} 로그아웃(캐릭터 선택)\n"
                                            "  ^{Enter}감사합니다{Enter} 마지막 귓속말에 답장 (키 한 번에 명령 하나)\n"
                                            "  {Pause} 일시정지   {Restart} 재시작   {Link}URL{Link} 링크 열기"),
@@ -267,11 +267,13 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     help->setStyleSheet(QStringLiteral("color:#b4b4b4;"));
     help->setWordWrap(true);
     kl->addWidget(help);
-    m_shortcuts = new QTableWidget(0, 2, keys);
-    m_shortcuts->setHorizontalHeaderLabels({QStringLiteral("단축키"), QStringLiteral("작업값")});
+    m_shortcuts = new QTableWidget(0, 3, keys);
+    m_shortcuts->setHorizontalHeaderLabels({QStringLiteral("단축키"), QStringLiteral("게임"), QStringLiteral("작업값")});
     m_shortcuts->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
-    m_shortcuts->setColumnWidth(0, 150);
-    m_shortcuts->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_shortcuts->setColumnWidth(0, 140);
+    m_shortcuts->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    m_shortcuts->setColumnWidth(1, 76);
+    m_shortcuts->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     m_shortcuts->verticalHeader()->setVisible(false);
     for (const Shortcut& s : cfg.shortcuts)
         addShortcutRow(s);
@@ -342,7 +344,13 @@ void SettingsDialog::addShortcutRow(const Shortcut& s)
     auto* hk = new HotkeyEdit(m_shortcuts);
     hk->setHotkey(s.keycode, s.modifiers);
     m_shortcuts->setCellWidget(r, 0, hk);
-    m_shortcuts->setItem(r, 1, new QTableWidgetItem(s.value));
+    auto* gm = new QComboBox(m_shortcuts);
+    gm->addItem(QStringLiteral("공통"), QString());
+    gm->addItem(QStringLiteral("PoE1"), QStringLiteral("poe1"));
+    gm->addItem(QStringLiteral("PoE2"), QStringLiteral("poe2"));
+    gm->setCurrentIndex(qMax(0, gm->findData(s.game)));
+    m_shortcuts->setCellWidget(r, 1, gm);
+    m_shortcuts->setItem(r, 2, new QTableWidgetItem(s.value));
 }
 
 void SettingsDialog::refreshChecked()
@@ -405,10 +413,12 @@ Config SettingsDialog::result() const
     c.shortcuts.clear();
     for (int r = 0; r < m_shortcuts->rowCount(); ++r) {
         auto* hk = qobject_cast<HotkeyEdit*>(m_shortcuts->cellWidget(r, 0));
+        auto* gm = qobject_cast<QComboBox*>(m_shortcuts->cellWidget(r, 1));
         Shortcut s;
         s.keycode = hk ? hk->vk() : 0;
         s.modifiers = hk ? hk->modifiers() : 0;
-        s.value = m_shortcuts->item(r, 1) ? m_shortcuts->item(r, 1)->text() : QString();
+        s.game = gm ? gm->currentData().toString() : QString();
+        s.value = m_shortcuts->item(r, 2) ? m_shortcuts->item(r, 2)->text() : QString();
         if (s.keycode > 0 || !s.value.isEmpty())
             c.shortcuts.push_back(s);
     }

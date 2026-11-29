@@ -3,9 +3,11 @@
 
 #include "core/Types.h"
 
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <optional>
 
 namespace pts {
 
@@ -13,6 +15,9 @@ struct Shortcut {
     int keycode = 0;   // Windows VK 코드 (원본 Config.txt 와 같음)
     int modifiers = 0; // 1=Alt 2=Ctrl 4=Shift 8=Win (RegisterHotKey MOD_* 와 같음)
     QString value;     // "{Run}", "{Last}", "{Pause}", "{Restart}", "{Link}URL{Link}", "{Enter}/hideout{Enter}" ...
+    QString game;      // "" = 공통 / "poe1" / "poe2"
+
+    bool matchesGame(Game g) const { return game.isEmpty() || game == gameKey(g); }
 };
 
 // 원본 Config.txt 포맷 호환 + 확장 키
@@ -47,6 +52,7 @@ struct Config {
     bool autoPriceRefresh = true; // 조건을 바꾸면 시세 재조회
     bool exchangeSearch = true; // 일괄 교환되는 아이템(화폐·조각 등)은 교환 매물도 함께 조회
     QString popupPosition = QStringLiteral("center"); // 창 위치: center(화면 가운데) / cursor(커서 근처) / last(마지막 위치)
+    std::optional<QPoint> popupPos;                   // 사용자가 끌어다 놓은 팝업 위치 (재시작 후에도 기억)
     bool closeOnOutsideClick = true; // 팝업 바깥(게임 화면)을 누르면 닫음
     bool clipboardWatch = true;      // 게임에서 Ctrl+C 로 복사해도 창 띄움 ({Run} 단축키와 별개)
     QString appUpdate = QStringLiteral("notify"); // 앱 업데이트: notify(알림만) / auto(자동 설치) / off
@@ -55,7 +61,7 @@ struct Config {
 
     QVector<Shortcut> shortcuts;
 
-    static constexpr int kConfigVersion = 10;
+    static constexpr int kConfigVersion = 11;
     int configVersion = kConfigVersion;
     bool migrated = false; // load 때 마이그레이션 했으면 true -> 저장 필요
 
@@ -68,6 +74,8 @@ struct Config {
     void setLeague(Game g, const QString& l) { (g == Game::Poe1 ? league : leaguePoe2) = l; }
     QString priceCurrencyFor(Game g) const { return g == Game::Poe1 ? priceCurrency : priceCurrencyPoe2; }
     QStringList byTypeList() const;
+    // 현재 설정된 아이템 검색 단축키 안내 문구 (트레이 시작 알림 / 데이터 대기 알림용)
+    QString runShortcutHint() const;
 };
 
 } // namespace pts

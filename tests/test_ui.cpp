@@ -126,6 +126,9 @@ private slots:
         const Config out = dlg.result();
         QCOMPARE(out.tradeStatus, QStringLiteral("onlineleague"));
         QCOMPARE(out.autoSelectCorrupt, QStringLiteral("no"));
+        QVERIFY(out.shortcuts.size() >= 2);
+        QCOMPARE(out.shortcuts[0].game, QStringLiteral("poe1"));
+        QCOMPARE(out.shortcuts[1].game, QStringLiteral("poe2"));
 
         // 업데이트 버튼 클릭 -> 비활성화 -> 완료 알림 -> 재활성화
         QPushButton* appBtn = nullptr;
@@ -499,6 +502,43 @@ private slots:
         QCoreApplication::sendEvent(priceLbl, &click);
         QCOMPARE(copySpy.count(), 1);
         QCOMPARE(refreshSpy.count(), 1);
+    }
+
+    void popupDragEmitsMoved()
+    {
+        MainPopup popup(m_kw);
+        popup.resize(660, 420);
+        popup.move(50, 50);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        QCoreApplication::processEvents();
+
+        QSignalSpy moved(&popup, &MainPopup::popupMoved);
+        const QPoint startLocal(popup.width() / 2, 4);
+        const QPoint startGlobal = popup.frameGeometry().topLeft() + startLocal;
+        const QPoint endGlobal = startGlobal + QPoint(80, 60);
+
+        // 단순 클릭(이동 없음)은 popupMoved 를 내지 않음
+        {
+            QMouseEvent press0(QEvent::MouseButtonPress, startLocal, startGlobal, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&popup, &press0);
+            QMouseEvent release0(QEvent::MouseButtonRelease, startLocal, startGlobal, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&popup, &release0);
+        }
+        QCOMPARE(moved.count(), 0);
+
+        // 드래그로 위치를 바꾸면 새 위치와 함께 popupMoved 발생 (Qt6 QMouseEvent 는 생성 시 device point 를 갱신하므로 순서대로 생성)
+        {
+            const QPoint endLocal = startLocal + QPoint(80, 60);
+            QMouseEvent press(QEvent::MouseButtonPress, startLocal, startGlobal, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&popup, &press);
+            QMouseEvent drag(QEvent::MouseMove, endLocal, endGlobal, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&popup, &drag);
+            QMouseEvent release(QEvent::MouseButtonRelease, startLocal, endGlobal, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(&popup, &release);
+        }
+        QCOMPARE(moved.count(), 1);
+        QCOMPARE(moved.first().first().toPoint(), QPoint(130, 110));
     }
 };
 

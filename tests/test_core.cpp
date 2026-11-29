@@ -1464,7 +1464,8 @@ private slots:
 
     void runHotkeyMigration()
     {
-        // {Run} 키 없던 설정 -> Alt+D(v6) -> Alt+E(v10) + Ctrl+C 감시 켬 / 직접 지정한 설정 -> 그대로 + 감시 끔(예전 동작)
+        // {Run} 키 없던 설정 -> Alt+D(v6) -> Alt+E(v10) -> PoE1 Alt+D / PoE2 Alt+E(v11) + Ctrl+C 감시 켬
+        // 직접 지정한 설정 -> 그대로 + 감시 끔(예전 동작)
         const QString path = QDir::temp().filePath(QStringLiteral("pts_cfg_v6.txt"));
         for (int key : {0, 0x77}) {
             QFile f(path);
@@ -1474,35 +1475,80 @@ private slots:
             f.close();
             Config c;
             QVERIFY(c.load(path));
-            QCOMPARE(c.shortcuts[0].keycode, key == 0 ? 0x45 : key);
-            QCOMPARE(c.shortcuts[0].modifiers, key == 0 ? 1 : 0);
+            if (key == 0) {
+                QCOMPARE(c.shortcuts.size(), 2);
+                QCOMPARE(c.shortcuts[0].keycode, 0x44);
+                QCOMPARE(c.shortcuts[0].modifiers, 1);
+                QCOMPARE(c.shortcuts[0].game, QStringLiteral("poe1"));
+                QCOMPARE(c.shortcuts[1].keycode, 0x45);
+                QCOMPARE(c.shortcuts[1].modifiers, 1);
+                QCOMPARE(c.shortcuts[1].game, QStringLiteral("poe2"));
+            } else {
+                QCOMPARE(c.shortcuts.size(), 1);
+                QCOMPARE(c.shortcuts[0].keycode, key);
+                QCOMPARE(c.shortcuts[0].modifiers, 0);
+                QVERIFY(c.shortcuts[0].game.isEmpty());
+            }
             QCOMPARE(c.clipboardWatch, key == 0);
         }
         QFile::remove(path);
-        QCOMPARE(Config::defaults().shortcuts[0].keycode, 0x45);
-        QCOMPARE(Config::defaults().shortcuts[0].modifiers, 1);
 
-        // v10: Alt+D 그대로면 Alt+E 로, Alt+E 를 이미 쓰거나 다른 키(Ctrl+C 등)면 그대로
-        struct Case { int key; int mod; QString extra; int expected; };
+        const Config def = Config::defaults();
+        QCOMPARE(def.shortcuts[0].keycode, 0x44);
+        QCOMPARE(def.shortcuts[0].modifiers, 1);
+        QCOMPARE(def.shortcuts[0].game, QStringLiteral("poe1"));
+        QCOMPARE(def.shortcuts[1].keycode, 0x45);
+        QCOMPARE(def.shortcuts[1].modifiers, 1);
+        QCOMPARE(def.shortcuts[1].game, QStringLiteral("poe2"));
+        QCOMPARE(def.runShortcutHint(), QStringLiteral("PoE1 Alt+D / PoE2 Alt+E (또는 Ctrl+C)"));
+
+        // v10 -> v11: 기본 Alt+E 단일 {Run} 은 PoE1 Alt+D + PoE2 Alt+E 로 분리, Alt+D 사용 중이거나 커스텀 키면 유지
+        struct Case { int ver; int key; int mod; QString extra; int count; int firstKey; QString firstGame; };
         const QVector<Case> cases = {
-            {0x44, 1, QString(), 0x45},
-            {0x44, 1, QStringLiteral(",{\"keycode\":69,\"modifiers\":1,\"value\":\"{Pause}\"}"), 0x44},
-            {0x43, 2, QString(), 0x43},
+            {9, 0x44, 1, QString(), 2, 0x44, QStringLiteral("poe1")},
+            {9, 0x44, 1, QStringLiteral(",{\"keycode\":69,\"modifiers\":1,\"value\":\"{Pause}\"}"), 2, 0x44, QString()},
+            {10, 0x45, 1, QString(), 2, 0x44, QStringLiteral("poe1")},
+            {10, 0x45, 1, QStringLiteral(",{\"keycode\":68,\"modifiers\":1,\"value\":\"{Pause}\"}"), 2, 0x45, QString()},
+            {10, 0x43, 2, QString(), 1, 0x43, QString()},
         };
-        const QString path10 = QDir::temp().filePath(QStringLiteral("pts_cfg_v10.txt"));
+        const QString path10 = QDir::temp().filePath(QStringLiteral("pts_cfg_v11.txt"));
         for (const Case& t : cases) {
             QFile f(path10);
             QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-            f.write(QStringLiteral("{\"config_version\":9,\"options\":{},\"shortcuts\":["
-                                   "{\"keycode\":%1,\"modifiers\":%2,\"value\":\"{Run}\"}%3]}")
-                        .arg(t.key).arg(t.mod).arg(t.extra).toUtf8());
+            f.write(QStringLiteral("{\"config_version\":%1,\"options\":{},\"shortcuts\":["
+                                   "{\"keycode\":%2,\"modifiers\":%3,\"value\":\"{Run}\"}%4]}")
+                        .arg(t.ver).arg(t.key).arg(t.mod).arg(t.extra).toUtf8());
             f.close();
             Config c;
             QVERIFY(c.load(path10));
-            QCOMPARE(c.shortcuts[0].keycode, t.expected);
+            QCOMPARE(c.shortcuts.size(), t.count);
+            QCOMPARE(c.shortcuts[0].keycode, t.firstKey);
             QCOMPARE(c.shortcuts[0].modifiers, t.mod);
+            QCOMPARE(c.shortcuts[0].game, t.firstGame);
         }
         QFile::remove(path10);
+
+        // 게임별 단축키·팝업 위치 저장/복원 + 시작 안내 문구
+        const QString pathSave = QDir::temp().filePath(QStringLiteral("pts_cfg_pos_game.txt"));
+        Config saved = Config::defaults();
+        saved.popupPosition = QStringLiteral("last");
+        saved.popupPos = QPoint(320, 180);
+        saved.game = QStringLiteral("poe2");
+        saved.clipboardWatch = false;
+        QCOMPARE(saved.runShortcutHint(), QStringLiteral("Alt+E"));
+        QVERIFY(saved.save(pathSave));
+        Config loaded;
+        QVERIFY(loaded.load(pathSave));
+        QCOMPARE(loaded.popupPosition, QStringLiteral("last"));
+        QVERIFY(loaded.popupPos.has_value());
+        QCOMPARE(*loaded.popupPos, QPoint(320, 180));
+        QCOMPARE(loaded.shortcuts[0].game, QStringLiteral("poe1"));
+        QCOMPARE(loaded.shortcuts[1].game, QStringLiteral("poe2"));
+        QVERIFY(loaded.shortcuts[0].matchesGame(Game::Poe1));
+        QVERIFY(!loaded.shortcuts[0].matchesGame(Game::Poe2));
+        QVERIFY(loaded.shortcuts[1].matchesGame(Game::Poe2));
+        QVERIFY(!loaded.shortcuts[1].matchesGame(Game::Poe1));
+        QFile::remove(pathSave);
     }
 
     void hideoutHotkeyMigration()

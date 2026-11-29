@@ -2,21 +2,55 @@
 #include "core/Config.h"
 
 #include "core/JsonUtil.h"
+#include "platform/KeyNames.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 
 namespace pts {
 
+namespace {
+
+QString normalizeShortcutGame(const QString& raw)
+{
+    const QString g = raw.trimmed().toLower();
+    if (g == QStringLiteral("poe1") || g == QStringLiteral("poe2"))
+        return g;
+    return {};
+}
+
+QString formatShortcutKey(int vk, int mods)
+{
+    if (vk <= 0)
+        return {};
+    QStringList parts;
+    if (mods & 2)
+        parts << QStringLiteral("Ctrl");
+    if (mods & 4)
+        parts << QStringLiteral("Shift");
+    if (mods & 1)
+        parts << QStringLiteral("Alt");
+    if (mods & 8)
+        parts << QStringLiteral("Win");
+    const QString name = platform::keys::vkName(vk);
+    if (name.isEmpty())
+        return {};
+    parts << name;
+    return parts.join(QLatin1Char('+'));
+}
+
+} // namespace
+
 Config Config::defaults()
 {
     Config c;
     c.shortcuts = {
-        {0x45, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)")}, // Alt+E (PoE2 는 D 가 WASD 이동)
-        {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기")},
-        {116, 0, QStringLiteral("{Enter}/hideout{Enter}")}, // F5 은신처
-        {115, 0, QStringLiteral("{Enter}/exit{Enter}")},    // F4 로그아웃 (캐릭터 선택)
-        {122, 0, QStringLiteral("{Restart} 프로그램 재시작")},
+        {0x44, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe1")}, // PoE1: Alt+D
+        {0x45, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe2")}, // PoE2: Alt+E (D 는 WASD 이동)
+        {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기"), {}},
+        {116, 0, QStringLiteral("{Enter}/hideout{Enter}"), {}}, // F5 은신처
+        {115, 0, QStringLiteral("{Enter}/exit{Enter}"), {}},    // F4 로그아웃 (캐릭터 선택)
+        {122, 0, QStringLiteral("{Restart} 프로그램 재시작"), {}},
     };
     return c;
 }
@@ -49,9 +83,9 @@ void Config::migrate()
             return false;
         };
         if (!has(QStringLiteral("/hideout")))
-            keep.push_back({keyUsed(116) ? 0 : 116, 0, QStringLiteral("{Enter}/hideout{Enter}")});
+            keep.push_back({keyUsed(116) ? 0 : 116, 0, QStringLiteral("{Enter}/hideout{Enter}"), {}});
         if (!has(QStringLiteral("/exit")))
-            keep.push_back({keyUsed(115) ? 0 : 115, 0, QStringLiteral("{Enter}/exit{Enter}")});
+            keep.push_back({keyUsed(115) ? 0 : 115, 0, QStringLiteral("{Enter}/exit{Enter}"), {}});
         shortcuts = keep;
     }
     if (configVersion < 3) {
@@ -61,7 +95,7 @@ void Config::migrate()
         for (const Shortcut& s : shortcuts)
             hasLast = hasLast || s.value.toLower().startsWith(QStringLiteral("{last}"));
         if (!hasLast)
-            shortcuts.insert(qMin<qsizetype>(1, shortcuts.size()), {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기")});
+            shortcuts.insert(qMin<qsizetype>(1, shortcuts.size()), {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기"), {}});
     }
     if (configVersion < 4) {
         // v4: 기본 판매 방식을 즉시 구입만으로 (예전 기본값 그대로 쓰던 경우만)
@@ -125,6 +159,32 @@ void Config::migrate()
                 s.keycode = 0x45;
         }
     }
+    if (configVersion < 11) {
+        // v11: {Run} 기본 단축키를 PoE1=Alt+D, PoE2=Alt+E 로 분리.
+        // 공통 {Run} 이 예전 기본값(Alt+E) 하나뿐이고 PoE1/공통에서 Alt+D 가 비어 있을 때만 나눔
+        int runCount = 0;
+        int runIdx = -1;
+        bool altDUsedInPoe1 = false;
+        for (int i = 0; i < shortcuts.size(); ++i) {
+            const Shortcut& s = shortcuts[i];
+            if (s.value.trimmed().toLower().startsWith(QStringLiteral("{run}"))) {
+                ++runCount;
+                runIdx = i;
+            }
+            if (s.keycode == 0x44 && s.modifiers == 1 && s.matchesGame(Game::Poe1))
+                altDUsedInPoe1 = true;
+        }
+        if (runCount == 1 && runIdx >= 0 && !altDUsedInPoe1) {
+            Shortcut& s = shortcuts[runIdx];
+            if (s.game.isEmpty() && s.keycode == 0x45 && s.modifiers == 1) {
+                Shortcut poe1Run = s;
+                poe1Run.keycode = 0x44;
+                poe1Run.game = QStringLiteral("poe1");
+                s.game = QStringLiteral("poe2");
+                shortcuts.insert(runIdx, poe1Run);
+            }
+        }
+    }
     configVersion = kConfigVersion;
     migrated = true;
 }
@@ -132,6 +192,51 @@ void Config::migrate()
 QStringList Config::byTypeList() const
 {
     return autoSelectByType.split(QLatin1Char(','), Qt::SkipEmptyParts);
+}
+
+QString Config::runShortcutHint() const
+{
+    QStringList common, poe1, poe2;
+    auto addUnique = [](QStringList& list, const QString& text) {
+        if (!text.isEmpty() && !list.contains(text))
+            list << text;
+    };
+    for (const Shortcut& s : shortcuts) {
+        if (s.keycode <= 0 || !s.value.trimmed().toLower().startsWith(QStringLiteral("{run}")))
+            continue;
+        const QString key = formatShortcutKey(s.keycode, s.modifiers);
+        if (s.game == QStringLiteral("poe1"))
+            addUnique(poe1, key);
+        else if (s.game == QStringLiteral("poe2"))
+            addUnique(poe2, key);
+        else
+            addUnique(common, key);
+    }
+
+    QStringList parts;
+    if (game == QStringLiteral("poe1")) {
+        for (const QString& k : common)
+            addUnique(parts, k);
+        for (const QString& k : poe1)
+            addUnique(parts, k);
+    } else if (game == QStringLiteral("poe2")) {
+        for (const QString& k : common)
+            addUnique(parts, k);
+        for (const QString& k : poe2)
+            addUnique(parts, k);
+    } else {
+        for (const QString& k : common)
+            addUnique(parts, k);
+        if (!poe1.isEmpty())
+            parts << QStringLiteral("PoE1 %1").arg(poe1.join(QStringLiteral(", ")));
+        if (!poe2.isEmpty())
+            parts << QStringLiteral("PoE2 %1").arg(poe2.join(QStringLiteral(", ")));
+    }
+
+    const QString joined = parts.join(QStringLiteral(" / "));
+    if (!joined.isEmpty())
+        return clipboardWatch ? QStringLiteral("%1 (또는 Ctrl+C)").arg(joined) : joined;
+    return clipboardWatch ? QStringLiteral("Ctrl+C") : QString();
 }
 
 bool Config::load(const QString& path, QString* error)
@@ -184,6 +289,10 @@ bool Config::load(const QString& path, QString* error)
     popupPosition = s("popup_position", b("popup_near_cursor", true) ? QStringLiteral("cursor") : QStringLiteral("last"));
     if (popupPosition != QStringLiteral("cursor") && popupPosition != QStringLiteral("last"))
         popupPosition = QStringLiteral("center");
+    if (o.value(QStringLiteral("popup_x")).isDouble() && o.value(QStringLiteral("popup_y")).isDouble())
+        popupPos = QPoint(o.value(QStringLiteral("popup_x")).toInt(), o.value(QStringLiteral("popup_y")).toInt());
+    else
+        popupPos.reset();
     closeOnOutsideClick = b("close_on_outside_click", d.closeOnOutsideClick);
     clipboardWatch = b("clipboard_watch", d.clipboardWatch);
     appUpdate = s("app_update", d.appUpdate);
@@ -201,6 +310,7 @@ bool Config::load(const QString& path, QString* error)
             sc.keycode = x.value(QStringLiteral("keycode")).toInt();
             sc.modifiers = x.value(QStringLiteral("modifiers")).toInt();
             sc.value = x.value(QStringLiteral("value")).toString();
+            sc.game = normalizeShortcutGame(x.value(QStringLiteral("game")).toString());
             shortcuts.push_back(sc);
         }
     } else {
@@ -228,6 +338,10 @@ bool Config::save(const QString& path, QString* error) const
     o.insert(QStringLiteral("auto_price_refresh"), autoPriceRefresh);
     o.insert(QStringLiteral("exchange_search"), exchangeSearch);
     o.insert(QStringLiteral("popup_position"), popupPosition);
+    if (popupPos) {
+        o.insert(QStringLiteral("popup_x"), popupPos->x());
+        o.insert(QStringLiteral("popup_y"), popupPos->y());
+    }
     o.insert(QStringLiteral("close_on_outside_click"), closeOnOutsideClick);
     o.insert(QStringLiteral("clipboard_watch"), clipboardWatch);
     o.insert(QStringLiteral("app_update"), appUpdate);
@@ -247,9 +361,13 @@ bool Config::save(const QString& path, QString* error) const
 
     QJsonArray sc;
     for (const Shortcut& s : shortcuts) {
-        sc.append(QJsonObject{{QStringLiteral("keycode"), s.keycode},
-                              {QStringLiteral("modifiers"), s.modifiers},
-                              {QStringLiteral("value"), s.value}});
+        QJsonObject item{{QStringLiteral("keycode"), s.keycode},
+                         {QStringLiteral("modifiers"), s.modifiers},
+                         {QStringLiteral("value"), s.value}};
+        const QString game = normalizeShortcutGame(s.game);
+        if (!game.isEmpty())
+            item.insert(QStringLiteral("game"), game);
+        sc.append(item);
     }
     QJsonObject root;
     root.insert(QStringLiteral("config_version"), configVersion);

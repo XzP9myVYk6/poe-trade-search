@@ -35,6 +35,12 @@ void PopupPresence::setPolicy(const Policy& policy)
         watchOutsideClicks();
 }
 
+void PopupPresence::onUserMoved(const QPoint& pos)
+{
+    m_popupPos = pos;
+    m_policy.positionMode = QStringLiteral("last");
+}
+
 bool PopupPresence::hasActiveModalOrPopup() const
 {
     if (m_hooks.hasActiveModalOrPopup)
@@ -56,12 +62,13 @@ void PopupPresence::show()
     const bool centered = m_policy.positionMode == QStringLiteral("center");
     const bool nearCursor = m_policy.positionMode == QStringLiteral("cursor");
     const QPoint cursor = QCursor::pos();
-    QPoint position = m_popup->isVisible() ? m_popup->pos() : m_popupPos;
+    const std::optional<QPoint> saved = m_popup->isVisible() ? std::optional<QPoint>(m_popup->pos()) : m_popupPos;
     QScreen* screen = nullptr;
     if (centered || nearCursor)
         screen = QGuiApplication::screenAt(cursor);
-    else if (!position.isNull())
-        screen = QGuiApplication::screenAt(position);
+    else if (saved)
+        screen = QGuiApplication::screenAt(*saved);
+    const bool savedOnScreen = saved && screen != nullptr;
     if (!screen)
         screen = QGuiApplication::primaryScreen();
     if (!screen) // 원격 데스크톱 전환 등으로 화면이 잠깐 없을 때
@@ -70,6 +77,7 @@ void PopupPresence::show()
     if (m_hooks.fitToAvailableHeight)
         m_hooks.fitToAvailableHeight(qMax(1, area.height()));
     const QSize size = m_popup->size();
+    QPoint position;
     if (centered) {
         position = area.center() - QPoint(size.width() / 2, size.height() / 2);
     } else if (nearCursor) {
@@ -78,7 +86,9 @@ void PopupPresence::show()
         if (x + size.width() > area.right() + 1)
             x = cursor.x() - 24 - size.width();
         position = QPoint(x, cursor.y() - size.height() / 3);
-    } else if (position.isNull() || !area.contains(position)) {
+    } else if (savedOnScreen) {
+        position = *saved;
+    } else {
         position = area.topLeft() + QPoint(30, 30);
     }
     const int x = qBound(area.left(), position.x(), qMax(area.left(), area.right() + 1 - size.width()));

@@ -139,6 +139,14 @@ bool Application::start(QString* error)
     presenceHooks.unregisterEsc = [this]() { m_hotkeys->remove(kEscId); };
     presenceHooks.hasEsc = [this]() { return m_hotkeys->has(kEscId); };
     m_presence = new PopupPresence(m_popup, std::move(presenceHooks), this);
+    m_presence->setSavedPosition(m_cfg.popupPos);
+    connect(m_popup, &MainPopup::popupMoved, this, [this](const QPoint& pos) {
+        if (m_presence)
+            m_presence->onUserMoved(pos);
+        m_cfg.popupPosition = QStringLiteral("last");
+        m_cfg.popupPos = pos;
+        saveConfig();
+    });
     connect(m_popup, &MainPopup::openTradeRequested, this, &Application::openTrade);
     connect(m_popup, &MainPopup::priceCheckRequested, this, &Application::priceCheck);
     connect(m_popup, &MainPopup::moreListingsRequested, this, &Application::loadMoreListings);
@@ -237,7 +245,11 @@ bool Application::start(QString* error)
         return true;
     }
 
-    notify(QStringLiteral("프로그램을 시작합니다.\n사용법: 게임에서 아이템에 마우스를 올리고 Ctrl + C\n종료: 트레이 아이콘 우클릭 → 종료"));
+    const QString hint = m_cfg.runShortcutHint();
+    const QString usage = hint.isEmpty()
+                              ? QStringLiteral("사용법: 설정 > 단축키에서 아이템 검색 단축키를 지정하세요")
+                              : QStringLiteral("사용법: 게임에서 아이템에 마우스를 올리고 %1").arg(hint);
+    notify(QStringLiteral("프로그램을 시작합니다.\n%1\n종료: 트레이 아이콘 우클릭 → 종료").arg(usage));
     return true;
 }
 
@@ -351,14 +363,26 @@ void Application::onClipboardChanged()
     handleItemText(text);
 }
 
+Game Application::activeHotkeyGame(bool found, Game detectedGame) const
+{
+    if (m_cfg.game == QStringLiteral("poe1"))
+        return Game::Poe1;
+    if (m_cfg.game == QStringLiteral("poe2"))
+        return Game::Poe2;
+    return found ? detectedGame : m_lastGame;
+}
+
 void Application::onForegroundTick()
 {
     const platform::GameWindow w = platform::foregroundGame();
     if (w.found)
         m_lastGame = w.game;
     if (w.foreground) {
-        if (!m_hotkeysOn) {
-            registerHotkeys();
+        const Game activeGame = activeHotkeyGame(w.found, w.game);
+        if (!m_hotkeysOn || m_hotkeysGame != activeGame) {
+            if (m_hotkeysOn)
+                unregisterHotkeys();
+            registerHotkeys(activeGame);
             const bool needsElevation = !platform::isAdministrator() && platform::gameRunsElevated();
             m_elevatedRestartAction->setVisible(needsElevation);
             if (needsElevation && !m_warnedGameInputPrivileges) {
@@ -374,12 +398,13 @@ void Application::onForegroundTick()
     m_presence->onForegroundChanged(w.foreground);
 }
 
-void Application::registerHotkeys()
+void Application::registerHotkeys(Game activeGame)
 {
     m_hotkeysOn = true;
+    m_hotkeysGame = activeGame;
     for (int i = 0; i < m_cfg.shortcuts.size(); ++i) {
         const Shortcut& s = m_cfg.shortcuts[i];
-        if (s.keycode > 0 && !s.value.trimmed().isEmpty()) {
+        if (s.keycode > 0 && !s.value.trimmed().isEmpty() && s.matchesGame(activeGame)) {
             const bool ok = m_hotkeys->add(kShortcutBase + i, s.modifiers, s.keycode);
 #ifdef Q_OS_WIN
             if (!ok)
@@ -496,7 +521,9 @@ std::optional<ParsedItem> Application::parseItem(const QString& text, Game g)
     if (!it) {
         if (err == QStringLiteral("data not loaded")) {
             if (!m_data->isUpdating(g)) {
-                notify(QStringLiteral("거래소 데이터를 받는 중입니다. 완료되면 다시 검색해 주세요 (Alt+E)."));
+                const QString hint = m_cfg.runShortcutHint();
+                const QString suffix = hint.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(hint);
+                notify(QStringLiteral("거래소 데이터를 받는 중입니다. 완료되면 다시 검색해 주세요%1.").arg(suffix));
                 updateGame(g);
             } else {
                 notify(QStringLiteral("거래소 데이터를 받는 중입니다. 잠시 기다려 주세요."));
@@ -889,7 +916,8 @@ void Application::applyConfig()
     m_customRun = !m_cfg.clipboardWatch; // Ctrl+C 감시 끔 ({Run} 단축키는 그대로 동작)
     if (m_hotkeysOn) {
         unregisterHotkeys();
-        registerHotkeys();
+        const platform::GameWindow w = platform::foregroundGame();
+        registerHotkeys(activeHotkeyGame(w.found, w.game));
     }
     const bool syncedCfg = m_popup && m_popup->hasItem()
                                ? m_popup->syncConfig(m_cfg, serverFor(m_popup->parsedItem().lang))

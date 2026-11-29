@@ -93,6 +93,7 @@ signals:
     void rememberToggled(const QString& statKey, const QString& top, bool on);
     void copyPriceNoteRequested(const QString& note);
     void copyTextRequested(const QString& text, const QString& message);
+    void popupMoved(const QPoint& pos);
     void popupHidden();
 
 protected:
@@ -148,7 +149,10 @@ private:
     QComboBox* m_league = nullptr; // 검색할 리그
     QString m_leagueText;
     bool m_dragging = false;
+    bool m_dragMoved = false;
     QPoint m_dragOffset;
+    QPoint m_dragStartPos;
+    QPoint m_dragTargetPos;
     QComboBox* m_server;
     QPushButton* m_settings;
     QLabel* m_icon;

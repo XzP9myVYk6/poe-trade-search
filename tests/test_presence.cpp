@@ -235,6 +235,38 @@ private slots:
         QTest::qWait(80); // 이전 seq 타이머 만료 후에도 새 팝업은 유지되어야 함
         QVERIFY(popup.isVisible());
     }
+
+    void remembersUserMovedPosition()
+    {
+        QWidget popup;
+        popup.resize(300, 200);
+
+        PopupPresence presence(&popup);
+        presence.setPolicy({QStringLiteral("center"), true});
+        platform::stub::setForeground(false);
+        presence.show();
+
+        const QPoint moved(140, 120);
+        popup.move(moved);
+        presence.onUserMoved(moved);
+        QCOMPARE(presence.policy().positionMode, QStringLiteral("last"));
+        QVERIFY(presence.savedPosition().has_value());
+        QCOMPARE(*presence.savedPosition(), moved);
+
+        popup.hide();
+        presence.onPopupHidden();
+        presence.show();
+        QCOMPARE(popup.pos(), moved);
+
+        // 재시작 후 저장된 위치 복원 시뮬레이션
+        QWidget popup2;
+        popup2.resize(300, 200);
+        PopupPresence presence2(&popup2);
+        presence2.setSavedPosition(moved);
+        presence2.setPolicy({QStringLiteral("last"), true});
+        presence2.show();
+        QCOMPARE(popup2.pos(), moved);
+    }
 };
 
 QTEST_MAIN(TestPresence)

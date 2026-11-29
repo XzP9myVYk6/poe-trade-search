@@ -1826,10 +1826,13 @@ void MainPopup::mousePressEvent(QMouseEvent* e)
         platform::activateWindow(this);
     if (e->button() == Qt::LeftButton) {
         const QPoint pos = e->position().toPoint();
-        const bool inScroll = QRect(m_scroll->mapTo(this, QPoint(0, 0)), m_scroll->size()).contains(pos);
-        const bool inPrices = QRect(m_prices->mapTo(this, QPoint(0, 0)), m_prices->size()).contains(pos);
+        const bool inScroll = m_scroll->isVisible() && QRect(m_scroll->mapTo(this, QPoint(0, 0)), m_scroll->size()).contains(pos);
+        const bool inPrices = m_prices->isVisible() && QRect(m_prices->mapTo(this, QPoint(0, 0)), m_prices->size()).contains(pos);
         if (!inScroll && !inPrices) {
             m_dragging = true;
+            m_dragMoved = false;
+            m_dragStartPos = this->pos();
+            m_dragTargetPos = m_dragStartPos;
             const QPoint global = e->globalPosition().toPoint();
             m_dragOffset = global - frameGeometry().topLeft();
             e->accept();
@@ -1843,7 +1846,11 @@ void MainPopup::mouseMoveEvent(QMouseEvent* e)
 {
     if (m_dragging && (e->buttons() & Qt::LeftButton)) {
         const QPoint global = e->globalPosition().toPoint();
-        move(global - m_dragOffset);
+        const QPoint next = global - m_dragOffset;
+        if (next != m_dragStartPos)
+            m_dragMoved = true;
+        m_dragTargetPos = next;
+        move(next);
         e->accept();
         return;
     }
@@ -1854,6 +1861,10 @@ void MainPopup::mouseReleaseEvent(QMouseEvent* e)
 {
     if (m_dragging && e->button() == Qt::LeftButton) {
         m_dragging = false;
+        if (m_dragMoved) {
+            m_dragMoved = false;
+            emit popupMoved(m_dragTargetPos);
+        }
         e->accept();
         return;
     }
@@ -1877,6 +1888,7 @@ void MainPopup::closeEvent(QCloseEvent* e)
 void MainPopup::hideEvent(QHideEvent* e)
 {
     m_dragging = false;
+    m_dragMoved = false;
     if (m_copyFeedbackTimer.isActive())
         setPriceText(m_priceText, m_priceColor);
     QWidget::hideEvent(e);
