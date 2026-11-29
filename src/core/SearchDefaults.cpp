@@ -50,6 +50,7 @@ ItemFilterState defaultFilterState(const ParsedItem& it)
     s.twiceCorrupted = it.twiceCorruptDefault;
     s.mutated = it.mutatedDefault;
     s.mirrored = it.mirrored ? 1 : 0;
+    s.fractured = false;
     // 분열 안 된 장비는 분열된 매물(제작 베이스라 비쌈)을 빼야 시세가 맞음
     s.notFractured = (it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured;
     s.rarity = it.rarityFilter;
