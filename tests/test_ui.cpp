@@ -318,10 +318,22 @@ private slots:
             QCOMPARE(mod.min.value_or(-1), expected);
 
         // 가격·판매자가 같아도 일반/교환 줄은 묶지 않음, 완전히 같은 줄은 ×2 로 묶음
-        popup.priceColumns({QStringLiteral("가격"), QStringLiteral("구분"), QStringLiteral("등록"), QStringLiteral("판매자")});
-        popup.priceAddRow({QStringLiteral("10 카오스"), QStringLiteral("일반"), QStringLiteral("1분"), QStringLiteral("seller")}, false, 1, {}, 10, QStringLiteral("chaos"));
-        popup.priceAddRow({QStringLiteral("10 카오스"), QStringLiteral("교환"), QStringLiteral("1분"), QStringLiteral("seller")}, false, 1, {}, 10, QStringLiteral("chaos"));
-        popup.priceAddRow({QStringLiteral("10 카오스"), QStringLiteral("교환"), QStringLiteral("2분"), QStringLiteral("seller")}, false, 1, {}, 10, QStringLiteral("chaos"));
+        popup.priceColumns();
+        auto priceRow = [](const QString& kind, const QString& ago) {
+            PriceRow r;
+            r.priceText = QStringLiteral("10 카오스");
+            r.kindText = kind;
+            r.isExchange = kind == QStringLiteral("교환");
+            r.agoText = ago;
+            r.account = QStringLiteral("seller");
+            r.online = 1;
+            r.amount = 10;
+            r.currency = QStringLiteral("chaos");
+            return r;
+        };
+        popup.priceAddRow(priceRow(QStringLiteral("일반"), QStringLiteral("1분")));
+        popup.priceAddRow(priceRow(QStringLiteral("교환"), QStringLiteral("1분")));
+        popup.priceAddRow(priceRow(QStringLiteral("교환"), QStringLiteral("2분")));
         QTableWidget* table = popup.findChild<QTableWidget*>();
         QVERIFY(table);
         QCOMPARE(table->rowCount(), 2);

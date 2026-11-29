@@ -42,7 +42,9 @@ add_library(pts_core STATIC
     src/core/PriceEstimate.h src/core/PriceEstimate.cpp
     src/net/Endpoints.h src/net/Endpoints.cpp
     src/net/RateLimiter.h src/net/RateLimiter.cpp
+    src/net/TradePort.h
     src/net/TradeClient.h src/net/TradeClient.cpp
+    src/net/PriceSession.h src/net/PriceSession.cpp
     src/net/DataManager.h src/net/DataManager.cpp
     src/net/IconCache.h src/net/IconCache.cpp
     src/net/Updater.h src/net/Updater.cpp
@@ -110,6 +112,10 @@ if(PTS_BUILD_TESTS)
     target_link_libraries(test_core PRIVATE pts_core Qt6::Test)
     target_compile_definitions(test_core PRIVATE PTS_FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
     add_test(NAME test_core COMMAND test_core)
+
+    add_executable(test_price_session tests/test_price_session.cpp)
+    target_link_libraries(test_price_session PRIVATE pts_core Qt6::Test)
+    add_test(NAME test_price_session COMMAND test_price_session)
 
     if(PTS_BUILD_APP)
         add_executable(test_ui

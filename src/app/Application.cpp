@@ -101,43 +101,17 @@ bool Application::start(QString* error)
     m_parser = std::make_unique<ItemParser>(m_kw, m_dbs, &m_checked);
     m_hotkeys = new HotkeyManager(this);
     connect(m_hotkeys, &HotkeyManager::activated, this, &Application::onHotkey);
-    connect(m_client, &TradeClient::throttled, this, [this](int s) {
-        if (m_listingPages && m_listingPages->loading) {
-            updateListingPageStatus(QStringLiteral("요청 제한 · %1초 대기").arg(s));
-        } else if (m_priceToken != 0 && m_popup && m_popup->isVisible()) {
-            m_popup->priceStatus(QStringLiteral("요청 제한 때문에 %1초 대기 중...").arg(s));
-        }
-    });
+    m_price = new PriceSession(m_client, this);
+    m_price->setNameFn([this](Game g, Lang l, const QString& id) { return currencyName(g, l, id); });
 
     // ---- 팝업
     m_popup = new MainPopup(m_kw);
-    m_priceRefreshTimer.setSingleShot(true);
-    m_priceRefreshTimer.setTimerType(Qt::PreciseTimer);
-    m_priceRefreshTimer.setInterval(800);
-    connect(&m_priceRefreshTimer, &QTimer::timeout, this, &Application::priceCheck);
+    wirePriceSession();
     connect(m_popup, &MainPopup::openTradeRequested, this, &Application::openTrade);
     connect(m_popup, &MainPopup::priceCheckRequested, this, &Application::priceCheck);
     connect(m_popup, &MainPopup::moreListingsRequested, this, &Application::loadMoreListings);
-    connect(m_popup, &MainPopup::priceFiltersChanged, this, [this]() {
-        ++m_priceFilterRevision;
-        // 진행 중 조회는 항상 취소 (예전 조건 결과가 새 조건 결과처럼 덮어쓰지 않게)
-        const bool initialLoading = !m_listingPages && m_priceToken != 0;
-        if (m_priceToken != 0) {
-            m_client->cancel(m_priceToken);
-            m_priceToken = 0;
-        }
-        // 자동 재검색이 켜져 있으면 0.8초 뒤 다시 조회, 꺼져 있으면 안내만
-        if (m_cfg.autoPriceRefresh && m_popup->isVisible()) {
-            m_priceRefreshTimer.start();
-        } else if (initialLoading) {
-            m_popup->priceIdle(QStringLiteral("조건이 변경되었습니다. 클릭하면 다시 조회합니다."));
-            return;
-        }
-        if (!m_listingPages)
-            return;
-        m_popup->pricePageStatus(false, m_listingPages->loaded, m_listingPages->search.total, {}, m_listingPages->exchangeCount);
-        m_listingPages.reset();
-    });
+    connect(m_popup, &MainPopup::priceFiltersChanged, this,
+            [this]() { m_price->onFiltersChanged(m_cfg.autoPriceRefresh, m_popup->isVisible()); });
     connect(m_popup, &MainPopup::settingsRequested, this, &Application::openSettings);
     connect(m_popup, &MainPopup::leagueRequested, this, [this](Game game, const QString& league) {
         if (m_cfg.leagueFor(game) == league)
@@ -151,21 +125,11 @@ bool Application::start(QString* error)
     connect(m_popup, &MainPopup::copyPriceNoteRequested, this, &Application::copyPriceNote);
     connect(m_popup, &MainPopup::copyTextRequested, this, &Application::copyText);
     connect(m_popup, &MainPopup::popupHidden, this, [this]() {
-        m_priceRefreshTimer.stop();
+        m_price->onPopupHidden();
         ++m_popupSeq;
         m_popupPos = m_popup->pos();
         platform::stopWatchingOutsideMousePress();
         m_clickTimer.stop();
-        // 첫 시세 조회 중에 닫으면 다시 열었을 때 "시세 확인중..." 에 멈춰 있지 않게
-        const bool initialLoading = !m_listingPages && m_priceToken != 0;
-        m_client->cancel(m_priceToken);
-        m_priceToken = 0;
-        if (initialLoading)
-            m_popup->priceIdle(QStringLiteral("조회가 취소되었습니다. 클릭하면 다시 조회합니다."));
-        if (m_listingPages && m_listingPages->loading) {
-            m_listingPages->loading = false;
-            updateListingPageStatus();
-        }
         m_client->cancel(m_openTradeToken);
         m_openTradeToken = 0;
         if (m_hotkeys->has(kEscId))
@@ -548,10 +512,7 @@ std::optional<ParsedItem> Application::parseItem(const QString& text, Game g)
 void Application::showParsedItem(const ParsedItem& it)
 {
     const Game g = it.game;
-    m_priceRefreshTimer.stop();
-    m_client->cancel(m_priceToken); // 앞 아이템 시세 조회 중이면 끊음
-    m_priceToken = 0;
-    m_listingPages.reset();
+    m_price->onNewItem(); // 앞 아이템 시세 조회 중이면 끊고 "더 불러오기" 상태도 버림
     m_client->cancel(m_openTradeToken);
     m_openTradeToken = 0;
     // 화폐 콤보/가격 칸 아이콘 (받아둔 파일이면 바로 붙음)
@@ -931,66 +892,6 @@ void Application::applyDownloadedUpdate()
 
 // ------------------------------------------------------------ 환율
 
-QString Application::ratesKey(Game g, Lang server, const QString& league)
-{
-    return QStringLiteral("%1|%2|%3").arg(gameKey(g), langKey(server), league);
-}
-
-Rates Application::ratesFor(Game g, Lang server, const QString& league) const
-{
-    return m_rates.value(ratesKey(g, server, league)).rates;
-}
-
-void Application::ensureRates(Game g, Lang server, const QString& league, std::function<void()> then)
-{
-    const QString key = ratesKey(g, server, league);
-    RateState& rs = m_rates[key];
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    if (rs.rates.fresh() || (rs.retryAfterMs > 0 && now < rs.retryAfterMs)) {
-        then();
-        return;
-    }
-    rs.waiters.push_back(std::move(then));
-    if (rs.loading)
-        return;
-    rs.loading = true;
-
-    // 기준 화폐로 디바인(과 보조 화폐)을 사는 일괄 교환 시세의 중앙값
-    const QString base = Rates::baseFor(g);
-    const QStringList targets = {QStringLiteral("divine"),
-                                 g == Game::Poe1 ? QStringLiteral("exalted") : QStringLiteral("chaos")};
-    auto fetched = std::make_shared<QHash<QString, double>>();
-    auto remaining = std::make_shared<int>(targets.size());
-    const int targetCount = static_cast<int>(targets.size());
-    for (const QString& t : targets) {
-        m_client->exchange(g, server, league, base, t, [this, key, base, t, fetched, remaining, targetCount](const TradeClient::ExchangeResult& r) {
-            const double ratio = medianRatio(r.listings); // 기준 화폐 몇 개 = t 1개
-            if (ratio > 0)
-                fetched->insert(t, ratio);
-            if (--(*remaining) > 0)
-                return;
-            RateState& st = m_rates[key];
-            st.rates.base = base;
-            // 화폐별 마지막 성공 환율은 보존하고 새로 성공한 화폐만 갱신
-            for (auto it = fetched->constBegin(); it != fetched->constEnd(); ++it)
-                st.rates.toBase.insert(it.key(), it.value());
-            if (fetched->size() == targetCount) {
-                st.rates.at = QDateTime::currentDateTimeUtc();
-                st.retryAfterMs = 0;
-            } else {
-                // 전체/부분 실패는 30분 캐시하지 않고 60초 뒤 재시도
-                st.rates.at = QDateTime();
-                st.retryAfterMs = QDateTime::currentMSecsSinceEpoch() + 60000;
-            }
-            st.loading = false;
-            const auto waiters = st.waiters;
-            st.waiters.clear();
-            for (const auto& w : waiters)
-                w();
-        });
-    }
-}
-
 void Application::prefetchRates()
 {
     // 프로그램을 켤 때 / 설정·리그가 바뀔 때 미리 받아 둠 (게임마다 일괄 교환 요청 2개, 30분 안에는 다시 안 받음)
@@ -999,297 +900,69 @@ void Application::prefetchRates()
                         : m_cfg.serverType == 2 ? Lang::En
                         : QLocale::system().language() == QLocale::Korean ? Lang::Ko
                                                                           : Lang::En;
+    QVector<PriceSession::Target> targets;
     for (Game g : {Game::Poe1, Game::Poe2}) {
         const QString league = m_cfg.leagueFor(g).trimmed();
         if (league.isEmpty() || !m_dbs[gi(g)].loaded(server))
             continue;
-        ensureRates(g, server, league, []() {});
+        targets.push_back({g, server, league});
     }
+    m_price->prefetchRates(targets);
 }
 
 // ------------------------------------------------------------ 시세
 
-const Application::CachedPrice* Application::cachedPrice(const QString& key)
+void Application::wirePriceSession()
 {
-    const qint64 now = QDateTime::currentMSecsSinceEpoch();
-    for (auto c = m_priceCache.begin(); c != m_priceCache.end();) {
-        if (now - c->at > 60000)
-            c = m_priceCache.erase(c);
-        else
-            ++c;
-    }
-    const auto c = m_priceCache.constFind(key);
-    return c != m_priceCache.constEnd() ? &c.value() : nullptr;
-}
-
-void Application::checkExchangePrice(Game g, Lang server, const QString& league, const QString& pay, const QString& item,
-                                     std::function<void(const TradeClient::ExchangeResult&)> done, quint64 token)
-{
-    const QString key = QStringLiteral("exchange|%1|%2|%3|%4|%5").arg(gi(g)).arg(li(server)).arg(league, pay, item);
-    if (const auto* c = cachedPrice(key)) {
-        done(std::get<TradeClient::ExchangeResult>(c->result));
-        return;
-    }
-    m_client->exchange(g, server, league, pay, item, [this, key, done](const TradeClient::ExchangeResult& result) {
-        if (result.error.isEmpty())
-            m_priceCache.insert(key, {QDateTime::currentMSecsSinceEpoch(), result});
-        done(result);
-    }, token);
+    connect(m_price, &PriceSession::refreshDue, this, &Application::priceCheck);
+    connect(m_price, &PriceSession::busy, m_popup, &MainPopup::priceBusy);
+    connect(m_price, &PriceSession::status, m_popup, &MainPopup::priceStatus);
+    connect(m_price, &PriceSession::idle, m_popup, &MainPopup::priceIdle);
+    connect(m_price, &PriceSession::columns, m_popup, [this](const PriceColumns& c) { m_popup->priceColumns(c); });
+    connect(m_price, &PriceSession::row, m_popup, &MainPopup::priceAddRow);
+    connect(m_price, &PriceSession::done, m_popup, [this](const PriceOutcome& o) {
+        m_popup->priceDone(o.summary, o.count, o.tooltip, o.note.amount, o.note.currency);
+    });
+    connect(m_price, &PriceSession::pageStatus, m_popup, [this](const PricePageStatus& p) {
+        m_popup->pricePageStatus(p.hasMore, p.loaded, p.total, p.message, p.exchangeCount);
+    });
+    connect(m_price, &PriceSession::currenciesNeeded, this,
+            [this](Game g, Lang l, const QStringList& ids) { loadCurrencyIcons(g, l, ids); });
+    connect(m_price, &PriceSession::listingsForIcon, this, &Application::learnIcon);
 }
 
 void Application::priceCheck()
 {
-    m_priceRefreshTimer.stop();
+    m_price->stopRefresh();
     if (!m_popup->hasItem())
         return;
-    m_client->cancel(m_priceToken);
-    m_listingPages.reset();
-    m_priceToken = m_client->newToken();
-    const quint64 token = m_priceToken;
-
     const Game g = m_popup->parsedItem().game;
-    const QString league = m_cfg.leagueFor(g);
-    const Lang server = m_popup->server();
-    m_popup->priceBusy(QStringLiteral("시세 확인중..."));
-    loadCurrencyIcons(g, server, {QStringLiteral("chaos"), QStringLiteral("divine"), QStringLiteral("exalted"),
-                                  QStringLiteral("mirror")});
-
-    auto start = [this, token, g, league, server]() {
-        if (token != m_priceToken || !m_popup->hasItem())
-            return;
+    const PriceSession::Target target{g, m_popup->server(), m_cfg.leagueFor(g)};
+    loadCurrencyIcons(g, target.server, {QStringLiteral("chaos"), QStringLiteral("divine"), QStringLiteral("exalted"),
+                                         QStringLiteral("mirror")});
+    // 환율 대기 뒤 팝업 스냅샷을 한 시점에 읽음
+    m_price->startLookup(target, [this, target]() -> std::optional<PriceSession::Request> {
+        if (!m_popup->hasItem())
+            return std::nullopt;
+        const Game game = target.game;
         const SearchSnapshot snapshot = m_popup->searchSnapshot();
-        const ParsedItem& it = snapshot.item;
-        const quint64 filterRevision = m_priceFilterRevision;
-        const Rates rates = ratesFor(g, server, league);
-        // 일괄 교환되는 아이템이면 교환 매물(화폐를 내고 이 아이템을 받는 판매)도 함께 조회해 한 목록에 "구분"으로 표시
-        // 교환은 요청 1개로 매물까지 오므로 먼저 넣고, 일반 검색 매물(추가 조회 포함)은 그 아래로 붙임
-        const bool withExchange = m_cfg.exchangeSearch && !it.exchangeId.isEmpty();
-        const QString want = withExchange ? Rates::exchangePayFor(g, it.exchangeId) : QString();
-
-        // 가격 / 환산 / ilvl / 퀄 / DPS / 구분 / 등록 / 판매자
-        QVector<int> hidden;
-        hidden << 3; // 퀄 열은 안 씀 (사용자 결정)
-        if (!rates.valid() || rates.toBase.isEmpty())
-            hidden << 1;
-        if (!it.isWeapon)
-            hidden << 4;
-        if (!(it.isGear || it.isJewel || it.isFlask))
-            hidden << 2;
-        if (!withExchange)
-            hidden << 5;
-        m_popup->priceColumns({QStringLiteral("가격"), QStringLiteral("환산"), QStringLiteral("ilvl"), QStringLiteral("퀄"),
-                               QStringLiteral("DPS"), QStringLiteral("구분"), QStringLiteral("등록"), QStringLiteral("판매자")},
-                              hidden);
-
-        // ---- 일반 시세 (교환 결과 요약을 받아 함께 표시)
-        auto runNormal = [this, token, filterRevision, g, league, snapshot, rates,
-                          withExchange](const QString& exSummary, double exAmount, const QString& exCurrency, int exCount) {
-            const TradeQuery req = buildTradeQuery(snapshot.item, snapshot.state, m_kw, &m_dbs[gi(g)],
-                                                  snapshot.requestContext(league, false));
-            const QJsonObject& q = req.query;
-            const Lang lang = req.server;
-
-            m_popup->priceStatus(QStringLiteral("시세 확인중..."));
-            auto onProgress = [this, token, filterRevision, g, lang, rates](const TradeClient::PriceProgress& p) {
-                if (token != m_priceToken || filterRevision != m_priceFilterRevision)
-                    return;
-                appendPriceListings(g, lang, rates, p.listings);
-                m_popup->priceStatus(QStringLiteral("시세 확인중... %1/%2").arg(p.fetched).arg(p.requested));
-            };
-            auto onDone = [this, token, filterRevision, g, lang, item = snapshot.item, rates, withExchange,
-                           exSummary, exAmount, exCurrency, exCount](const TradeClient::PriceProgress& all, const QString& error) {
-                if (token != m_priceToken)
-                    return;
-                m_priceToken = 0;
-                if (filterRevision != m_priceFilterRevision)
-                    return;
-                learnIcon(item, all.listings);
-                if (!error.isEmpty() && all.listings.isEmpty() && exAmount <= 0) {
-                    m_popup->priceIdle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
-                    return;
-                }
-                const QString dist =
-                    PriceSummary::summarize(all.listings, [this, g, lang](const QString& id) { return currencyName(g, lang, id); });
-                QString summary;
-                PriceTag estPrice;
-                if (all.listings.isEmpty()) {
-                    if (!error.isEmpty())
-                        summary = QStringLiteral("일반 검색 실패");
-                    else
-                        summary = all.total == 0 ? QStringLiteral("해당 물품의 거래가 없습니다") : QStringLiteral("가격이 붙은 매물이 없습니다");
-                } else {
-                    const Estimate e = estimatePrice(all.listings, rates);
-                    if (e.ok) {
-                        summary = formatEstimate(e, rates, all.total);
-                        estPrice = displayPrice(e.value, rates);
-                    } else {
-                        summary = dist;
-                    }
-                }
-                if (withExchange) {
-                    // 일반 매물이 없으면(즉시 구입 화폐 등) 교환 요약만, 있으면 뒤에 덧붙임
-                    if (all.listings.isEmpty() && exAmount > 0)
-                        summary = exSummary;
-                    else if (!exSummary.isEmpty())
-                        summary += QStringLiteral(" · ") + exSummary;
-                    if (estPrice.amount <= 0 && exAmount > 0)
-                        estPrice = PriceTag{exAmount, exCurrency};
-                }
-                const int loaded = static_cast<int>(all.listings.size());
-                QString count = QStringLiteral("%1/%2 검색").arg(loaded).arg(all.total);
-                if (withExchange && exCount >= 0)
-                    count += QStringLiteral(" · 교환 %1건").arg(exCount);
-                m_popup->priceDone(summary, count, dist.isEmpty() ? QString() : QStringLiteral("분포: ") + dist,
-                                   estPrice.amount, estPrice.currency);
-                if (filterRevision == m_priceFilterRevision && !all.search.ids.isEmpty() && all.fetched < all.total) {
-                    m_listingPages = ListingPages{g, lang, rates, all.search, all.fetched, loaded, withExchange ? exCount : -1};
-                    updateListingPageStatus(error.isEmpty() ? QString() : QStringLiteral("추가 조회 실패"));
-                }
-            };
-
-            // 같은 조건을 1분 안에 다시 조회하면 요청 안 보내고 저장한 결과 (요청 제한 절약, APT 캐시와 같은 취지)
-            const QString key = QStringLiteral("%1|%2|%3|%4|").arg(gi(g)).arg(static_cast<int>(lang)).arg(league).arg(snapshot.listCount) +
-                                QString::fromUtf8(QJsonDocument(q).toJson(QJsonDocument::Compact));
-            if (const auto* c = cachedPrice(key)) {
-                const auto& result = std::get<TradeClient::PriceProgress>(c->result);
-                onProgress(result);
-                onDone(result, QString());
-                return;
-            }
-            m_client->priceCheck(
-                g, lang, league, q, snapshot.listCount, onProgress,
-                [this, key, onDone](const TradeClient::PriceProgress& all, const QString& error) {
-                    if (error.isEmpty())
-                        m_priceCache.insert(key, {QDateTime::currentMSecsSinceEpoch(), all});
-                    onDone(all, error);
-                },
-                token);
-        };
-
-        if (!withExchange) {
-            runNormal(QString(), 0, QString(), -1);
-            return;
-        }
-
-        // ---- 일괄 교환: 화폐(want)를 내고 이 아이템을 받는 판매 매물 = 시장 가격 (APT 와 같은 방향)
-        const QString payName = currencyName(g, server, want);
-        const QString itemName = currencyName(g, server, it.exchangeId);
-        loadCurrencyIcons(g, server, {want});
-        m_popup->priceStatus(QStringLiteral("교환 시세 확인중..."));
-        checkExchangePrice(
-            g, server, league, want, it.exchangeId,
-            [this, token, filterRevision, payName, itemName, want, rates, runNormal](const TradeClient::ExchangeResult& r) {
-                if (token != m_priceToken || filterRevision != m_priceFilterRevision)
-                    return;
-                if (!r.error.isEmpty()) {
-                    runNormal(QStringLiteral("교환 조회 실패"), 0, QString(), -1);
-                    return;
-                }
-                // 싼 순서 (1개당 내는 화폐). 중앙값 절반도 안 되는 미끼 매물은 흐리게
-                QVector<Listing> rows = r.listings;
-                for (Listing& l : rows)
-                    l.amount = l.payAmount / l.getAmount; // 아이템 1개당 내는 화폐 (TradeClient 가 0 인 건 걸러 줌)
-                std::stable_sort(rows.begin(), rows.end(), [](const Listing& a, const Listing& b) { return a.amount < b.amount; });
-                const double mid = rows.isEmpty() ? 0 : rows[rows.size() / 2].amount;
-                for (const Listing& l : rows) {
-                    m_popup->priceAddRow({PriceSummary::formatAmount(l.amount) + QLatin1Char(' ') + payName,
-                                          formatConversion(l.amount, want, rates), QString(), QString(), QString(),
-                                          QStringLiteral("교환"), PriceSummary::ago(l.indexed), l.account},
-                                         l.amount < mid * 0.5, l.online,
-                                         QStringLiteral("일괄 교환: %1 %2 → %3 %4 (재고 %5)")
-                                             .arg(PriceSummary::formatAmount(l.payAmount), payName,
-                                                  PriceSummary::formatAmount(l.getAmount), itemName)
-                                             .arg(l.stock),
-                                         l.amount, want);
-                }
-                if (rows.isEmpty()) {
-                    runNormal(QString(), 0, QString(), r.total);
-                    return;
-                }
-                // 미끼 뺀 가장 싼 5개의 중앙값 (환율 계산과 같은 방식)
-                const double med = medianRatio(rows);
-                double conv = 0;
-                QString summary = QStringLiteral("교환 1개 ≈ %1 %2").arg(PriceSummary::formatAmount(med), payName);
-                if (rates.convert(med, want, &conv) && want != rates.base)
-                    summary += QStringLiteral(" (%1)").arg(formatValue(conv, rates));
-                runNormal(summary, med, want, r.total);
-            },
-            token);
-    };
-    // 환율은 시작할 때 미리 받아 둠 (prefetchRates). 받아 둔 환율이 있으면 30분이 지났어도 기다리지 않고
-    // 바로 검색하고, 오래된 환율은 뒤에서 새로 받음. 아직 한 번도 못 받았을 때만 환율을 기다림
-    const Rates have = ratesFor(g, server, league);
-    if (have.valid() && !have.toBase.isEmpty()) {
-        ensureRates(g, server, league, []() {});
-        start();
-    } else {
-        ensureRates(g, server, league, start);
-    }
+        const TradeQuery req =
+            buildTradeQuery(snapshot.item, snapshot.state, m_kw, &m_dbs[gi(game)], snapshot.requestContext(target.league, false));
+        PriceSession::Request r;
+        r.item = snapshot.item;
+        r.query = req.query;
+        r.lang = req.server;
+        r.count = snapshot.listCount;
+        if (m_cfg.exchangeSearch)
+            r.exchangeId = r.item.exchangeId;
+        return r;
+    });
 }
 
 void Application::loadMoreListings()
 {
-    if (!m_popup->isVisible() || !m_listingPages || m_listingPages->loading)
-        return;
-    auto& page = *m_listingPages;
-    const QStringList ids = page.search.ids.mid(page.next, 10);
-    if (ids.isEmpty())
-        return;
-    page.loading = true;
-    updateListingPageStatus(QStringLiteral("추가 조회 중..."));
-    m_priceToken = m_client->newToken();
-    const quint64 token = m_priceToken;
-    m_client->fetchListings(page.game, page.server, page.search.id, ids,
-        [this, token, count = static_cast<int>(ids.size())](const QVector<Listing>& listings, const QString& error) {
-            if (token != m_priceToken || !m_listingPages)
-                return;
-            m_priceToken = 0;
-            auto& page = *m_listingPages;
-            page.loading = false;
-            if (!error.isEmpty()) {
-                qWarning().noquote() << "listing page fetch failed:" << error;
-                updateListingPageStatus(QStringLiteral("추가 조회 실패"));
-                return;
-            }
-            appendPriceListings(page.game, page.server, page.rates, listings);
-            page.next += count;
-            page.loaded += static_cast<int>(listings.size());
-            updateListingPageStatus();
-        }, token);
-}
-
-void Application::updateListingPageStatus(const QString& status)
-{
-    const auto& page = *m_listingPages;
-    const bool hasMore = !page.loading && page.next < page.search.ids.size();
-    const bool reachedServerLimit = page.next == page.search.ids.size() && page.next < page.search.total;
-    const QString message = status.isEmpty() && reachedServerLimit ? QStringLiteral("거래소 제공 매물 끝") : status;
-    m_popup->pricePageStatus(hasMore, page.loaded, page.search.total, message, page.exchangeCount);
-}
-
-void Application::appendPriceListings(Game game, Lang server, const Rates& rates, const QVector<Listing>& listings)
-{
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    QStringList currencies;
-    for (const Listing& l : listings) {
-        if (!currencies.contains(l.currency))
-            currencies << l.currency;
-    }
-    loadCurrencyIcons(game, server, currencies);
-    for (const Listing& l : listings) {
-        const bool stale = l.indexed.isValid() && l.indexed.daysTo(now) >= 3;
-        QString tip = PriceSummary::listingTooltip(l);
-        if (tip.isEmpty())
-            tip = currencyName(game, server, l.currency);
-        m_popup->priceAddRow({PriceSummary::formatAmount(l.amount) + QLatin1Char(' ') +
-                                  shortCurrencyName(l.currency).replace(QLatin1Char('-'), QLatin1Char(' ')),
-                              formatConversion(l.amount, l.currency, rates),
-                              l.ilvl >= 0 ? QString::number(l.ilvl) : QString(),
-                              l.quality >= 0 ? QString::number(l.quality) : QString(),
-                              l.dps > 0 ? QString::number(l.dps, 'f', 1) : QString(), QStringLiteral("일반"),
-                              PriceSummary::ago(l.indexed), l.account},
-                             stale, l.online, tip, l.amount, l.currency);
-    }
+    if (m_popup->isVisible())
+        m_price->loadMore();
 }
 
 void Application::copyPriceNote(const QString& note)
@@ -1423,14 +1096,10 @@ void Application::openSettings()
 
 void Application::resetPopupPrices()
 {
-    m_priceRefreshTimer.stop();
-    m_client->cancel(m_priceToken);
-    m_priceToken = 0;
+    m_price->reset();
     m_client->cancel(m_openTradeToken);
     m_openTradeToken = 0;
     m_popup->setSearchBusy(false);
-    ++m_priceFilterRevision;
-    m_listingPages.reset();
     m_popup->clearPrices();
     if (m_popup->isVisible() && m_cfg.autoPriceCheck)
         priceCheck();
@@ -1451,7 +1120,7 @@ bool Application::syncPopupLeague()
 void Application::applyConfig()
 {
     if (!m_cfg.autoPriceRefresh)
-        m_priceRefreshTimer.stop();
+        m_price->stopRefresh();
     m_client->setTimeoutSec(m_cfg.serverTimeout);
     m_customRun = !m_cfg.clipboardWatch; // Ctrl+C 감시 끔 ({Run} 단축키는 그대로 동작)
     if (m_hotkeysOn) {
