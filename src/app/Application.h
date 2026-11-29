@@ -8,7 +8,6 @@
 #include "core/PriceEstimate.h"
 #include "core/TradeDb.h"
 #include "net/TradeClient.h"
-#include "net/Updater.h"
 
 #include <QObject>
 #include <QPointer>
@@ -28,12 +27,10 @@ class DataManager;
 class HotkeyManager;
 class IconCache;
 class MainPopup;
+class PopupPresence;
 class SettingsDialog;
 class TradeClient;
-
-namespace platform {
-enum class GameClickTarget;
-}
+class Updater;
 
 class Application : public QObject {
     Q_OBJECT
@@ -57,11 +54,7 @@ private:
     void handleItemText(const QString& text);
     std::optional<ParsedItem> parseItem(const QString& text, Game game);
     void showParsedItem(const ParsedItem& item);
-    void showPopup();
     void reopenLast(); // 실수로 닫았을 때
-    void watchPopupClicks();
-    void checkOutsideClick();
-    void onOutsideClick(platform::GameClickTarget target, quint64 popupSeq);
     void openTrade();
     void priceCheck();
     void loadMoreListings();
@@ -70,12 +63,6 @@ private:
     void copyPriceNote(const QString& note);
     void copyText(const QString& text, const QString& message);
     void openSettings();
-
-    // 프로그램 업데이트 (GitHub Release)
-    QString appUpdateButtonText() const;
-    void checkForUpdate(bool manual);
-    void installUpdate();
-    void applyDownloadedUpdate();
 
     // 환율 (거래소 일괄 교환 API 로 계산, 30분 캐시 / 실패 시 60초 뒤 재시도)
     static QString ratesKey(Game g, Lang server, const QString& league);
@@ -103,13 +90,13 @@ private:
 
     void registerHotkeys();
     void unregisterHotkeys();
-    void updateEscHotkey(bool gameForeground);
     bool syncPopupLeague();
     void resetPopupPrices();
     void applyConfig();
     void saveConfig();
     void restart();
-    void notify(const QString& msg, QSystemTrayIcon::MessageIcon icon = QSystemTrayIcon::Information);
+    void notify(const QString& msg, QSystemTrayIcon::MessageIcon icon = QSystemTrayIcon::Information,
+                bool keepUpdateNotice = false);
     void showPopupMessage(const QString& title, const QString& msg);
 
     QString m_dataDir;
@@ -126,8 +113,6 @@ private:
     IconCache* m_icons = nullptr;
     Updater* m_updater = nullptr;
     QTimer m_updateTimer;
-    Updater::Release m_newRelease; // 찾은 새 버전
-    bool m_updateNoticeShown = false; // 마지막 트레이 알림이 새 버전 알림
     QAction* m_updateAction = nullptr; // 트레이 "업데이트 확인/설치"
     QAction* m_elevatedRestartAction = nullptr;
     // 같은 조건 재조회 캐시 (1분). 키 = 게임/서버/리그/개수/쿼리
@@ -152,12 +137,9 @@ private:
     std::optional<ListingPages> m_listingPages;
     quint64 m_priceFilterRevision = 0;
     QTimer m_priceRefreshTimer;
-    QString m_newTag, m_newPage;
-    QString m_downloadedZip;
-    bool m_updateApplyPending = false;
-    bool m_updateApplying = false;
     std::unique_ptr<ItemParser> m_parser;
     MainPopup* m_popup = nullptr;
+    PopupPresence* m_presence = nullptr;
     QPointer<SettingsDialog> m_settingsDlg;
     QSystemTrayIcon* m_tray = nullptr;
     QMenu* m_menu = nullptr;
@@ -165,8 +147,6 @@ private:
 
     QTimer m_fgTimer;
     QTimer m_expectTimer;
-    QTimer m_clickTimer; // Windows 이벤트 등록 실패 시 폴링
-    bool m_mouseWasDown = false;
     enum class Expect { None, Search };
     Expect m_expect = Expect::None;
     bool m_paused = false;
@@ -180,8 +160,6 @@ private:
     Game m_lastGame = Game::Poe1;
     quint64 m_priceToken = 0;
     quint64 m_openTradeToken = 0;
-    quint64 m_popupSeq = 0;
-    QPoint m_popupPos;
 
     struct RateState {
         Rates rates;

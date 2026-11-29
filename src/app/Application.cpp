@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/Application.h"
+#include "app/PopupPresence.h"
 
 #include "core/PriceSummary.h"
 #include "core/QueryBuilder.h"
@@ -17,7 +18,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
-#include <QCursor>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -27,7 +27,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
-#include <QScreen>
 #include <QUrlQuery>
 
 namespace pts {
@@ -53,9 +52,15 @@ QWidget* Application::popupWidget() const
 
 Application::~Application()
 {
-    platform::stopWatchingOutsideMousePress();
+    if (m_presence) {
+        m_presence->stopWatchingOutsideClicks();
+        delete m_presence;
+        m_presence = nullptr;
+    }
     if (m_hotkeys)
         m_hotkeys->clear();
+    if (m_popup)
+        m_popup->disconnect(this);
     delete m_popup;
     delete m_menu;
 }
@@ -97,7 +102,28 @@ bool Application::start(QString* error)
     m_client = new TradeClient(this);
     m_data = new DataManager(m_dataDir, m_client, this);
     m_icons = new IconCache(QDir(m_dataDir).filePath(QStringLiteral("cache/icons")), this);
-    m_updater = new Updater(QStringLiteral(PTS_UPDATE_REPO), QDir(m_dataDir).filePath(QStringLiteral("update")), this);
+    Updater::Hooks updateHooks;
+    updateHooks.dataDir = QDir(m_dataDir).absolutePath();
+    updateHooks.isSafeToApply = [this]() {
+        return (!m_popup || !m_popup->isVisible()) && !QApplication::activeModalWidget();
+    };
+    m_updater = new Updater(QStringLiteral(PTS_UPDATE_REPO), QDir(m_dataDir).filePath(QStringLiteral("update")),
+                            std::move(updateHooks), this);
+    connect(m_updater, &Updater::stateChanged, this, [this]() {
+        if (m_updateAction)
+            m_updateAction->setText(m_updater->trayActionText());
+        if (m_settingsDlg && !m_updater->busy())
+            m_settingsDlg->setAppUpdateFinished(m_updater->buttonText());
+    });
+    connect(m_updater, &Updater::notification, this, [this](const QString& msg, bool warning, bool clickable) {
+        notify(msg, warning ? QSystemTrayIcon::Warning : QSystemTrayIcon::Information, clickable);
+    });
+    connect(m_updater, &Updater::openPageRequested, this, [](const QUrl& url) { QDesktopServices::openUrl(url); });
+    connect(m_updater, &Updater::quitRequested, this, [this]() {
+        if (m_hotkeys)
+            m_hotkeys->clear();
+        qApp->quit();
+    });
     m_parser = std::make_unique<ItemParser>(m_kw, m_dbs, &m_checked);
     m_hotkeys = new HotkeyManager(this);
     connect(m_hotkeys, &HotkeyManager::activated, this, &Application::onHotkey);
@@ -111,6 +137,12 @@ bool Application::start(QString* error)
 
     // ---- 팝업
     m_popup = new MainPopup(m_kw);
+    PopupPresence::Hooks presenceHooks;
+    presenceHooks.fitToAvailableHeight = [this](int h) { m_popup->fitToAvailableHeight(h); };
+    presenceHooks.registerEsc = [this]() { return m_hotkeys->add(kEscId, 0, 0x1B); };
+    presenceHooks.unregisterEsc = [this]() { m_hotkeys->remove(kEscId); };
+    presenceHooks.hasEsc = [this]() { return m_hotkeys->has(kEscId); };
+    m_presence = new PopupPresence(m_popup, std::move(presenceHooks), this);
     m_priceRefreshTimer.setSingleShot(true);
     m_priceRefreshTimer.setTimerType(Qt::PreciseTimer);
     m_priceRefreshTimer.setInterval(800);
@@ -152,10 +184,8 @@ bool Application::start(QString* error)
     connect(m_popup, &MainPopup::copyTextRequested, this, &Application::copyText);
     connect(m_popup, &MainPopup::popupHidden, this, [this]() {
         m_priceRefreshTimer.stop();
-        ++m_popupSeq;
-        m_popupPos = m_popup->pos();
-        platform::stopWatchingOutsideMousePress();
-        m_clickTimer.stop();
+        if (m_presence)
+            m_presence->onPopupHidden();
         // 첫 시세 조회 중에 닫으면 다시 열었을 때 "시세 확인중..." 에 멈춰 있지 않게
         const bool initialLoading = !m_listingPages && m_priceToken != 0;
         m_client->cancel(m_priceToken);
@@ -168,11 +198,7 @@ bool Application::start(QString* error)
         }
         m_client->cancel(m_openTradeToken);
         m_openTradeToken = 0;
-        if (m_hotkeys->has(kEscId))
-            m_hotkeys->remove(kEscId);
     });
-    m_clickTimer.setInterval(30);
-    connect(&m_clickTimer, &QTimer::timeout, this, &Application::checkOutsideClick);
 
     // ---- 트레이
     const QIcon appIcon(QStringLiteral(":/icons/app.png"));
@@ -201,20 +227,12 @@ bool Application::start(QString* error)
     });
     m_elevatedRestartAction->setVisible(false);
     // 업데이트: 새 버전을 모르면 확인(있으면 바로 설치), 알면 설치
-    m_updateAction = m_menu->addAction(QStringLiteral("업데이트 확인 (현재 %1)").arg(Updater::currentVersion()));
-    connect(m_updateAction, &QAction::triggered, this, [this]() {
-        if (m_newTag.isEmpty())
-            checkForUpdate(true);
-        else
-            installUpdate();
-    });
+    m_updateAction = m_menu->addAction(m_updater->trayActionText());
+    connect(m_updateAction, &QAction::triggered, m_updater, &Updater::triggerManual);
     m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("종료"), qApp, &QApplication::quit);
     // 새 버전 알림을 누르면 바로 설치 (설치 못 하는 환경이면 릴리즈 페이지)
-    connect(m_tray, &QSystemTrayIcon::messageClicked, this, [this]() {
-        if (m_updateNoticeShown && !m_newTag.isEmpty())
-            installUpdate();
-    });
+    connect(m_tray, &QSystemTrayIcon::messageClicked, m_updater, &Updater::onNoticeClicked);
     m_tray->setContextMenu(m_menu);
     m_tray->show();
 
@@ -242,7 +260,7 @@ bool Application::start(QString* error)
     // ---- 프로그램 업데이트: 시작 15초 뒤 한 번, 이후 6시간마다
     m_updateTimer.setSingleShot(true);
     connect(&m_updateTimer, &QTimer::timeout, this, [this]() {
-        checkForUpdate(false);
+        m_updater->checkForUpdate(false);
         m_updateTimer.start(6 * 60 * 60 * 1000);
     });
     m_updateTimer.start(15000);
@@ -389,24 +407,7 @@ void Application::onForegroundTick()
     } else if (m_hotkeysOn) {
         unregisterHotkeys();
     }
-    // 게임이 내려가 있으면 팝업을 보통 창처럼 클릭해서 활성화할 수 있게 함 (그래야 Esc 가 팝업에 들어감).
-    // 게임 위에 다시 띄울 때 showPopup 이 포커스 안 뺏는 상태로 되돌림
-    if (!w.foreground && m_popup->isVisible())
-        platform::setNoActivate(m_popup, false);
-    updateEscHotkey(w.foreground);
-}
-
-void Application::updateEscHotkey(bool gameForeground)
-{
-    // ESC: 팝업 떠 있고 게임이 앞에 있을 때만 가로챔 (콤보 펼침/대화상자 열려 있으면 넘겨줌)
-    const bool modalOrCombo = QApplication::activePopupWidget() || QApplication::activeModalWidget();
-    const bool wantEsc = gameForeground && m_popup->isVisible() && !modalOrCombo;
-    if (wantEsc && !m_hotkeys->has(kEscId)) {
-        if (!m_hotkeys->add(kEscId, 0, 0x1B))
-            qWarning() << "ESC hotkey register failed";
-    } else if (!wantEsc && m_hotkeys->has(kEscId)) {
-        m_hotkeys->remove(kEscId);
-    }
+    m_presence->onForegroundChanged(w.foreground);
 }
 
 void Application::registerHotkeys()
@@ -437,9 +438,7 @@ void Application::unregisterHotkeys()
 void Application::onHotkey(int id)
 {
     if (id == kEscId) {
-        if (QApplication::activePopupWidget() || QApplication::activeModalWidget())
-            return;
-        m_popup->hide();
+        m_presence->onEscHotkey();
         return;
     }
     const int idx = id - kShortcutBase;
@@ -587,57 +586,10 @@ void Application::showParsedItem(const ParsedItem& it)
             m_popup->setBadgeSymbol(symbol, path);
         });
     }
-    showPopup();
+    m_presence->show();
 
     if (m_cfg.autoPriceCheck)
         priceCheck();
-}
-
-void Application::showPopup()
-{
-    const bool centered = m_cfg.popupPosition == QStringLiteral("center");
-    const bool nearCursor = m_cfg.popupPosition == QStringLiteral("cursor");
-    const QPoint cursor = QCursor::pos();
-    QPoint position = m_popup->isVisible() ? m_popup->pos() : m_popupPos;
-    QScreen* screen = nullptr;
-    if (centered || nearCursor)
-        screen = QGuiApplication::screenAt(cursor);
-    else if (!position.isNull())
-        screen = QGuiApplication::screenAt(position);
-    if (!screen)
-        screen = QGuiApplication::primaryScreen();
-    if (!screen) // 원격 데스크톱 전환 등으로 화면이 잠깐 없을 때
-        return;
-    const QRect area = screen->availableGeometry();
-    m_popup->fitToAvailableHeight(qMax(1, area.height()));
-    const QSize size = m_popup->size();
-    if (centered) {
-        position = area.center() - QPoint(size.width() / 2, size.height() / 2);
-    } else if (nearCursor) {
-        // 커서 오른쪽에 공간이 없으면 왼쪽에 표시
-        int x = cursor.x() + 24;
-        if (x + size.width() > area.right() + 1)
-            x = cursor.x() - 24 - size.width();
-        position = QPoint(x, cursor.y() - size.height() / 3);
-    } else if (position.isNull() || !area.contains(position)) {
-        position = area.topLeft() + QPoint(30, 30);
-    }
-    const int x = qBound(area.left(), position.x(), qMax(area.left(), area.right() + 1 - size.width()));
-    const int y = qBound(area.top(), position.y(), qMax(area.top(), area.bottom() + 1 - size.height()));
-    m_popup->move(x, y);
-    const bool gameFg = platform::foregroundGame().foreground;
-    if (gameFg) {
-        platform::setNoActivate(m_popup, true);
-        m_popup->show();
-        m_popup->raise();
-    } else {
-        // 게임이 앞에 없는 상태(트레이 클릭으로 다시 열기 등)에서는 활성화해 ESC 닫기가 바로 동작하게 함
-        m_popup->show();
-        platform::activateWindow(m_popup);
-        m_popup->raise();
-    }
-    updateEscHotkey(gameFg);
-    watchPopupClicks();
 }
 
 void Application::reopenLast()
@@ -646,51 +598,7 @@ void Application::reopenLast()
         notify(QStringLiteral("다시 열 창이 없습니다."));
         return;
     }
-    showPopup();
-}
-
-void Application::watchPopupClicks()
-{
-    const quint64 seq = ++m_popupSeq;
-    platform::stopWatchingOutsideMousePress();
-    m_clickTimer.stop();
-    if (!m_cfg.closeOnOutsideClick)
-        return;
-    if (!platform::watchOutsideMousePress(m_popup, [this, seq](platform::GameClickTarget target) {
-            if (QApplication::activePopupWidget() || QApplication::activeModalWidget())
-                return;
-            QMetaObject::invokeMethod(this, [this, target, seq]() { onOutsideClick(target, seq); }, Qt::QueuedConnection);
-        })) {
-        m_mouseWasDown = platform::mouseButtonDown();
-        m_clickTimer.start();
-    }
-}
-
-void Application::checkOutsideClick()
-{
-    const bool down = platform::mouseButtonDown();
-    const bool pressed = down && !m_mouseWasDown;
-    m_mouseWasDown = down;
-    if (pressed && !m_popup->frameGeometry().contains(QCursor::pos()))
-        onOutsideClick(platform::cursorGameClickTarget(), m_popupSeq);
-}
-
-void Application::onOutsideClick(platform::GameClickTarget target, quint64 popupSeq)
-{
-    using platform::GameClickTarget;
-    if (popupSeq != m_popupSeq || !m_popup->isVisible() ||
-        QApplication::activePopupWidget() || QApplication::activeModalWidget())
-        return;
-    if (target == GameClickTarget::Game) {
-        qInfo() << "outside game click -> close";
-        m_popup->hide();
-    } else if (target == GameClickTarget::GameArea) {
-        // 게임과 겹치는 창은 클릭 뒤 게임이 활성화됐을 때만 닫음
-        QTimer::singleShot(150, this, [this, popupSeq]() {
-            if (platform::foregroundGame().foreground)
-                onOutsideClick(platform::GameClickTarget::Game, popupSeq);
-        });
-    }
+    m_presence->show();
 }
 
 void Application::showPopupMessage(const QString& title, const QString& msg)
@@ -698,12 +606,7 @@ void Application::showPopupMessage(const QString& title, const QString& msg)
     QMessageBox box(QMessageBox::Information, title, msg, QMessageBox::Ok, m_popup->isVisible() ? m_popup : nullptr);
     box.setWindowFlags(box.windowFlags() | Qt::WindowStaysOnTopHint);
     box.exec();
-    if (m_popup->isVisible()) {
-        const bool gameFg = platform::foregroundGame().foreground;
-        if (!gameFg)
-            platform::activateWindow(m_popup);
-        updateEscHotkey(gameFg);
-    }
+    m_presence->afterModalClosed();
 }
 
 void Application::openTrade()
@@ -804,135 +707,6 @@ void Application::loadCurrencyIcons(Game g, Lang l, const QStringList& ids)
             m_popup->setUnitIcon(fullName, path);
         });
     }
-}
-
-// ------------------------------------------------------------ 프로그램 업데이트
-
-QString Application::appUpdateButtonText() const
-{
-    if (m_newTag.isEmpty())
-        return QStringLiteral("지금 확인");
-    return Updater::canSelfInstall() ? QStringLiteral("%1 설치").arg(m_newTag)
-                                     : QStringLiteral("%1 릴리즈 페이지 열기").arg(m_newTag);
-}
-
-void Application::checkForUpdate(bool manual)
-{
-    if (!manual && m_cfg.appUpdate == QStringLiteral("off"))
-        return;
-    if (!m_updater->enabled() || m_updater->busy()) {
-        if (manual && m_settingsDlg)
-            m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-        return;
-    }
-    m_updater->check([this, manual](const Updater::Release* rel, const QString& error) {
-        if (!error.isEmpty()) {
-            qWarning() << "update check failed" << error;
-            if (manual)
-                notify(QStringLiteral("업데이트를 확인하지 못했습니다: %1").arg(error), QSystemTrayIcon::Warning);
-            if (m_settingsDlg)
-                m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-            return;
-        }
-        if (!rel) {
-            if (manual)
-                notify(QStringLiteral("최신 버전입니다 (%1).").arg(Updater::currentVersion()));
-            if (m_settingsDlg)
-                m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-            return;
-        }
-        const bool firstSeen = m_newTag != rel->tag;
-        if (firstSeen)
-            m_downloadedZip.clear(); // 받아 둔 건 이전 버전 -> 새 버전으로 다시 받음
-        m_newRelease = *rel;
-        m_newTag = rel->tag;
-        m_newPage = rel->page;
-        QString why;
-        const bool canInstall = Updater::canSelfInstall(&why);
-        if (m_updateAction)
-            m_updateAction->setText(canInstall ? QStringLiteral("업데이트 설치 (%1 → %2)").arg(Updater::currentVersion(), rel->tag)
-                                               : QStringLiteral("새 버전 %1 릴리즈 페이지 열기").arg(rel->tag));
-        if (canInstall && (manual || m_cfg.appUpdate == QStringLiteral("auto"))) {
-            if (manual)
-                notify(QStringLiteral("새 버전(%1)을 받아서 설치합니다.").arg(rel->tag));
-            installUpdate();
-            return;
-        }
-        if (manual) {
-            notify(QStringLiteral("새 버전(%1)이 있습니다 (%2). 릴리즈 페이지를 엽니다.").arg(rel->tag, why));
-            installUpdate();
-            return;
-        }
-        if (firstSeen) {
-            notify(canInstall ? QStringLiteral("새 버전(%1)이 있습니다. 이 알림을 누르거나 트레이 메뉴 / 설정 > 프로그램 업데이트에서 설치하세요.").arg(rel->tag)
-                              : QStringLiteral("새 버전(%1)이 있습니다 (%2). 이 알림을 누르면 릴리즈 페이지를 엽니다.").arg(rel->tag, why));
-            m_updateNoticeShown = true;
-        }
-        if (m_settingsDlg)
-            m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-    });
-}
-
-void Application::installUpdate()
-{
-    if (m_newTag.isEmpty()) {
-        if (m_settingsDlg)
-            m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-        return;
-    }
-    QString why;
-    if (!Updater::canSelfInstall(&why)) {
-        QDesktopServices::openUrl(QUrl(m_newPage));
-        if (m_settingsDlg)
-            m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-        return;
-    }
-    if (!m_downloadedZip.isEmpty()) {
-        applyDownloadedUpdate();
-        return;
-    }
-    if (m_updater->busy()) // 이미 받는 중이면 끝나고 알아서 설치함
-        return;
-    const Updater::Release rel = m_newRelease;
-    m_updater->download(rel, [this](const QString& zip, const QString& error) {
-        if (!error.isEmpty()) {
-            notify(QStringLiteral("업데이트를 받지 못했습니다: %1").arg(error), QSystemTrayIcon::Warning);
-            if (m_settingsDlg)
-                m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-            return;
-        }
-        m_downloadedZip = zip;
-        if (m_settingsDlg)
-            m_settingsDlg->setAppUpdateFinished(appUpdateButtonText());
-        applyDownloadedUpdate();
-    });
-}
-
-void Application::applyDownloadedUpdate()
-{
-    // 팝업이나 설정 같은 모달 대화상자가 열려 있으면 닫힐 때까지 기다렸다가 교체
-    // 기다리는 타이머는 하나만 (설치를 여러 번 눌러도 설치 프로그램이 두 번 뜨지 않게)
-    if (m_updateApplying)
-        return;
-    if (m_popup->isVisible() || QApplication::activeModalWidget()) {
-        if (!m_updateApplyPending) {
-            m_updateApplyPending = true;
-            QTimer::singleShot(2000, this, [this]() {
-                m_updateApplyPending = false;
-                applyDownloadedUpdate();
-            });
-        }
-        return;
-    }
-    // 받고 나면 알림 없이 바로 설치 후 재실행 (실패할 때만 알림)
-    QString err;
-    if (!m_updater->install(m_downloadedZip, &err, QDir(m_dataDir).absolutePath())) {
-        notify(QStringLiteral("업데이트를 설치하지 못했습니다: %1").arg(err), QSystemTrayIcon::Warning);
-        return;
-    }
-    m_updateApplying = true;
-    m_hotkeys->clear();
-    qApp->quit();
 }
 
 // ------------------------------------------------------------ 환율
@@ -1410,16 +1184,11 @@ void Application::openSettings()
     ver += QStringLiteral("\n데이터 폴더: %1").arg(QDir::toNativeSeparators(m_dataDir));
 
     // 프로그램 업데이트 버튼: 새 버전을 알면 설치, 모르면 확인 (찾으면 바로 설치)
-    SettingsDialog dlg(m_cfg, m_dbs, &m_checked, statText, ver, appUpdateButtonText(), m_popup->isVisible() ? m_popup : nullptr);
+    SettingsDialog dlg(m_cfg, m_dbs, &m_checked, statText, ver, m_updater->buttonText(), m_popup->isVisible() ? m_popup : nullptr);
     m_settingsDlg = &dlg;
     connect(&dlg, &SettingsDialog::updateDataRequested, this,
             [this](int g) { updateGame(g == 0 ? Game::Poe1 : Game::Poe2); });
-    connect(&dlg, &SettingsDialog::appUpdateRequested, this, [this]() {
-        if (m_newTag.isEmpty())
-            checkForUpdate(true);
-        else
-            installUpdate();
-    });
+    connect(&dlg, &SettingsDialog::appUpdateRequested, m_updater, &Updater::triggerManual);
     const int rc = dlg.exec();
     m_settingsDlg = nullptr;
     if (rc == QDialog::Accepted) {
@@ -1428,12 +1197,7 @@ void Application::openSettings()
         saveConfig();
         applyConfig();
     }
-    if (m_popup->isVisible()) {
-        const bool gameFg = platform::foregroundGame().foreground;
-        if (!gameFg)
-            platform::activateWindow(m_popup);
-        updateEscHotkey(gameFg);
-    }
+    m_presence->afterModalClosed();
 }
 
 void Application::resetPopupPrices()
@@ -1480,8 +1244,10 @@ void Application::applyConfig()
     if (syncedCfg && !syncedLeague)
         resetPopupPrices();
     prefetchRates();
-    if (m_popup && m_popup->isVisible())
-        watchPopupClicks();
+    if (m_updater)
+        m_updater->setMode(Updater::parseMode(m_cfg.appUpdate));
+    if (m_presence)
+        m_presence->setPolicy({m_cfg.popupPosition, m_cfg.closeOnOutsideClick});
 }
 
 void Application::saveConfig()
@@ -1499,9 +1265,10 @@ void Application::restart()
     qApp->quit();
 }
 
-void Application::notify(const QString& msg, QSystemTrayIcon::MessageIcon icon)
+void Application::notify(const QString& msg, QSystemTrayIcon::MessageIcon icon, bool keepUpdateNotice)
 {
-    m_updateNoticeShown = false; // 마지막 알림이 새 버전 알림일 때만 눌러서 설치
+    if (!keepUpdateNotice && m_updater)
+        m_updater->clearNoticeShown(); // 마지막 알림이 새 버전 알림일 때만 눌러서 설치
     if (m_tray && QSystemTrayIcon::supportsMessages())
         m_tray->showMessage(QStringLiteral("Poe Trade Search"), msg, icon, 5000);
     qInfo().noquote() << msg;
