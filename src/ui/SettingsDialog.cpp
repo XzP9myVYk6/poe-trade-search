@@ -68,6 +68,7 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     m_server->addItem(QStringLiteral("한국 (카카오)"));
     m_server->addItem(QStringLiteral("글로벌 (GGG)"));
     m_server->setCurrentIndex(qBound(0, cfg.serverType, 2));
+    m_server->setToolTip(QStringLiteral("거래소 검색 및 시세 조회에 사용할 서버를 고릅니다. 자동은 아이템 언어에 따라 한국/글로벌을 선택합니다."));
     f->addRow(QStringLiteral("검색 서버:"), m_server);
 
     m_status = new QComboBox(basic);
