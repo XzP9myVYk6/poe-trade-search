@@ -50,14 +50,8 @@ public:
     const ParsedItem& parsedItem() const { return m_parsed; }
 
     ParsedItem collectItem() const; // UI 에서 고친 값 반영
-    ItemFilterState collectState() const;
+    SearchSnapshot searchSnapshot() const;
     Lang server() const;
-    OptDouble priceMin() const;
-    int listCount() const;
-    bool collapse() const;
-    QString tradeStatus() const;
-    QString priceCurrency() const; // 가격 화폐 필터 ("" = 등가물)
-    QString indexed() const;       // 등록 기간 ("" = 언제든)
 
     // 일괄 교환: 선택된 받을 화폐 static id (없으면 빈 문자열)
 
@@ -132,6 +126,9 @@ private:
     void fitRowsArea(); // 속성 줄 + 옵션 줄 높이에 맞춰 영역 크기
     void fillLeagueCombo();
     int rangePct() const;
+    ItemFilterState collectState() const;
+    QString tradeStatus() const;
+    QString priceCurrency() const;
 
     const Keywords& m_kw;
     const GameDb* m_gdb = nullptr;

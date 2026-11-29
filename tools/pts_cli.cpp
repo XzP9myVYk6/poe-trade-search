@@ -117,18 +117,18 @@ int main(int argc, char** argv)
         else if (cl.value(QStringLiteral("server")) == QStringLiteral("en"))
             ctx.server = Lang::En;
         ctx.forBrowser = false;
-        QString warn;
-        const SearchRequest req = makeRequest(*it, defaultFilterState(*it), kw, &dbs[gi(game)], ctx, &warn);
-        if (!warn.isEmpty())
-            out << "warning: " << warn << Qt::endl;
-        const QJsonObject q = QueryBuilder::build(req, &dbs[gi(game)][req.lang]);
+        ctx.league = cl.value(QStringLiteral("league"));
+        const TradeQuery req = buildTradeQuery(*it, defaultFilterState(*it), kw, &dbs[gi(game)], ctx);
+        if (!req.warning.isEmpty())
+            out << "warning: " << req.warning << Qt::endl;
+        const QJsonObject& q = req.query;
         out << QJsonDocument(q).toJson(QJsonDocument::Indented);
 
-        const QString league = cl.value(QStringLiteral("league"));
+        const QString& league = ctx.league;
         if (cl.isSet(QStringLiteral("price"))) {
             const int n = cl.value(QStringLiteral("price")).toInt();
             client.priceCheck(
-                game, req.lang, league, q, n, nullptr,
+                game, req.server, league, q, n, nullptr,
                 [&](const TradeClient::PriceProgress& all, const QString& e) {
                     if (!e.isEmpty())
                         out << "price error: " << e << Qt::endl;
@@ -141,7 +141,7 @@ int main(int argc, char** argv)
                 },
                 client.newToken());
         } else if (cl.isSet(QStringLiteral("search"))) {
-            client.search(game, req.lang, league, q, [&out, &app, league, g = game, l = req.lang](const TradeClient::SearchResult& r) {
+            client.search(game, req.server, league, q, [&out, &app, league, g = game, l = req.server](const TradeClient::SearchResult& r) {
                 if (!r.error.isEmpty()) {
                     out << "search error: " << r.error << Qt::endl;
                     app.exit(2);

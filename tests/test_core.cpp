@@ -108,7 +108,7 @@ private:
         ctx.league = item.game == Game::Poe1 ? QStringLiteral("Covens") : QStringLiteral("Standard");
         ctx.forBrowser = false;
         const GameDb& gameDb = dbs[gi(item.game)];
-        return QueryBuilder::build(makeRequest(item, state, kw, &gameDb, ctx), useDb ? &gameDb[item.lang] : nullptr)
+        return buildTradeQuery(item, state, kw, useDb ? &gameDb : nullptr, ctx).query
             .value(QStringLiteral("query")).toObject();
     }
 
@@ -283,7 +283,8 @@ private slots:
 
         // 등급 모드: 0 정확히 / 1 이상 (기본) / 2 이상 + 2개까지 빠져도 됨. 셋 다 같은 개수를 세고 1·2 는 후보 id 가 더 많음
         auto countGroup = [&](int mode) {
-            const ParsedItem item = applyPreset(*b, Preset::Default, mode, nullptr);
+            ParsedItem item = *b;
+            applyWarrantTier(item, static_cast<WarrantTier>(mode));
             if (item.warrantMode != mode)
                 return QJsonObject();
             const QJsonArray g = searchQuery(item, defaultFilterState(item)).value(QStringLiteral("stats")).toArray();
@@ -321,16 +322,13 @@ private slots:
         QVERIFY(lj.object().value(QStringLiteral("x")).toBool());
 
         // 희귀도를 꺼도 고유 아이템 이름은 보냄
-        SearchRequest u;
-        u.game = Game::Poe1;
+        ParsedItem u;
         u.name = QStringLiteral("Headhunter");
         u.type = QStringLiteral("Leather Belt");
-        u.useName = u.useType = true;
-        u.uniqueName = true;
-        QCOMPARE(QueryBuilder::build(u, nullptr).value(QStringLiteral("query")).toObject()
-                     .value(QStringLiteral("name")).toString(), QStringLiteral("Headhunter"));
-        u.uniqueName = false;
-        QVERIFY(!QueryBuilder::build(u, nullptr).value(QStringLiteral("query")).toObject().contains(QStringLiteral("name")));
+        u.rarityId = QStringLiteral("unique");
+        QCOMPARE(searchQuery(u, {}, false).value(QStringLiteral("name")).toString(), QStringLiteral("Headhunter"));
+        u.rarityId = QStringLiteral("rare");
+        QVERIFY(!searchQuery(u, {}, false).contains(QStringLiteral("name")));
 
         // 베이스 기준 레벨: 부분 문자열(Silk Gloves ⊂ Fingerless Silk Gloves)로 맞추지 않음
         QTemporaryDir tmp;
@@ -366,10 +364,10 @@ private slots:
         st.byCategory = true;
         RequestContext ctx;
         ctx.server = Lang::En;
-        QCOMPARE(makeRequest(it, st, kw, &dbs[0], ctx).lang, Lang::En);
+        QCOMPARE(buildTradeQuery(it, st, kw, &dbs[0], ctx).server, Lang::En);
         st.byCategory = false;
         st.useType = true;
-        QCOMPARE(makeRequest(it, st, kw, &dbs[0], ctx).lang, Lang::Ko); // 베이스를 보내야 하면 그대로 아이템 언어로
+        QCOMPARE(buildTradeQuery(it, st, kw, &dbs[0], ctx).server, Lang::Ko); // 베이스를 보내야 하면 그대로 아이템 언어로
 
         // 정확 프리셋에서도 분열 속성 없음 줄을 끄면 분열 제외 안 넣음
         auto gl = parse(QStringLiteral("poe1_ko_rare_gloves_q30.txt"), Game::Poe1);
@@ -378,9 +376,9 @@ private slots:
         const ParsedItem ex = applyPreset(*gl, Preset::Exact, 0, &es);
         QVERIFY(es.exact);
         ctx.server = Lang::Ko;
-        QVERIFY(makeRequest(ex, es, kw, &dbs[0], ctx).notFractured);
+        QVERIFY(searchFilters(searchQuery(ex, es), "misc_filters").contains(QStringLiteral("fractured_item")));
         es.notFractured = false;
-        QVERIFY(!makeRequest(ex, es, kw, &dbs[0], ctx).notFractured);
+        QVERIFY(!searchFilters(searchQuery(ex, es), "misc_filters").contains(QStringLiteral("fractured_item")));
 
         // 경로석: 아이템 레벨 줄이 하나만
         auto w = parseText(way, Game::Poe2);
@@ -623,19 +621,160 @@ private slots:
         QVERIFY(PriceSummary::listingTooltip(Listing{}).isEmpty());
     }
 
+    void searchRangeAndWarrantTier()
+    {
+        ParsedItem parsed;
+        ParsedMod mod;
+        mod.value = 100;
+        mod.resistance = true;
+        mod.cands = {{-1, QStringLiteral("explicit"), {}, QStringLiteral("explicit.stat_1"), {}},
+                     {-1, QStringLiteral("pseudo"), {}, QStringLiteral("pseudo.stat_1"), {}}};
+        parsed.mods = {mod};
+
+        ItemFilterState state;
+        ParsedItem edited = applyPreset(parsed, Preset::Default, 10, &state);
+        QCOMPARE(edited.mods.first().min.value_or(-1), 90.0);
+        edited.checkAllUnique = true;
+        edited.mods[0].selected = 1;
+        edited.mods[0].checked = true;
+        edited.mods[0].totalRes = true;
+        edited.mods[0].autoChecked = true;
+        edited.mods[0].max = 123;
+        applyRange(edited, 20);
+        const ParsedMod& ranged = edited.mods.constFirst();
+        QCOMPARE(ranged.min.value_or(-1), 80.0);
+        QVERIFY(!ranged.max);
+        QCOMPARE(ranged.selected, 1);
+        QVERIFY(ranged.checked && ranged.totalRes && ranged.autoChecked && edited.checkAllUnique);
+
+        applyWarrantTier(edited, WarrantTier::Broad);
+        QCOMPARE(edited.warrantMode, static_cast<int>(WarrantTier::AtLeast));
+        edited.isWarrant = true;
+        for (WarrantTier tier : {WarrantTier::Exact, WarrantTier::Broad, WarrantTier::AtLeast}) {
+            applyWarrantTier(edited, tier);
+            applyRange(edited, 10);
+            QCOMPARE(edited.warrantMode, static_cast<int>(tier));
+            QCOMPARE(edited.mods.constFirst().min.value_or(-1), 80.0);
+            QVERIFY(edited.mods.constFirst().checked);
+        }
+        const ParsedItem warrant = applyPreset(edited, Preset::Default, 0, &state);
+        QCOMPARE(warrant.warrantMode, static_cast<int>(WarrantTier::AtLeast));
+    }
+
+    void unifiedQueryResolution()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        GameDb data;
+        const auto write = [](const QDir& dir, const char* name, const QByteArray& content) {
+            QFile f(dir.filePath(QLatin1String(name)));
+            return f.open(QIODevice::WriteOnly) && f.write(content) == content.size();
+        };
+        for (Lang lang : {Lang::En, Lang::Ko}) {
+            const bool korean = lang == Lang::Ko;
+            const QString locale = korean ? QStringLiteral("ko") : QStringLiteral("en");
+            QVERIFY(QDir(tmp.path()).mkdir(locale));
+            const QDir dir(tmp.filePath(locale));
+            QVERIFY(write(dir, "stats.json", R"({"result":[{"id":"explicit","entries":[{"id":"explicit.stat_1","text":"+# Life"}]}]})"));
+            QVERIFY(write(dir, "items.json", korean
+                ? R"({"result":[{"id":"bases","entries":[{"type":"Known KO"}]}]})"
+                : R"({"result":[{"id":"bases","entries":[{"type":"Known EN"}]}]})"));
+            const QByteArray group = korean ? "ko_filters" : "en_filters";
+            QVERIFY(write(dir, "filters.json",
+                          "{\"result\":[{\"id\":\"" + group + "\",\"filters\":[{\"id\":\"category\"},{\"id\":\"rarity\"}]}]}"));
+            QVERIFY(data[lang].load(dir.path()));
+        }
+
+        ParsedItem item;
+        item.lang = Lang::Ko;
+        item.type = QStringLiteral("Unknown KO");
+        item.name = QStringLiteral("Rare Name");
+        item.rarityId = QStringLiteral("rare");
+        item.category = QStringLiteral("accessory.ring");
+        item.isGear = true;
+        ItemFilterState state = defaultFilterState(item);
+        state.rarity = QStringLiteral("rare");
+        state.useType = false;
+        QVERIFY(state.useName);
+        RequestContext ctx;
+        ctx.league = QStringLiteral("Covens");
+        const auto resolve = [&] { return buildTradeQuery(item, state, kw, &data, ctx); };
+        const auto queryOf = [](const TradeQuery& result) { return result.query.value(QStringLiteral("query")).toObject(); };
+
+        const TradeQuery category = resolve();
+        QCOMPARE(category.server, Lang::En);
+        QVERIFY(category.warning.isEmpty());
+        QVERIFY(!queryOf(category).contains(QStringLiteral("name")));
+        QVERIFY(!queryOf(category).contains(QStringLiteral("type")));
+        QVERIFY(searchFilters(queryOf(category), "en_filters").contains(QStringLiteral("category")));
+        QVERIFY(searchFilters(queryOf(category), "misc_filters").contains(QStringLiteral("split")));
+
+        state.useType = true;
+        const TradeQuery fallback = resolve();
+        QCOMPARE(fallback.server, Lang::Ko);
+        QVERIFY(!fallback.warning.isEmpty());
+        QCOMPARE(queryOf(fallback).value(QStringLiteral("type")).toString(), item.type);
+        QVERIFY(searchFilters(queryOf(fallback), "ko_filters").contains(QStringLiteral("rarity")));
+        QVERIFY(searchFilters(queryOf(fallback), "en_filters").isEmpty());
+
+        ctx.league = QStringLiteral("Hardcore Standard");
+        item.type = QStringLiteral("Known KO");
+        const TradeQuery translated = resolve();
+        QCOMPARE(translated.server, Lang::En);
+        QVERIFY(translated.warning.isEmpty());
+        QCOMPARE(queryOf(translated).value(QStringLiteral("type")).toString(), QStringLiteral("Known EN"));
+        QVERIFY(!searchFilters(queryOf(translated), "misc_filters").contains(QStringLiteral("split")));
+        state.exact = true;
+        QVERIFY(searchFilters(queryOf(resolve()), "misc_filters").contains(QStringLiteral("split")));
+
+        item.rarityId = QStringLiteral("unique");
+        item.foil = true;
+        state.rarity = QStringLiteral("uniquefoil");
+        ctx.server = Lang::Ko;
+        const QJsonObject foil = queryOf(resolve());
+        QCOMPARE(foil.value(QStringLiteral("name")).toString(), item.name);
+        QVERIFY(!searchFilters(foil, "misc_filters").contains(QStringLiteral("foil_variation")));
+        QCOMPARE(searchFilters(foil, "ko_filters").value(QStringLiteral("rarity")).toObject()
+                     .value(QStringLiteral("option")).toString(), QStringLiteral("uniquefoil"));
+
+        state.byCategory = true;
+        ctx.server = Lang::En;
+        const TradeQuery categoryOnly = resolve();
+        QCOMPARE(categoryOnly.server, Lang::En);
+        QVERIFY(categoryOnly.warning.isEmpty());
+        QVERIFY(!queryOf(categoryOnly).contains(QStringLiteral("name")));
+        QVERIFY(!queryOf(categoryOnly).contains(QStringLiteral("type")));
+        QVERIFY(searchFilters(queryOf(categoryOnly), "en_filters").contains(QStringLiteral("category")));
+
+        state.byCategory = false;
+        item.isWarrant = true;
+        item.disc = QStringLiteral("mercenary_warrant");
+        const TradeQuery warrant = resolve();
+        QCOMPARE(warrant.server, Lang::En);
+        QVERIFY(warrant.warning.isEmpty());
+        QVERIFY(!queryOf(warrant).contains(QStringLiteral("name")));
+        QCOMPARE(queryOf(warrant).value(QStringLiteral("type")).toObject()
+                     .value(QStringLiteral("option")).toString(), item.type);
+    }
+
     void queryBuilderNoDb()
     {
-        SearchRequest r;
-        r.game = Game::Poe2;
-        r.type = QStringLiteral("Conqueror Plate");
-        r.rarity = QStringLiteral("nonunique");
-        r.useQuality = true;
-        r.qualityMin = 20;
-        r.corrupted = 2;
-        r.stats.push_back({QStringLiteral("explicit.stat_3299347043"), 80.0, std::nullopt, {}, false});
-        r.stats.push_back({QStringLiteral("explicit.stat_1"), std::nullopt, std::nullopt, {}, true});
-        r.includeDisabledStats = false;
-        const QJsonObject q = QueryBuilder::build(r, nullptr).value(QStringLiteral("query")).toObject();
+        ParsedItem item;
+        item.game = Game::Poe2;
+        item.type = QStringLiteral("Conqueror Plate");
+        ItemFilterState state;
+        state.rarity = QStringLiteral("nonunique");
+        state.useQuality = true;
+        state.qualityMin = 20;
+        state.corrupted = 2;
+        ParsedMod enabled;
+        enabled.cands.push_back({-1, QStringLiteral("explicit"), {}, QStringLiteral("explicit.stat_3299347043"), {}});
+        enabled.min = 80;
+        enabled.checked = true;
+        ParsedMod disabled;
+        disabled.cands.push_back({-1, QStringLiteral("explicit"), {}, QStringLiteral("explicit.stat_1"), {}});
+        item.mods = {enabled, disabled};
+        const QJsonObject q = searchQuery(item, state, false);
         QCOMPARE(q.value(QStringLiteral("type")).toString(), QStringLiteral("Conqueror Plate"));
         const QJsonObject tf = q.value(QStringLiteral("filters")).toObject().value(QStringLiteral("type_filters")).toObject();
         QCOMPARE(tf.value(QStringLiteral("filters")).toObject().value(QStringLiteral("quality")).toObject().value(QStringLiteral("min")).toDouble(), 20.0);
@@ -648,29 +787,23 @@ private slots:
 
     void queryCorruptMutated()
     {
-        auto misc = [](const SearchRequest& r) {
-            return QueryBuilder::build(r, nullptr)
-                .value(QStringLiteral("query")).toObject()
-                .value(QStringLiteral("filters")).toObject()
-                .value(QStringLiteral("misc_filters")).toObject()
-                .value(QStringLiteral("filters")).toObject();
-        };
         auto opt = [](const QJsonObject& o, const char* k) {
             return o.value(QLatin1String(k)).toObject().value(QStringLiteral("option")).toString();
         };
-        SearchRequest r;
-        r.type = QStringLiteral("Eternal Sword");
-        r.corrupted = 1;
-        r.twiceCorrupted = 1;
-        r.mutated = 2;
-        QJsonObject m = misc(r);
+        ParsedItem item;
+        ItemFilterState state;
+        item.type = QStringLiteral("Eternal Sword");
+        state.corrupted = 1;
+        state.twiceCorrupted = 1;
+        state.mutated = 2;
+        QJsonObject m = searchFilters(searchQuery(item, state, false), "misc_filters");
         QCOMPARE(opt(m, "corrupted"), QStringLiteral("true"));
         QCOMPARE(opt(m, "twice_corrupted"), QStringLiteral("true"));
         QCOMPARE(opt(m, "mutated"), QStringLiteral("false"));
-        r.game = Game::Poe2;
-        r.twiceCorrupted = 2;
-        r.mutated = 0;
-        m = misc(r);
+        item.game = Game::Poe2;
+        state.twiceCorrupted = 2;
+        state.mutated = 0;
+        m = searchFilters(searchQuery(item, state, false), "misc_filters");
         QCOMPARE(opt(m, "twice_corrupted"), QStringLiteral("false"));
         QVERIFY(!m.contains(QStringLiteral("mutated")));
 
@@ -739,28 +872,29 @@ private slots:
 
     void queryUseNameType()
     {
-        SearchRequest r;
-        r.rarity = QStringLiteral("unique");
-        r.name = QStringLiteral("꿈의 깃털");
-        r.type = QStringLiteral("영원의 검");
-        r.category = QStringLiteral("weapon.onesword");
-        auto q = [&]() { return QueryBuilder::build(r, nullptr).value(QStringLiteral("query")).toObject(); };
+        ParsedItem item;
+        ItemFilterState state;
+        state.rarity = QStringLiteral("unique");
+        item.name = QStringLiteral("꿈의 깃털");
+        item.type = QStringLiteral("영원의 검");
+        item.category = QStringLiteral("weapon.onesword");
+        auto q = [&]() { return searchQuery(item, state, false); };
         auto cat = [&]() {
             return q().value(QStringLiteral("filters")).toObject().value(QStringLiteral("type_filters")).toObject()
                 .value(QStringLiteral("filters")).toObject().value(QStringLiteral("category")).toObject()
                 .value(QStringLiteral("option")).toString();
         };
-        QCOMPARE(q().value(QStringLiteral("name")).toString(), r.name);
-        QCOMPARE(q().value(QStringLiteral("type")).toString(), r.type);
+        QCOMPARE(q().value(QStringLiteral("name")).toString(), item.name);
+        QCOMPARE(q().value(QStringLiteral("type")).toString(), item.type);
         QVERIFY(cat().isEmpty());
-        r.useType = false; // 베이스 끄면 유형으로
+        state.useType = false; // 베이스 끄면 유형으로
         QVERIFY(!q().contains(QStringLiteral("type")));
-        QCOMPARE(cat(), r.category);
-        QCOMPARE(q().value(QStringLiteral("name")).toString(), r.name);
-        r.useName = false;
+        QCOMPARE(cat(), item.category);
+        QCOMPARE(q().value(QStringLiteral("name")).toString(), item.name);
+        state.useName = false;
         QVERIFY(!q().contains(QStringLiteral("name")));
-        r.category.clear(); // 유형 모르면 베이스 유지
-        QCOMPARE(q().value(QStringLiteral("type")).toString(), r.type);
+        item.category.clear(); // 유형 모르면 베이스 유지
+        QCOMPARE(q().value(QStringLiteral("type")).toString(), item.type);
     }
 
     void poe1KoreanTwiceCorruptedWeapon()
@@ -815,8 +949,7 @@ private slots:
         st.props[0].use = true;
         RequestContext ctx;
         ctx.server = Lang::Ko;
-        const SearchRequest r = makeRequest(*g, st, kw, &dbs[0], ctx);
-        const QJsonObject af = QueryBuilder::build(r, nullptr).value(QStringLiteral("query")).toObject()
+        const QJsonObject af = buildTradeQuery(*g, st, kw, nullptr, ctx).query.value(QStringLiteral("query")).toObject()
                                    .value(QStringLiteral("filters")).toObject()
                                    .value(QStringLiteral("armour_filters")).toObject()
                                    .value(QStringLiteral("filters")).toObject();
@@ -848,20 +981,15 @@ private slots:
         QCOMPARE(Config::defaults().searchBeforeDay, -1);
 
         // 기본 제외 필터
-        SearchRequest r;
-        r.type = QStringLiteral("Two-Stone Ring");
-        r.mirrored = 2;
-        r.notSplit = r.notFractured = true;
-        const QJsonObject mf = QueryBuilder::build(r, nullptr).value(QStringLiteral("query")).toObject()
-                                   .value(QStringLiteral("filters")).toObject()
-                                   .value(QStringLiteral("misc_filters")).toObject()
-                                   .value(QStringLiteral("filters")).toObject();
+        ParsedItem item;
+        item.type = QStringLiteral("Two-Stone Ring");
+        item.isGear = true;
+        const ItemFilterState state = defaultFilterState(item);
+        const QJsonObject mf = searchFilters(searchQuery(item, state, false), "misc_filters");
         for (const char* k : {"mirrored", "split", "fractured_item"})
             QCOMPARE(mf.value(QLatin1String(k)).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
-        r.game = Game::Poe2; // PoE2 엔 분할 없음
-        QVERIFY(!QueryBuilder::build(r, nullptr).value(QStringLiteral("query")).toObject()
-                     .value(QStringLiteral("filters")).toObject().value(QStringLiteral("misc_filters")).toObject()
-                     .value(QStringLiteral("filters")).toObject().contains(QStringLiteral("split")));
+        item.game = Game::Poe2;
+        QVERIFY(!searchFilters(searchQuery(item, state, false), "misc_filters").contains(QStringLiteral("split")));
 
         // 설정 v5 마이그레이션: 예전 기본값 7일 -> 자동, 직접 고른 3일은 그대로
         const QString path = QDir::temp().filePath(QStringLiteral("pts_cfg_v5.txt"));
@@ -910,13 +1038,20 @@ private slots:
         RequestContext ctx;
         ctx.server = Lang::Ko;
         ctx.league = QStringLiteral("Covens");
-        SearchRequest req = makeRequest(ex, st, kw, &dbs[0], ctx);
-        QVERIFY(req.mirrored == 2 && req.notSplit);
+        auto misc = [&](const ParsedItem& item, const ItemFilterState& filters) {
+            return searchFilters(buildTradeQuery(item, filters, kw, &dbs[0], ctx).query
+                                     .value(QStringLiteral("query")).toObject(), "misc_filters");
+        };
+        const QJsonObject challenge = misc(ex, st);
+        QCOMPARE(challenge.value(QStringLiteral("mirrored")).toObject().value(QStringLiteral("option")).toString(),
+                 QStringLiteral("false"));
+        QVERIFY(challenge.contains(QStringLiteral("split")));
         QVERIFY(g->fractured);
-        QVERIFY(!req.notFractured); // 분열된 아이템이면 분열 제외 필터 안 넣음
+        QVERIFY(!challenge.contains(QStringLiteral("fractured_item")));
         ctx.league = QStringLiteral("Standard");
-        req = makeRequest(*g, defaultFilterState(*g), kw, &dbs[0], ctx);
-        QVERIFY(req.mirrored == 2 && !req.notSplit); // 영구 리그는 분할 매물 허용
+        const QJsonObject standard = misc(*g, defaultFilterState(*g));
+        QCOMPARE(standard.value(QStringLiteral("mirrored")).toObject(), challenge.value(QStringLiteral("mirrored")).toObject());
+        QVERIFY(!standard.contains(QStringLiteral("split")));
 
         // 방어 종류가 둘(회피+에보)이면 속성 자동 체크 안 함
         QCOMPARE(propUse(*g, "ev"), 0);
@@ -1066,8 +1201,7 @@ private slots:
         RequestContext ctx;
         ctx.server = it->lang;
         auto queryStat = [&](const QString& id) {
-            const SearchRequest req = makeRequest(*it, st, kw, gdb, ctx);
-            const QJsonArray group = QueryBuilder::build(req, db).value(QStringLiteral("query")).toObject()
+            const QJsonArray group = buildTradeQuery(*it, st, kw, gdb, ctx).query.value(QStringLiteral("query")).toObject()
                                          .value(QStringLiteral("stats")).toArray();
             const QJsonArray filters = group.first().toObject().value(QStringLiteral("filters")).toArray();
             for (const QJsonValue& filter : filters) {
@@ -1153,7 +1287,7 @@ private slots:
         }
         RequestContext ctx;
         ctx.server = Lang::Ko;
-        const QJsonObject q = QueryBuilder::build(makeRequest(it, st, kw, &dbs[0], ctx), &dbs[0][Lang::Ko])
+        const QJsonObject q = buildTradeQuery(it, st, kw, &dbs[0], ctx).query
                                   .value(QStringLiteral("query")).toObject();
         const QJsonObject type = q.value(QStringLiteral("type")).toObject();
         QCOMPARE(type.value(QStringLiteral("option")).toString(), QStringLiteral("지도"));
@@ -1198,7 +1332,7 @@ private slots:
         RequestContext ctx;
         ctx.server = Lang::Ko;
         auto misc = [&](const ItemFilterState& s) {
-            return QueryBuilder::build(makeRequest(*m, s, kw, &dbs[0], ctx), nullptr)
+            return buildTradeQuery(*m, s, kw, nullptr, ctx).query
                 .value(QStringLiteral("query")).toObject().value(QStringLiteral("filters")).toObject()
                 .value(QStringLiteral("misc_filters")).toObject().value(QStringLiteral("filters")).toObject();
         };
@@ -1224,7 +1358,7 @@ private slots:
         QVERIFY(st.notFractured);
         RequestContext ctx;
         ctx.server = Lang::Ko;
-        const QJsonObject f = QueryBuilder::build(makeRequest(*g, st, kw, &dbs[0], ctx), &dbs[0][Lang::Ko])
+        const QJsonObject f = buildTradeQuery(*g, st, kw, &dbs[0], ctx).query
                                   .value(QStringLiteral("query")).toObject().value(QStringLiteral("filters")).toObject();
         QCOMPARE(f.value(QStringLiteral("misc_filters")).toObject().value(QStringLiteral("filters")).toObject()
                      .value(QStringLiteral("fractured_item")).toObject().value(QStringLiteral("option")).toString(),
@@ -1284,7 +1418,7 @@ private slots:
         QVERIFY(org && org->checked);
         RequestContext ctx;
         ctx.server = Lang::Ko;
-        const QJsonArray stats = QueryBuilder::build(makeRequest(*m, defaultFilterState(*m), kw, &dbs[0], ctx), &dbs[0][Lang::Ko])
+        const QJsonArray stats = buildTradeQuery(*m, defaultFilterState(*m), kw, &dbs[0], ctx).query
                                      .value(QStringLiteral("query")).toObject().value(QStringLiteral("stats")).toArray()
                                      .at(0).toObject().value(QStringLiteral("filters")).toArray();
         bool citOk = false, orgOk = false;
@@ -1305,7 +1439,7 @@ private slots:
         RequestContext ctx;
         ctx.server = Lang::Ko;
         auto miscOf = [&](const ParsedItem& it) {
-            const QJsonObject f = QueryBuilder::build(makeRequest(it, defaultFilterState(it), kw, &dbs[0], ctx), &dbs[0][Lang::Ko])
+            const QJsonObject f = buildTradeQuery(it, defaultFilterState(it), kw, &dbs[0], ctx).query
                                       .value(QStringLiteral("query")).toObject().value(QStringLiteral("filters")).toObject();
             return f;
         };
@@ -1406,22 +1540,20 @@ private slots:
 
     void queryPriceCurrency()
     {
-        auto priceOf = [](const SearchRequest& r) {
-            return QueryBuilder::build(r, nullptr)
-                .value(QStringLiteral("query")).toObject()
-                .value(QStringLiteral("filters")).toObject()
-                .value(QStringLiteral("trade_filters")).toObject()
-                .value(QStringLiteral("filters")).toObject()
+        ParsedItem item;
+        item.type = QStringLiteral("Two-Stone Ring");
+        RequestContext ctx;
+        auto priceOf = [&] {
+            return searchFilters(buildTradeQuery(item, {}, kw, nullptr, ctx).query
+                                     .value(QStringLiteral("query")).toObject(), "trade_filters")
                 .value(QStringLiteral("price")).toObject();
         };
-        SearchRequest r;
-        r.type = QStringLiteral("Two-Stone Ring");
-        QVERIFY(priceOf(r).isEmpty()); // 등가물 = 필터 없음
-        r.priceOption = QStringLiteral("chaos_divine");
-        QCOMPARE(priceOf(r), QJsonObject({{QStringLiteral("option"), QStringLiteral("chaos_divine")}}));
-        r.priceMin = 5;
-        QCOMPARE(priceOf(r).value(QStringLiteral("option")).toString(), QStringLiteral("chaos_divine"));
-        QCOMPARE(priceOf(r).value(QStringLiteral("min")).toDouble(), 5.0);
+        QVERIFY(priceOf().isEmpty()); // 등가물 = 필터 없음
+        ctx.priceOption = QStringLiteral("chaos_divine");
+        QCOMPARE(priceOf(), QJsonObject({{QStringLiteral("option"), QStringLiteral("chaos_divine")}}));
+        ctx.priceMin = 5;
+        QCOMPARE(priceOf().value(QStringLiteral("option")).toString(), QStringLiteral("chaos_divine"));
+        QCOMPARE(priceOf().value(QStringLiteral("min")).toDouble(), 5.0);
 
         const Config d = Config::defaults();
         QCOMPARE(d.tradeStatus, QStringLiteral("securable"));
@@ -1558,7 +1690,7 @@ private slots:
             RequestContext ctx;
             ctx.server = server;
             const ItemFilterState st = defaultFilterState(it);
-            return QueryBuilder::build(makeRequest(it, st, kw, &dbs[0], ctx), &dbs[0][server])
+            return buildTradeQuery(it, st, kw, &dbs[0], ctx).query
                 .value(QStringLiteral("query")).toObject().value(QStringLiteral("type"));
         };
         // 헤더는 기본 젬 이름, 바알 스킬 이름은 뒤쪽 한 줄 섹션 -> 바알 젬으로 검색
@@ -1671,7 +1803,7 @@ private slots:
         auto misc = [&](Game g) {
             it.game = g;
             RequestContext ctx;
-            const QJsonObject f = QueryBuilder::build(makeRequest(it, st, kw, nullptr, ctx), nullptr)
+            const QJsonObject f = buildTradeQuery(it, st, kw, nullptr, ctx).query
                                       .value(QStringLiteral("query")).toObject().value(QStringLiteral("filters")).toObject();
             QJsonObject out;
             for (const QString& grp : f.keys()) {
@@ -1708,7 +1840,7 @@ private slots:
             s.modifiable = true;
             RequestContext ctx;
             ctx.server = f.l;
-            const QJsonObject mf = QueryBuilder::build(makeRequest(*p, s, kw, &dbs[gi(f.g)], ctx), &dbs[gi(f.g)][f.l])
+            const QJsonObject mf = buildTradeQuery(*p, s, kw, &dbs[gi(f.g)], ctx).query
                                        .value(QStringLiteral("query")).toObject().value(QStringLiteral("filters")).toObject()
                                        .value(QStringLiteral("misc_filters")).toObject().value(QStringLiteral("filters")).toObject();
             QCOMPARE(mf.value(QStringLiteral("corrupted")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
@@ -1724,7 +1856,7 @@ private slots:
         auto query = [&](const ParsedItem& it) {
             RequestContext ctx;
             ctx.server = Lang::En;
-            return QueryBuilder::build(makeRequest(it, defaultFilterState(it), kw, &dbs[0], ctx), &dbs[0][Lang::En])
+            return buildTradeQuery(it, defaultFilterState(it), kw, &dbs[0], ctx).query
                 .value(QStringLiteral("query")).toObject();
         };
         auto ilvl = [](const QJsonObject& q) {
@@ -1777,7 +1909,7 @@ private slots:
         auto query = [&](const ParsedItem& it, Lang server) {
             RequestContext ctx;
             ctx.server = server;
-            return QueryBuilder::build(makeRequest(it, defaultFilterState(it), kw, &dbs[0], ctx), &dbs[0][server])
+            return buildTradeQuery(it, defaultFilterState(it), kw, &dbs[0], ctx).query
                 .value(QStringLiteral("query")).toObject();
         };
         auto filter = [](const QJsonObject& q, const char* key) {
@@ -1842,12 +1974,7 @@ private slots:
         const ParsedMod* life = findMod(*it, QStringLiteral("stat_3299347043"));
         QVERIFY(life && life->checked);
 
-        SearchRequest r;
-        r.game = Game::Poe1;
-        r.name = it->name;
-        r.type = it->type;
-        r.rarity = it->rarityFilter;
-        const QJsonObject q = QueryBuilder::build(r, &dbs[0][Lang::En]).value(QStringLiteral("query")).toObject();
+        const QJsonObject q = searchQuery(*it, defaultFilterState(*it));
         QCOMPARE(q.value(QStringLiteral("name")).toString(), QStringLiteral("Kaom's Heart"));
     }
 
@@ -1973,8 +2100,9 @@ private slots:
         QVERIFY(it->mods[2].lockedOff);
 
         // 매칭 못 한 줄은 검색 요청에 안 들어감
-        const SearchRequest r = makeRequest(*it, defaultFilterState(*it), kw, &dbs[0], RequestContext{});
-        QCOMPARE(r.stats.size(), 2);
+        const QJsonArray stats = buildTradeQuery(*it, defaultFilterState(*it), kw, &dbs[0], RequestContext{}).query
+                                     .value(QStringLiteral("query")).toObject().value(QStringLiteral("stats")).toArray();
+        QCOMPARE(stats.first().toObject().value(QStringLiteral("filters")).toArray().size(), 2);
     }
 
     void matcherNegateAndRoll()
@@ -2415,14 +2543,12 @@ private slots:
         }
         QVERIFY2(armour, "갑옷의 #% increased Armour 는 로컬(stat_1062208444)");
 
-        SearchRequest r;
-        r.game = Game::Poe2;
-        r.type = it->type;
-        r.useQuality = true;
-        r.qualityMin = 20;
-        r.useSockets = true;
-        r.socketsMin = 2;
-        const QJsonObject q = QueryBuilder::build(r, &dbs[1][Lang::En]).value(QStringLiteral("query")).toObject();
+        ItemFilterState st;
+        st.useQuality = true;
+        st.qualityMin = 20;
+        st.useSockets = true;
+        st.socketsMin = 2;
+        const QJsonObject q = searchQuery(*it, st);
         const QJsonObject f = q.value(QStringLiteral("filters")).toObject();
         QVERIFY(f.contains(QStringLiteral("type_filters")));
         QVERIFY(f.value(QStringLiteral("equipment_filters")).toObject().value(QStringLiteral("filters")).toObject().contains(QStringLiteral("rune_sockets")));

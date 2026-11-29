@@ -8,9 +8,6 @@ namespace pts {
 
 class TradeDb;
 
-class Keywords;
-struct GameDb;
-
 // 옵션 줄 말고 아래쪽 필터들의 UI 편집 상태 (옵션 줄은 ParsedItem::mods 를 직접 고침)
 // 아이템 속성 필터 (방어도/회피/DPS ...). key = 거래소 필터 id
 struct PropFilterState {
@@ -64,23 +61,27 @@ ItemFilterState defaultFilterState(const ParsedItem& it);
 enum class Preset { Default = 0, Exact = 1, Base = 2 };
 ParsedItem applyPreset(const ParsedItem& parsed, Preset p, int rangePct, ItemFilterState* st);
 
-struct RequestContext {
+// 일반 아이템의 값 범위와 소환장의 등급 조건은 서로 독립적인 전이.
+void applyRange(ParsedItem& item, int rangePct);
+enum class WarrantTier { Exact = 0, AtLeast = 1, Broad = 2 };
+void applyWarrantTier(ParsedItem& item, WarrantTier tier);
+
+enum class LevelKind { ItemLevel, GemLevel, MapTier };
+LevelKind levelKindFor(const ParsedItem& it);
+
+struct SearchSnapshot {
+    ParsedItem item;
+    ItemFilterState state;
     Lang server = Lang::En;
-    QString status = QStringLiteral("available");
+    QString tradeStatus;
     QString indexed;
+    QString priceCurrency;
     OptDouble priceMin;
-    QString priceOption;    // 가격 화폐 필터 ("" = 등가물)
-    QString league;         // 영구 리그(스탠다드 등)면 분할 아님 필터를 안 넣음
-    bool collapse = false;  // 계정별 묶기
-    bool forBrowser = true; // false 면 꺼진 옵션은 아예 안 보냄 (시세 조회용)
+    bool collapse = false;
+    int listCount = 0;
+
+    RequestContext requestContext(const QString& league, bool forBrowser) const;
 };
-
-// server 언어가 아이템 언어와 다르면 이름/베이스를 GameDb 로 번역 시도.
-// 번역 실패 시 error 에 사유를 넣고 아이템 언어 그대로 씀.
-SearchRequest makeRequest(const ParsedItem& it, const ItemFilterState& st, const Keywords& kw, const GameDb* gdb,
-                          const RequestContext& ctx, QString* warning = nullptr);
-
-SearchRequest::LevelKind levelKindFor(const ParsedItem& it);
 
 // 용병 소환장을 영문 게임 문구로 (영문 용병 가격 사이트에 붙여 넣기용). 용병 이름과 설명은 번역할 수 없어 뺌.
 // 빌드나 기술을 영문 데이터에서 못 찾으면 빈 문자열

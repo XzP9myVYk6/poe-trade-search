@@ -833,10 +833,10 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
         m_range->clear();
         const bool hasMods = !it.mods.isEmpty();
         if (it.isWarrant) {
-            // 소환장: 값 범위 대신 보조 기술 등급 조건 (data 가 그대로 warrantMode)
-            m_range->addItem(QStringLiteral("등급 정확히"), 0);
-            m_range->addItem(QStringLiteral("등급 이상"), 1);
-            m_range->addItem(QStringLiteral("등급 이상 +"), 2);
+            // 소환장: 보조 기술 등급 조건
+            m_range->addItem(QStringLiteral("등급 정확히"), static_cast<int>(WarrantTier::Exact));
+            m_range->addItem(QStringLiteral("등급 이상"), static_cast<int>(WarrantTier::AtLeast));
+            m_range->addItem(QStringLiteral("등급 이상 +"), static_cast<int>(WarrantTier::Broad));
             m_range->setCurrentIndex(1);
             m_range->setToolTip(QStringLiteral("체크한 보조 기술 조건: 정확히는 같은 등급만, 이상은 같거나 높은 등급, "
                                                "이상 + 는 그중 2개까지 없어도 찾습니다. 보조 기술은 기본으로 꺼져 있으니 "
@@ -960,7 +960,9 @@ void MainPopup::applyPresetAndRender()
         return;
     const Preset p = static_cast<Preset>(m_preset->currentData().toInt());
     ItemFilterState st;
-    m_item = applyPreset(m_parsed, p, p == Preset::Exact ? 0 : rangePct(), &st);
+    m_item = applyPreset(m_parsed, p, m_parsed.isWarrant ? 0 : rangePct(), &st);
+    if (m_item.isWarrant)
+        applyWarrantTier(m_item, static_cast<WarrantTier>(m_range->currentData().toInt()));
     // 정확 프리셋은 범위를 정확값으로 보여줌
     if (p == Preset::Exact) {
         QSignalBlocker b(m_range);
@@ -976,27 +978,17 @@ void MainPopup::applyRangeAndRender()
 {
     if (!m_hasItem)
         return;
-    const Preset p = static_cast<Preset>(m_preset->currentData().toInt());
-    if (p == Preset::Exact) {
-        applyPresetAndRender();
-        return;
+    m_item = collectItem();
+    if (m_item.isWarrant) {
+        applyWarrantTier(m_item, static_cast<WarrantTier>(m_range->currentData().toInt()));
+    } else {
+        const bool exact = static_cast<Preset>(m_preset->currentData().toInt()) == Preset::Exact;
+        if (exact) {
+            QSignalBlocker b(m_range);
+            m_range->setCurrentIndex(0);
+        }
+        applyRange(m_item, rangePct());
     }
-    ParsedItem base = m_parsed;
-    for (int i = 0; i < m_rows.size() && i < m_item.mods.size() && i < base.mods.size(); ++i) {
-        ParsedMod cur = m_item.mods[i];
-        m_rows[i]->apply(cur);
-        base.mods[i].selected = cur.selected;
-    }
-    ParsedItem next = applyPreset(base, p, rangePct(), nullptr);
-    for (int i = 0; i < m_rows.size() && i < next.mods.size(); ++i) {
-        ParsedMod cur = m_item.mods[i];
-        m_rows[i]->apply(cur);
-        next.mods[i].checked = cur.checked;
-        next.mods[i].totalRes = cur.totalRes;
-        next.mods[i].autoChecked = cur.autoChecked;
-    }
-    next.checkAllUnique = m_all->isChecked();
-    m_item = next;
     renderRows();
     fitRowsArea();
 }
@@ -1109,11 +1101,11 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     // 레벨 줄: 아이템 레벨 / 젬 레벨 / 지도 등급
     {
         const auto kind = levelKindFor(it);
-        const int v = kind == SearchRequest::LevelKind::GemLevel  ? it.level
-                      : kind == SearchRequest::LevelKind::MapTier ? it.mapTier
+        const int v = kind == LevelKind::GemLevel  ? it.level
+                      : kind == LevelKind::MapTier ? it.mapTier
                                                                    : it.itemLevel;
-        const QString name = kind == SearchRequest::LevelKind::GemLevel  ? QStringLiteral("젬 레벨")
-                             : kind == SearchRequest::LevelKind::MapTier ? QStringLiteral("지도 등급")
+        const QString name = kind == LevelKind::GemLevel  ? QStringLiteral("젬 레벨")
+                             : kind == LevelKind::MapTier ? QStringLiteral("지도 등급")
                                                                           : QStringLiteral("아이템 레벨");
         m_lvRow->setLabel(name, QString::number(v));
         m_lvRow->setVisible(v > 0);
@@ -1233,6 +1225,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
 ParsedItem MainPopup::collectItem() const
 {
     ParsedItem it = m_item;
+    it.checkAllUnique = m_all->isChecked();
     for (int i = 0; i < m_rows.size() && i < it.mods.size(); ++i)
         m_rows[i]->apply(it.mods[i]);
     return it;
@@ -1310,19 +1303,10 @@ Lang MainPopup::server() const
     return static_cast<Lang>(m_server->currentData().toInt());
 }
 
-OptDouble MainPopup::priceMin() const
+SearchSnapshot MainPopup::searchSnapshot() const
 {
-    return toOpt(m_priceMin);
-}
-
-int MainPopup::listCount() const
-{
-    return m_listCount->currentData().toInt();
-}
-
-bool MainPopup::collapse() const
-{
-    return m_collapse->isChecked();
+    return {collectItem(), collectState(), server(), tradeStatus(), m_indexed->currentData().toString(),
+            priceCurrency(), toOpt(m_priceMin), m_collapse->isChecked(), m_listCount->currentData().toInt()};
 }
 
 QString MainPopup::tradeStatus() const
@@ -1333,11 +1317,6 @@ QString MainPopup::tradeStatus() const
 QString MainPopup::priceCurrency() const
 {
     return m_currency->currentData().toString();
-}
-
-QString MainPopup::indexed() const
-{
-    return m_indexed->currentData().toString();
 }
 
 void MainPopup::setIcon(const QString& imagePath)

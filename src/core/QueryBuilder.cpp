@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/QueryBuilder.h"
 
+#include "core/Keywords.h"
+#include "core/SearchDefaults.h"
 #include "core/TradeDb.h"
 
 #include <QHash>
 #include <QJsonArray>
+#include <QSet>
+
+#include <algorithm>
 
 namespace pts {
 
@@ -21,7 +26,6 @@ QString defaultGroup(Game g, const QString& filter)
         {QStringLiteral("quality"), QStringLiteral("misc_filters")},
         {QStringLiteral("ilvl"), QStringLiteral("misc_filters")},
         {QStringLiteral("gem_level"), QStringLiteral("misc_filters")},
-        {QStringLiteral("gem_transfigured"), QStringLiteral("misc_filters")},
         {QStringLiteral("gem_imbued"), QStringLiteral("misc_filters")},
         {QStringLiteral("corrupted"), QStringLiteral("misc_filters")},
         {QStringLiteral("twice_corrupted"), QStringLiteral("misc_filters")},
@@ -134,6 +138,121 @@ private:
     QJsonObject m_groups;
 };
 
+struct StatQuery {
+    QString id; // "explicit.stat_123"
+    OptDouble min, max;
+    QJsonValue option;
+    bool disabled = false;
+};
+
+// "이 중 min 개 이상" 그룹 (용병 소환장 보조 기술: 같은 등급 이상 아무거나)
+struct StatCountGroup {
+    QStringList ids;
+    int min = 1;
+};
+
+// 용병 소환장 count 그룹
+//  - 문구가 같은 id 가 여럿인 기술: 그중 하나 (min 1)
+//  - 보조 기술: 모드 0 은 그 등급 그대로, 1·2 는 같은 계열 그 등급 이상 아무거나. 체크한 보조 기술 수만큼 (모드 2 는 2개 덜)
+//  거래소 쿼리는 보조 기술이 어느 기술에 붙었는지는 못 거름. 비로그인은 count 그룹이 많으면 거부돼서 보조 기술은 하나로 묶음
+void addWarrantGroups(const ParsedItem& it, const QVector<StatQuery>& stats, QVector<StatCountGroup>& countGroups)
+{
+    QSet<QString> andIds;
+    for (const StatQuery& q : stats) {
+        if (!q.disabled)
+            andIds.insert(q.id);
+    }
+    QSet<QString> seen;
+    StatCountGroup sup;
+    sup.min = 0;
+    for (const ParsedMod& m : it.mods) {
+        if (!m.checked || m.lockedOff || m.unmatched)
+            continue;
+        if (m.tier == 0) {
+            if (m.exactIds.size() > 1) {
+                QStringList key = m.exactIds;
+                key.sort();
+                if (!seen.contains(QStringLiteral("s:") + key.join(QLatin1Char(',')))) {
+                    seen.insert(QStringLiteral("s:") + key.join(QLatin1Char(',')));
+                    countGroups.push_back({m.exactIds, 1});
+                }
+            }
+            continue;
+        }
+        const QStringList& ids = it.warrantMode == static_cast<int>(WarrantTier::Exact) || m.anyOf.isEmpty() ? m.exactIds : m.anyOf;
+        QStringList key = ids;
+        key.sort();
+        const QString k = key.join(QLatin1Char(','));
+        bool covered = false;
+        for (const QString& id : ids)
+            covered = covered || andIds.contains(id);
+        if (ids.isEmpty() || covered || seen.contains(k))
+            continue;
+        seen.insert(k);
+        ++sup.min;
+        for (const QString& id : ids) {
+            if (!sup.ids.contains(id))
+                sup.ids << id;
+        }
+    }
+    if (it.warrantMode == static_cast<int>(WarrantTier::Broad))
+        sup.min = sup.min > 0 ? qMax(1, sup.min - 2) : 0;
+    if (sup.min > 0)
+        countGroups.push_back(sup);
+}
+
+QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, const Keywords& kw,
+                             QVector<StatCountGroup>& countGroups)
+{
+    QVector<StatQuery> stats;
+    // 옵션 줄
+    double resSum = 0;
+    bool resAny = false;
+    for (const ParsedMod& m : it.mods) {
+        const ModCandidate* c = m.current();
+        if (!c)
+            continue;
+        if (!st.exact && !m.lockedOff && m.checked && m.totalRes && m.resistance && m.min && !m.max &&
+            c->group != QStringLiteral("fractured") && c->group != QStringLiteral("desecrated")) {
+            resSum += *m.min * kw.resistanceWeight(m.statKey);
+            resAny = true;
+            continue;
+        }
+        if (it.isWarrant && (m.tier > 0 || m.exactIds.size() > 1)) // 아래에서 count 그룹으로
+            continue;
+        StatQuery q;
+        q.id = c->id;
+        q.disabled = !m.checked || m.lockedOff;
+        if (m.optionStat) {
+            q.option = c->option;
+        } else {
+            q.min = m.min;
+            q.max = m.max;
+        }
+        if (it.isWarrant) { // 같은 보조 기술이 두 기술에 붙어 있으면 한 번만 (같은 id 두 번이면 거래소가 거부)
+            auto same = std::find_if(stats.begin(), stats.end(), [&](const StatQuery& o) { return o.id == q.id; });
+            if (same != stats.end()) {
+                same->disabled = same->disabled && q.disabled;
+                continue;
+            }
+        }
+        stats.push_back(q);
+    }
+    if (it.isWarrant)
+        addWarrantGroups(it, stats, countGroups);
+    if (resAny) {
+        StatQuery q;
+        q.id = QStringLiteral("pseudo.pseudo_total_resistance");
+        q.min = resSum;
+        stats.prepend(q);
+    }
+    if (it.emptyPrefixes > 0 && st.emptyPrefixes.use && st.emptyPrefixes.min > 0)
+        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_prefix_mods"), st.emptyPrefixes.min, std::nullopt, {}});
+    if (it.emptySuffixes > 0 && st.emptySuffixes.use && st.emptySuffixes.min > 0)
+        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_suffix_mods"), st.emptySuffixes.min, std::nullopt, {}});
+    return stats;
+}
+
 } // namespace
 
 QVector<TradeChoice> indexedChoices()
@@ -190,56 +309,72 @@ QString QueryBuilder::indexedDefault(int days, const QString& status)
     return status == QStringLiteral("securable") ? QString() : QStringLiteral("3days");
 }
 
-QJsonObject QueryBuilder::build(const SearchRequest& r, const TradeDb* db)
+TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, const Keywords& kw,
+                           const GameDb* gdb, const RequestContext& ctx)
 {
-    QJsonObject query;
-    query.insert(QStringLiteral("status"), option(r.status.isEmpty() ? QStringLiteral("available") : r.status));
+    TradeQuery result{ctx.server, {}, {}};
+    const bool unique = st.rarity == QStringLiteral("unique") || st.rarity == QStringLiteral("uniquefoil") ||
+                        (st.rarity.isEmpty() && it.rarityId == QStringLiteral("unique"));
+    const bool sendName = !it.isWarrant && !st.byCategory && st.useName && unique && !it.name.isEmpty();
+    // 유형을 모르면 베이스를 유지해서 전체 매물 검색을 피함.
+    const bool sendType = !st.byCategory && (st.useType || it.category.isEmpty()) && !it.type.isEmpty();
 
-    // 희귀도 필터를 끄면(rarity 빈 값) 아이템 자체가 고유인지로 판단 (안 그러면 이름이 빠져 베이스 전체 검색이 됨)
-    const bool unique = r.rarity == QStringLiteral("unique") || r.rarity == QStringLiteral("uniquefoil") ||
-                        (r.rarity.isEmpty() && r.uniqueName);
-    const bool useName = !r.byCategory && r.useName;
-    // 유형을 모르면 베이스를 꺼도 베이스로 (안 그러면 전체 검색이 됨)
-    const bool useType = !r.byCategory && (r.useType || r.category.isEmpty());
-    {
-        if (unique && useName && !r.name.isEmpty())
-            query.insert(QStringLiteral("name"), r.name);
-        if (useType && !r.type.isEmpty()) {
-            if (!r.disc.isEmpty())
-                query.insert(QStringLiteral("type"), QJsonObject{{QStringLiteral("option"), r.type},
-                                                                 {QStringLiteral("discriminator"), r.disc}});
-            else
-                query.insert(QStringLiteral("type"), r.type);
-        }
-    }
-
-    FilterSet fs(r.game, db);
-    if (!r.category.isEmpty() && (!useType || r.type.isEmpty()))
-        fs.add(QStringLiteral("category"), option(r.category));
-    if (!r.rarity.isEmpty())
-        fs.add(QStringLiteral("rarity"), option(r.rarity));
-
-    if (r.useSockets) {
-        if (r.game == Game::Poe1) {
-            fs.add(QStringLiteral("sockets"), minMax(r.socketsMin, r.socketsMax));
-            fs.add(QStringLiteral("links"), minMax(r.linksMin, r.linksMax));
+    QString name = sendName ? it.name : QString();
+    QString type = sendType ? it.type : QString();
+    // 소환장 종류는 언어와 무관한 빌드 id.
+    if (ctx.server != it.lang && !it.isWarrant && (sendName || sendType)) {
+        QString translatedType, translatedName;
+        if (gdb && gdb->translateItem(it.lang, ctx.server, it.type, name, &translatedType, &translatedName) &&
+            (!sendName || !translatedName.isEmpty()) && (!sendType || !translatedType.isEmpty())) {
+            if (sendName)
+                name = translatedName;
+            if (sendType)
+                type = translatedType;
         } else {
-            fs.add(r.gemSockets ? QStringLiteral("gem_sockets") : QStringLiteral("rune_sockets"),
-                   minMax(r.socketsMin, r.socketsMax));
+            result.server = it.lang;
+            result.warning = QStringLiteral("다른 언어 서버용 이름으로 바꾸지 못해 아이템 언어 서버로 검색합니다.");
         }
     }
-    if (r.useQuality)
-        fs.add(QStringLiteral("quality"), minMax(r.qualityMin, r.qualityMax));
-    if (r.useLevel) {
-        switch (r.levelKind) {
-        case SearchRequest::LevelKind::ItemLevel:
-            fs.add(QStringLiteral("ilvl"), minMax(r.levelMin, r.levelMax));
+
+    QJsonObject query;
+    query.insert(QStringLiteral("status"), option(ctx.status.isEmpty() ? QStringLiteral("available") : ctx.status));
+    if (sendName)
+        query.insert(QStringLiteral("name"), name);
+    if (sendType) {
+        if (it.disc.isEmpty())
+            query.insert(QStringLiteral("type"), type);
+        else
+            query.insert(QStringLiteral("type"), QJsonObject{{QStringLiteral("option"), type},
+                                                             {QStringLiteral("discriminator"), it.disc}});
+    }
+
+    FilterSet fs(it.game, gdb ? &(*gdb)[result.server] : nullptr);
+    if (!it.category.isEmpty() && !sendType)
+        fs.add(QStringLiteral("category"), option(it.category));
+    if (!st.rarity.isEmpty())
+        fs.add(QStringLiteral("rarity"), option(st.rarity));
+
+    if (st.useSockets) {
+        if (it.game == Game::Poe1) {
+            fs.add(QStringLiteral("sockets"), minMax(st.socketsMin, st.socketsMax));
+            fs.add(QStringLiteral("links"), minMax(st.linksMin, st.linksMax));
+        } else {
+            fs.add(it.isGem ? QStringLiteral("gem_sockets") : QStringLiteral("rune_sockets"),
+                   minMax(st.socketsMin, st.socketsMax));
+        }
+    }
+    if (st.useQuality)
+        fs.add(QStringLiteral("quality"), minMax(st.qualityMin, st.qualityMax));
+    if (st.useLevel) {
+        switch (levelKindFor(it)) {
+        case LevelKind::ItemLevel:
+            fs.add(QStringLiteral("ilvl"), minMax(st.levelMin, st.levelMax));
             break;
-        case SearchRequest::LevelKind::GemLevel:
-            fs.add(QStringLiteral("gem_level"), minMax(r.levelMin, r.levelMax));
+        case LevelKind::GemLevel:
+            fs.add(QStringLiteral("gem_level"), minMax(st.levelMin, st.levelMax));
             break;
-        case SearchRequest::LevelKind::MapTier:
-            fs.add(QStringLiteral("map_tier"), minMax(r.levelMin, r.levelMax));
+        case LevelKind::MapTier:
+            fs.add(QStringLiteral("map_tier"), minMax(st.levelMin, st.levelMax));
             break;
         }
     }
@@ -249,53 +384,62 @@ QJsonObject QueryBuilder::build(const SearchRequest& r, const TradeDb* db)
         else if (v == 2)
             fs.add(filter, option(QStringLiteral("false")));
     };
-    yesNo(QStringLiteral("corrupted"), r.corrupted);
-    yesNo(QStringLiteral("twice_corrupted"), r.twiceCorrupted);
-    yesNo(QStringLiteral("mutated"), r.mutated);
-    yesNo(QStringLiteral("mirrored"), r.mirrored);
-    if (r.game == Game::Poe1)
-        yesNo(QStringLiteral("gem_imbued"), r.gemImbued);
-    if (r.notSplit && r.game == Game::Poe1)
+    const bool gear = it.isGear || it.isJewel || it.isFlask;
+    const bool nonUnique = it.rarityId != QStringLiteral("unique");
+    const int corrupted = st.modifiable ? 2 : st.corrupted;
+    int mirrored = st.mirrored;
+    if (st.modifiable || (mirrored == 0 && gear && nonUnique && !it.mirrored))
+        mirrored = 2;
+    yesNo(QStringLiteral("corrupted"), corrupted);
+    yesNo(QStringLiteral("twice_corrupted"), corrupted == 2 ? 0 : st.twiceCorrupted);
+    yesNo(QStringLiteral("mutated"), st.mutated);
+    yesNo(QStringLiteral("mirrored"), mirrored);
+    if (it.game == Game::Poe1 && it.isGem)
+        yesNo(QStringLiteral("gem_imbued"), it.imbued ? 1 : 2);
+    const bool permanent = ctx.league.contains(QStringLiteral("Standard"), Qt::CaseInsensitive) ||
+                           ctx.league.compare(QStringLiteral("Hardcore"), Qt::CaseInsensitive) == 0 ||
+                           ctx.league.compare(QStringLiteral("Ruthless"), Qt::CaseInsensitive) == 0;
+    if (gear && nonUnique && it.game == Game::Poe1 && !it.split && (!permanent || st.exact))
         fs.add(QStringLiteral("split"), option(QStringLiteral("false")));
-    if (r.notFoil && r.game == Game::Poe1)
+    if (it.game == Game::Poe1 && !it.foil && st.rarity == QStringLiteral("unique"))
         fs.add(QStringLiteral("foil_variation"), option(QStringLiteral("none")));
-    if (r.notFractured)
+    const bool hasFractureToggle = (it.isGear || it.isJewel) && nonUnique;
+    if (!it.fractured && (st.notFractured || (gear && st.exact && !hasFractureToggle)))
         fs.add(QStringLiteral("fractured_item"), option(QStringLiteral("false")));
-    if (r.synthesised && r.game == Game::Poe1)
+    if (st.synthesised && it.game == Game::Poe1)
         fs.add(QStringLiteral("synthesised_item"), option(QStringLiteral("true")));
-    if (r.game == Game::Poe1) {
-        if (r.searing)
+    if (it.game == Game::Poe1) {
+        if (st.searing)
             fs.add(QStringLiteral("searing_item"), option(QStringLiteral("true")));
-        if (r.tangled)
+        if (st.tangled)
             fs.add(QStringLiteral("tangled_item"), option(QStringLiteral("true")));
     }
-    if (r.blighted)
+    if (st.blighted)
         fs.add(QStringLiteral("map_blighted"), option(QStringLiteral("true")));
-    if (r.blightRavaged)
+    if (st.blightRavaged)
         fs.add(QStringLiteral("map_uberblighted"), option(QStringLiteral("true")));
-    if (!r.heistObjective.isEmpty())
-        fs.add(QStringLiteral("heist_objective_value"), option(r.heistObjective));
-    if (!r.ultimatumReward.isEmpty()) {
-        fs.add(QStringLiteral("ultimatum_reward"), option(r.ultimatumReward));
-        if (!r.ultimatumOutput.isEmpty())
-            fs.add(QStringLiteral("ultimatum_output"), option(r.ultimatumOutput));
+    if (!st.heistObjective.isEmpty())
+        fs.add(QStringLiteral("heist_objective_value"), option(st.heistObjective));
+    if (!st.ultimatumReward.isEmpty()) {
+        fs.add(QStringLiteral("ultimatum_reward"), option(st.ultimatumReward));
+        if (!st.ultimatumOutput.isEmpty())
+            fs.add(QStringLiteral("ultimatum_output"), option(st.ultimatumOutput));
     }
-    for (const PropQuery& p : r.props)
-        fs.add(p.id, minMax(p.min, p.max));
-    if (!r.indexed.isEmpty())
-        fs.add(QStringLiteral("indexed"), option(r.indexed));
-    if (!r.saleType.isEmpty())
-        fs.add(QStringLiteral("sale_type"), option(r.saleType));
-    if (r.collapse)
+    for (const PropFilterState& p : st.props) {
+        if (p.use)
+            fs.add(p.key, minMax(p.min, p.max));
+    }
+    if (!ctx.indexed.isEmpty())
+        fs.add(QStringLiteral("indexed"), option(ctx.indexed));
+    if (ctx.collapse)
         fs.add(QStringLiteral("collapse"), option(QStringLiteral("true")));
     {
         QJsonObject price;
-        if (r.priceMin && *r.priceMin > 0)
-            price = minMax(r.priceMin, std::nullopt);
-        if (!r.priceOption.isEmpty())
-            price.insert(QStringLiteral("option"), r.priceOption);
-        if (!price.isEmpty())
-            fs.add(QStringLiteral("price"), price);
+        if (ctx.priceMin && *ctx.priceMin > 0)
+            price = minMax(ctx.priceMin, std::nullopt);
+        if (!ctx.priceOption.isEmpty())
+            price.insert(QStringLiteral("option"), ctx.priceOption);
+        fs.add(QStringLiteral("price"), price);
     }
 
     const QJsonObject filters = fs.result();
@@ -303,10 +447,18 @@ QJsonObject QueryBuilder::build(const SearchRequest& r, const TradeDb* db)
         query.insert(QStringLiteral("filters"), filters);
 
     QJsonArray statFilters;
-    for (const QString& p : r.influencePseudo)
-        statFilters.append(QJsonObject{{QStringLiteral("id"), p}});
-    for (const StatQuery& s : r.stats) {
-        if (s.disabled && !r.includeDisabledStats)
+    if (it.game == Game::Poe1 && !it.isMap) {
+        const auto& influences = kw.influences();
+        for (int i : st.influences) {
+            if (i >= 0 && i < influences.size() && !influences[i].pseudo.isEmpty())
+                statFilters.append(QJsonObject{{QStringLiteral("id"), influences[i].pseudo}});
+        }
+    }
+
+    QVector<StatCountGroup> countGroups;
+    const QVector<StatQuery> stats = buildStats(it, st, kw, countGroups);
+    for (const StatQuery& s : stats) {
+        if (s.disabled && !ctx.forBrowser)
             continue;
         QJsonObject f;
         f.insert(QStringLiteral("id"), s.id);
@@ -323,7 +475,7 @@ QJsonObject QueryBuilder::build(const SearchRequest& r, const TradeDb* db)
     and_.insert(QStringLiteral("type"), QStringLiteral("and"));
     and_.insert(QStringLiteral("filters"), statFilters);
     QJsonArray groups{and_};
-    for (const StatCountGroup& g : r.countGroups) {
+    for (const StatCountGroup& g : countGroups) {
         if (g.ids.isEmpty() || g.min <= 0)
             continue;
         QJsonArray fl;
@@ -335,10 +487,9 @@ QJsonObject QueryBuilder::build(const SearchRequest& r, const TradeDb* db)
     }
     query.insert(QStringLiteral("stats"), groups);
 
-    QJsonObject root;
-    root.insert(QStringLiteral("query"), query);
-    root.insert(QStringLiteral("sort"), QJsonObject{{QStringLiteral("price"), QStringLiteral("asc")}});
-    return root;
+    result.query = {{QStringLiteral("query"), query},
+                    {QStringLiteral("sort"), QJsonObject{{QStringLiteral("price"), QStringLiteral("asc")}}}};
+    return result;
 }
 
 QJsonObject QueryBuilder::buildExchange(const QString& have, const QString& want, const QString& status)

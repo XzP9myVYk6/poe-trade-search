@@ -310,17 +310,12 @@ private slots:
         }
         QVERIFY(range);
         range->setCurrentIndex(range->currentIndex() == 0 ? 1 : 0);
-        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); // 지운 이전 줄 정리
-        int checkedRows = 0, uncheckedRows = 0;
-        for (FilterRow* r : popup.findChildren<FilterRow*>()) {
-            ParsedMod m;
-            r->apply(m);
-            if (!r->isCheckable())
-                continue;
-            (m.checked ? checkedRows : uncheckedRows) += 1;
-        }
-        QCOMPARE(uncheckedRows, 1); // 값 완화 변경 전 끈 줄이 다시 켜지면 안 됨
-        QCOMPARE(checkedRows, 1);
+        const SearchSnapshot snapshot = popup.searchSnapshot();
+        QCOMPARE(snapshot.item.mods.size(), 2);
+        QVERIFY(snapshot.item.mods[0].checked != snapshot.item.mods[1].checked);
+        const double expected = range->currentIndex() == 0 ? 50.0 : 45.0;
+        for (const ParsedMod& mod : snapshot.item.mods)
+            QCOMPARE(mod.min.value_or(-1), expected);
 
         // 가격·판매자가 같아도 일반/교환 줄은 묶지 않음, 완전히 같은 줄은 ×2 로 묶음
         popup.priceColumns({QStringLiteral("가격"), QStringLiteral("구분"), QStringLiteral("등록"), QStringLiteral("판매자")});
@@ -369,7 +364,9 @@ private slots:
         }
         QVERIFY(range);
         QCOMPARE(range->count(), 3);
-        QCOMPARE(range->currentData().toInt(), 1);
+        QCOMPARE(popup.searchSnapshot().item.warrantMode, static_cast<int>(WarrantTier::AtLeast));
+        range->setCurrentIndex(2);
+        QCOMPARE(popup.searchSnapshot().item.warrantMode, static_cast<int>(WarrantTier::Broad));
         QVERIFY(!range->isHidden());
         QPushButton* copy = nullptr;
         for (QPushButton* b : popup.findChildren<QPushButton*>()) {
@@ -415,11 +412,12 @@ private slots:
 
         Config cfg = Config::defaults();
         cfg.tradeStatus = QStringLiteral("onlineleague");
+        cfg.searchPriceMinimum = 5;
         GameDb gdb;
         popup.showItem(it, &gdb, cfg, Lang::Ko);
 
         // #3: onlineleague 가 securable 로 초기화되지 않고 유지돼야 함
-        QCOMPARE(popup.tradeStatus(), QStringLiteral("onlineleague"));
+        QCOMPARE(popup.searchSnapshot().tradeStatus, QStringLiteral("onlineleague"));
 
         // #13: 희귀도 콤보 폭이 내용(고유 (반짝이 버전))을 수용해야 함
         QComboBox* rarityCombo = nullptr;
@@ -437,9 +435,23 @@ private slots:
         cfg.tradeStatus = QStringLiteral("available");
         cfg.priceCurrency = QStringLiteral("divine");
         QVERIFY(popup.syncConfig(cfg, Lang::En));
-        QCOMPARE(popup.server(), Lang::En);
-        QCOMPARE(popup.tradeStatus(), QStringLiteral("available"));
-        QCOMPARE(popup.priceCurrency(), QStringLiteral("divine"));
+        const SearchSnapshot snapshot = popup.searchSnapshot();
+        QCOMPARE(snapshot.server, Lang::En);
+        QCOMPARE(snapshot.tradeStatus, QStringLiteral("available"));
+        QCOMPARE(snapshot.priceCurrency, QStringLiteral("divine"));
+        QCOMPARE(snapshot.state.rarity, QStringLiteral("uniquefoil"));
+        QCOMPARE(snapshot.item.name, it.name);
+        QCOMPARE(snapshot.indexed, QStringLiteral("3days"));
+        QCOMPARE(snapshot.listCount, cfg.searchListCount);
+        QCOMPARE(snapshot.collapse, cfg.collapseListings);
+        QCOMPARE(snapshot.priceMin.value_or(-1), 5.0);
+        const QString league = QStringLiteral("Standard");
+        const RequestContext browser = snapshot.requestContext(league, true);
+        const RequestContext price = snapshot.requestContext(league, false);
+        QVERIFY(browser.forBrowser && !browser.priceMin && !browser.collapse);
+        QVERIFY(!price.forBrowser && price.collapse);
+        QCOMPARE(price.priceMin.value_or(-1), 5.0);
+        QCOMPARE(price.league, league);
         QVERIFY(!popup.syncConfig(cfg, Lang::En)); // 변경 없으면 false
 
         // #15: 추정가 표시 후 클릭 -> 가격 노트 복사, 필터 변경(stale) 후 클릭 -> 시세 재조회

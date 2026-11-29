@@ -714,10 +714,11 @@ void Application::openTrade()
     m_openTradeToken = m_client->newToken();
     const quint64 token = m_openTradeToken;
 
-    const ParsedItem it = m_popup->collectItem();
+    const SearchSnapshot snapshot = m_popup->searchSnapshot();
+    const ParsedItem& it = snapshot.item;
     const Game g = it.game;
     const QString league = m_cfg.leagueFor(g);
-    const Lang server = m_popup->server();
+    const Lang server = snapshot.server;
 
     // 쌓이는 화폐는 즉시 구입 일반 검색 매물이 거의 없어 교환 페이지를 엶 (초대장 등 안 쌓이는 건 일반 검색)
     const bool exchangePage = m_cfg.exchangeSearch && !it.exchangeId.isEmpty() && it.stackSize > 0;
@@ -743,29 +744,22 @@ void Application::openTrade()
         return;
     }
 
-    RequestContext ctx;
-    ctx.server = server;
-    ctx.league = m_cfg.leagueFor(g);
-    ctx.status = m_popup->tradeStatus();
-    ctx.indexed = m_popup->indexed();
-    ctx.priceOption = m_popup->priceCurrency();
-    ctx.forBrowser = true;
-    QString warn;
-    const SearchRequest req = makeRequest(it, m_popup->collectState(), m_kw, &m_dbs[gi(g)], ctx, &warn);
-    if (!warn.isEmpty())
-        notify(warn, QSystemTrayIcon::Warning);
-    const QJsonObject q = QueryBuilder::build(req, &m_dbs[gi(g)][req.lang]);
+    const TradeQuery req = buildTradeQuery(it, snapshot.state, m_kw, &m_dbs[gi(g)],
+                                          snapshot.requestContext(league, true));
+    if (!req.warning.isEmpty())
+        notify(req.warning, QSystemTrayIcon::Warning);
+    const QJsonObject& q = req.query;
 
     if (m_cfg.serverRedirect) {
         m_openTradeToken = 0;
-        QDesktopServices::openUrl(endpoints::redirectSearch(g, req.lang, league, QJsonDocument(q).toJson(QJsonDocument::Compact)));
+        QDesktopServices::openUrl(endpoints::redirectSearch(g, req.server, league, QJsonDocument(q).toJson(QJsonDocument::Compact)));
         m_popup->hide();
         return;
     }
     m_popup->setSearchBusy(true);
     m_client->search(
-        g, req.lang, league, q,
-        [this, token, g, lang = req.lang, league](const TradeClient::SearchResult& r) {
+        g, req.server, league, q,
+        [this, token, g, lang = req.server, league](const TradeClient::SearchResult& r) {
             if (token != m_openTradeToken)
                 return;
             m_openTradeToken = 0;
@@ -1063,9 +1057,8 @@ void Application::priceCheck()
     auto start = [this, token, g, league, server]() {
         if (token != m_priceToken || !m_popup->hasItem())
             return;
-        // 환율 대기 뒤 옵션(collectItem)과 속성(collectState)을 같은 시점에 읽음
-        const ParsedItem it = m_popup->collectItem();
-        const ItemFilterState state = m_popup->collectState();
+        const SearchSnapshot snapshot = m_popup->searchSnapshot();
+        const ParsedItem& it = snapshot.item;
         const quint64 filterRevision = m_priceFilterRevision;
         const Rates rates = ratesFor(g, server, league);
         // 일괄 교환되는 아이템이면 교환 매물(화폐를 내고 이 아이템을 받는 판매)도 함께 조회해 한 목록에 "구분"으로 표시
@@ -1089,20 +1082,12 @@ void Application::priceCheck()
                               hidden);
 
         // ---- 일반 시세 (교환 결과 요약을 받아 함께 표시)
-        auto runNormal = [this, token, filterRevision, g, server, league, it, state, rates,
+        auto runNormal = [this, token, filterRevision, g, league, snapshot, rates,
                           withExchange](const QString& exSummary, double exAmount, const QString& exCurrency, int exCount) {
-            RequestContext ctx;
-            ctx.server = server;
-            ctx.league = league;
-            ctx.status = m_popup->tradeStatus();
-            ctx.indexed = m_popup->indexed();
-            ctx.priceMin = m_popup->priceMin();
-            ctx.priceOption = m_popup->priceCurrency();
-            ctx.collapse = m_popup->collapse();
-            ctx.forBrowser = false;
-            const SearchRequest req = makeRequest(it, state, m_kw, &m_dbs[gi(g)], ctx);
-            const QJsonObject q = QueryBuilder::build(req, &m_dbs[gi(g)][req.lang]);
-            const Lang lang = req.lang;
+            const TradeQuery req = buildTradeQuery(snapshot.item, snapshot.state, m_kw, &m_dbs[gi(g)],
+                                                  snapshot.requestContext(league, false));
+            const QJsonObject& q = req.query;
+            const Lang lang = req.server;
 
             m_popup->priceStatus(QStringLiteral("시세 확인중..."));
             auto onProgress = [this, token, filterRevision, g, lang, rates](const TradeClient::PriceProgress& p) {
@@ -1111,14 +1096,14 @@ void Application::priceCheck()
                 appendPriceListings(g, lang, rates, p.listings);
                 m_popup->priceStatus(QStringLiteral("시세 확인중... %1/%2").arg(p.fetched).arg(p.requested));
             };
-            auto onDone = [this, token, filterRevision, g, lang, it, rates, withExchange, exSummary, exAmount, exCurrency,
-                           exCount](const TradeClient::PriceProgress& all, const QString& error) {
+            auto onDone = [this, token, filterRevision, g, lang, item = snapshot.item, rates, withExchange,
+                           exSummary, exAmount, exCurrency, exCount](const TradeClient::PriceProgress& all, const QString& error) {
                 if (token != m_priceToken)
                     return;
                 m_priceToken = 0;
                 if (filterRevision != m_priceFilterRevision)
                     return;
-                learnIcon(it, all.listings);
+                learnIcon(item, all.listings);
                 if (!error.isEmpty() && all.listings.isEmpty() && exAmount <= 0) {
                     m_popup->priceIdle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
                     return;
@@ -1163,7 +1148,7 @@ void Application::priceCheck()
             };
 
             // 같은 조건을 1분 안에 다시 조회하면 요청 안 보내고 저장한 결과 (요청 제한 절약, APT 캐시와 같은 취지)
-            const QString key = QStringLiteral("%1|%2|%3|%4|").arg(gi(g)).arg(static_cast<int>(lang)).arg(league).arg(m_popup->listCount()) +
+            const QString key = QStringLiteral("%1|%2|%3|%4|").arg(gi(g)).arg(static_cast<int>(lang)).arg(league).arg(snapshot.listCount) +
                                 QString::fromUtf8(QJsonDocument(q).toJson(QJsonDocument::Compact));
             if (const auto* c = cachedPrice(key)) {
                 const auto& result = std::get<TradeClient::PriceProgress>(c->result);
@@ -1172,7 +1157,7 @@ void Application::priceCheck()
                 return;
             }
             m_client->priceCheck(
-                g, lang, league, q, m_popup->listCount(), onProgress,
+                g, lang, league, q, snapshot.listCount, onProgress,
                 [this, key, onDone](const TradeClient::PriceProgress& all, const QString& error) {
                     if (error.isEmpty())
                         m_priceCache.insert(key, {QDateTime::currentMSecsSinceEpoch(), all});
