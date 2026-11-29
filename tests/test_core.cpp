@@ -785,6 +785,59 @@ private slots:
         QVERIFY(!q.contains(QStringLiteral("name")));
     }
 
+    void queryInfluenceSelection()
+    {
+        ParsedItem item;
+        item.game = Game::Poe1;
+        item.isGear = true;
+        item.type = QStringLiteral("Eternal Sword");
+        item.influences = {0, 1, 2};
+        ItemFilterState state = defaultFilterState(item);
+
+        const QJsonObject shaper{{QStringLiteral("id"), QStringLiteral("pseudo.pseudo_has_shaper_influence")}};
+        const QJsonObject elder{{QStringLiteral("id"), QStringLiteral("pseudo.pseudo_has_elder_influence")}};
+        const QJsonObject crusader{{QStringLiteral("id"), QStringLiteral("pseudo.pseudo_has_crusader_influence")}};
+        auto checkInfluences = [&](const QJsonArray& expected) {
+            const auto query = searchQuery(item, state, false);
+            const QJsonObject andGroup{{QStringLiteral("type"), QStringLiteral("and")},
+                                       {QStringLiteral("filters"), expected}};
+            QCOMPARE(query.value(QStringLiteral("stats")).toArray(), QJsonArray{andGroup});
+            const auto misc = searchFilters(query, "misc_filters");
+            for (const auto& influence : kw.influences())
+                QVERIFY(!misc.contains(influence.flag));
+        };
+
+        checkInfluences({shaper, elder, crusader});
+        state.influences.clear();
+        checkInfluences({});
+        state.influences = {1};
+        checkInfluences({elder});
+        state.influences = {0, 2};
+        checkInfluences({shaper, crusader});
+    }
+
+    void queryCorruptMutatedAll()
+    {
+        for (Game game : {Game::Poe1, Game::Poe2}) {
+            ParsedItem item;
+            item.game = game;
+            item.type = QStringLiteral("Eternal Sword");
+            item.corruptDefault = 1;
+            item.twiceCorruptDefault = 1;
+            item.mutatedDefault = 1;
+            ItemFilterState state = defaultFilterState(item);
+            state.corrupted = 0;
+            state.twiceCorrupted = 0;
+            state.mutated = 0;
+
+            const auto misc = searchFilters(searchQuery(item, state, false), "misc_filters");
+            QVERIFY(!misc.contains(QStringLiteral("corrupted")));
+            QVERIFY(!misc.contains(QStringLiteral("twice_corrupted")));
+            QVERIFY(!misc.contains(QStringLiteral("foulborn")));
+            QVERIFY(!misc.contains(QStringLiteral("mutated")));
+        }
+    }
+
     void queryCorruptMutated()
     {
         auto opt = [](const QJsonObject& o, const char* k) {
