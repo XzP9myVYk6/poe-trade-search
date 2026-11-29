@@ -108,10 +108,11 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 - 단축키에 대상 게임(`공통` / `PoE1` / `PoE2`)을 지정할 수 있게 하고, 기본 아이템 검색 단축키를 **PoE1 `Alt+D` / PoE2 `Alt+E`**로 나눴습니다 (사용자 요청). 포그라운드 게임 창(PoE1/PoE2)에 맞는 단축키만 등록해 PoE2 WASD와 충돌하지 않습니다. 기존 v10 이하 설정의 기본 `Alt+E` `{Run}`은 자동으로 분리합니다. [설정](../src/core/Config.cpp) · [설정 창](../src/ui/SettingsDialog.cpp) · [앱](../src/app/Application.cpp)
 - 시작 트레이 알림과 데이터 수신 중 안내 문구가 하드코딩된 `Ctrl + C`/`Alt+E` 대신 현재 설정된 `{Run}` 단축키(`Config::runShortcutHint()`)를 그대로 표시하도록 고쳤습니다. [설정](../src/core/Config.cpp) · [앱](../src/app/Application.cpp)
 - 팝업을 드래그해 위치를 옮기면 새 좌표를 `Config.txt`(`popup_x`/`popup_y`, `popup_position="last"`)에 저장해 다음 검색과 재시작 후에도 같은 위치에 열리게 했습니다. [팝업](../src/ui/MainPopup.cpp) · [PopupPresence](../src/app/PopupPresence.cpp) · [앱](../src/app/Application.cpp)
+- 팝업 상단 헤더 문양(작열의 총주교·세계 포식자·분열·결합·영향 6종)을 affix처럼 클릭해 개별 검색 조건을 켜고 끌 수 있게 바꿨습니다 (Orca 팀 3개 작업자 병렬 구현·통합). 합쳐져 있던 `엘드리치` 줄을 없애고 총주교/포식자를 각각 독립 토글로 분리했으며, 분열·결합 문양은 게임 이름판처럼 양쪽 대칭으로 표시하고 공식 27×27 결합 문양을 추가했습니다. [팝업](../src/ui/MainPopup.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [엔드포인트](../src/net/Endpoints.cpp)
 
-**검증.** 경고 0건 Ninja 빌드, `ctest` 5개 스위트 전부 통과 (`test_core` 실데이터 캐시 81/81, `test_price_session` 11/11, `test_updater` 7/7, `test_presence` 8/8, `test_ui` 12/12).
+**검증.** 경고 0건 Ninja 빌드, `ctest` 6개 스위트 전부 통과 (`test_core` 실데이터 캐시 82/82, `test_price_session` 11/11, `test_updater` 7/7, `test_badge_assets` 6/6, `test_presence` 8/8, `test_ui` 13/13). 분열+총주교+포식자 장갑(`경악의 손바닥`)과 결합+복제 마법봉(`괴로운 나뭇가지`) 오프스크린 렌더링으로 양쪽 대칭 문양과 켜짐/꺼짐 표시를 확인했습니다.
 
-**남은 확인.** Windows 실기에서 PoE1(`Alt+D`) ↔ PoE2(`Alt+E`) 전환 시 단축키 재등록, 시작 트레이 안내 문구, 팝업 드래그 후 재시작 위치 복원.
+**남은 확인.** Windows 실기에서 PoE1(`Alt+D`) ↔ PoE2(`Alt+E`) 전환 시 단축키 재등록, 시작 트레이 안내 문구, 팝업 드래그 후 재시작 위치 복원, 헤더 문양 클릭 토글 확인.
 
 ### v0.0.57
 
