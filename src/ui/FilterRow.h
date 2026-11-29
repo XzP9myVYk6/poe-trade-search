@@ -73,6 +73,8 @@ public:
     OptDouble maxValue() const;
     QLineEdit* minEdit() const { return m_min; }
     QLineEdit* maxEdit() const { return m_max; }
+    void setLabelWidth(int w);      // 이름 칸 폭 (2열 배치에서 값 시작 위치 맞춤)
+    int naturalLabelWidth() const;  // 이름 글자 폭
 
 signals:
     void changed();

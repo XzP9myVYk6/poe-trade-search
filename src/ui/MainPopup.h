@@ -13,6 +13,7 @@
 
 class QCheckBox;
 class QFrame;
+class QGridLayout;
 class QComboBox;
 class QHBoxLayout;
 class QLabel;
@@ -82,7 +83,6 @@ public:
     QVector<QPair<QString, QString>> badgeIconSources() const;
     void setBadgeSymbol(const QString& symbol, const QString& path);
     void setBadgeIcon(const QString& staticId, const QString& path);
-    QVector<QPair<QString, QString>> influenceIconSources() const; // 영향 콤보 아이콘 (문양, 오브 정적 id)
 
 signals:
     void openTradeRequested();
@@ -128,6 +128,7 @@ private:
     void fitPriceColumns();
     void refreshCurrencyCombo(); // 화폐 콤보를 아이콘으로 (폭 줄이기)
     void fitRowsArea(); // 속성 줄 + 옵션 줄 높이에 맞춰 영역 크기
+    void relayoutPropRows(); // 보이는 속성 줄만 2열로 다시 배치 + 이름 폭 맞춤
     int filterViewportCap() const; // 화면 높이에서 옵션 영역 말고 나머지를 뺀 옵션 영역 최대 높이
     void fillLeagueCombo();
     int rangePct() const;
@@ -182,7 +183,6 @@ private:
     bool m_tangledChecked = false;
     bool m_fracturedChecked = false;
     bool m_synthesisedChecked = false;
-    void renderInfluenceIcons();
     void rebuildBadgeButtons(); // 아이템이 바뀔 때만 버튼을 다시 만듦
     void renderBadges();        // 켜짐/꺼짐, 아이콘, 폭만 갱신
     bool badgeOn(const Badge& b) const;
@@ -191,6 +191,9 @@ private:
     QLabel* m_info;
     ToggleLabel* m_all;
     QHBoxLayout* m_filterHeader;
+    QWidget* m_filterHeaderWidget; // 옵션 머리줄 (m_rowsLayout 안, 구분선 아래)
+    QLabel* m_minHeader;
+    QLabel* m_maxHeader;
 
     QScrollArea* m_scroll;
     struct PropWidgets {
@@ -199,7 +202,8 @@ private:
         PropRow* row = nullptr;
     };
     QVector<PropWidgets> m_props; // 아이템 속성 줄 (방어도/DPS/지도 속성 ...)
-    QWidget* m_propRows;          // 옵션 목록 위 속성 줄 묶음
+    QWidget* m_propRows;          // 옵션 목록 위 속성 줄 묶음 (2열)
+    QGridLayout* m_propGrid;
     QWidget* m_propSep;
     PropRow* m_rarityRow;
     PropRow* m_lvRow;
@@ -230,8 +234,7 @@ private:
     QComboBox* m_corrupt;
     QCheckBox* m_modifiable; // 수정 가능 (타락·복제 아님)
     QComboBox* m_mutated;
-    QComboBox* m_infl1;
-    QComboBox* m_infl2;
+    QVector<int> m_selectedInfluences; // 헤더 영향 배지로 켠 영향 (Keywords::influences() 인덱스, 아이템 순서)
     QComboBox* m_alt;
 
     QLabel* m_price; // 추정가 줄 (누르면 시세 조회)
