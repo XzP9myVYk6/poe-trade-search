@@ -112,8 +112,12 @@ void TradeClient::pump()
         start(m_queue.takeAt(readyIdx));
         return;
     }
-    if (minWait > 1500)
-        emit throttled(static_cast<int>((minWait + 999) / 1000));
+    if (minWait > 1500) {
+        const int sec = static_cast<int>((minWait + 999) / 1000);
+        emit throttled(sec);
+        if (m_throttleListener)
+            m_throttleListener(sec);
+    }
     m_timer.start(static_cast<int>(qMin<qint64>(minWait, 60 * 60 * 1000)));
 }
 
@@ -176,8 +180,7 @@ void TradeClient::search(Game g, Lang server, const QString& league, const QJson
 }
 
 void TradeClient::priceCheck(Game g, Lang server, const QString& league, const QJsonObject& query, int count,
-                             std::function<void(const PriceProgress&)> progress,
-                             std::function<void(const PriceProgress&, const QString&)> done, quint64 token)
+                             ProgressFn progress, PriceDoneFn done, quint64 token)
 {
     search(g, server, league, query, [this, g, server, count, progress, done, token](const SearchResult& sr) {
         auto all = std::make_shared<PriceProgress>();
@@ -193,8 +196,7 @@ void TradeClient::priceCheck(Game g, Lang server, const QString& league, const Q
 }
 
 void TradeClient::fetchFirstPricePage(Game g, Lang server, const std::shared_ptr<PriceProgress>& all,
-                                      std::function<void(const PriceProgress&)> progress,
-                                      std::function<void(const PriceProgress&, const QString&)> done, quint64 token)
+                                      ProgressFn progress, PriceDoneFn done, quint64 token)
 {
     if (all->fetched == all->requested) {
         done(*all, QString());
@@ -285,7 +287,7 @@ QVector<Listing> TradeClient::parseFetchListings(const QJsonArray& res)
 }
 
 void TradeClient::fetchListings(Game g, Lang server, const QString& searchId, const QStringList& ids,
-                                std::function<void(const QVector<Listing>&, const QString&)> done, quint64 token)
+                                ListingsFn done, quint64 token)
 {
     get(Policy::Fetch, endpoints::fetch(g, server, ids, searchId),
         [done](int, const QByteArray& body, const QString& error) {
@@ -303,7 +305,7 @@ void TradeClient::fetchListings(Game g, Lang server, const QString& searchId, co
 }
 
 void TradeClient::exchange(Game g, Lang server, const QString& league, const QString& have, const QString& want,
-                           std::function<void(const ExchangeResult&)> cb, quint64 token)
+                           ExchangeFn cb, quint64 token)
 {
     QJsonObject ex;
     ex.insert(QStringLiteral("status"), QJsonObject{{QStringLiteral("option"), QStringLiteral("online")}});

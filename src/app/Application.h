@@ -7,6 +7,7 @@
 #include "core/Keywords.h"
 #include "core/PriceEstimate.h"
 #include "core/TradeDb.h"
+#include "net/PriceSession.h"
 #include "net/TradeClient.h"
 #include "net/Updater.h"
 
@@ -17,7 +18,6 @@
 #include <functional>
 #include <memory>
 #include <optional>
-#include <variant>
 
 class QAction;
 class QMenu;
@@ -65,8 +65,7 @@ private:
     void openTrade();
     void priceCheck();
     void loadMoreListings();
-    void updateListingPageStatus(const QString& status = {});
-    void appendPriceListings(Game game, Lang server, const Rates& rates, const QVector<Listing>& listings);
+    void wirePriceSession();
     void copyPriceNote(const QString& note);
     void copyText(const QString& text, const QString& message);
     void openSettings();
@@ -77,10 +76,7 @@ private:
     void installUpdate();
     void applyDownloadedUpdate();
 
-    // 환율 (거래소 일괄 교환 API 로 계산, 30분 캐시 / 실패 시 60초 뒤 재시도)
-    static QString ratesKey(Game g, Lang server, const QString& league);
-    void ensureRates(Game g, Lang server, const QString& league, std::function<void()> then);
-    Rates ratesFor(Game g, Lang server, const QString& league) const;
+    // 환율은 PriceSession 이 가짐 (30분 캐시 / 실패 시 60초 뒤 재시도). 여기선 미리 받을 대상만 고름
     void prefetchRates();
 
     // 아이콘
@@ -130,28 +126,7 @@ private:
     bool m_updateNoticeShown = false; // 마지막 트레이 알림이 새 버전 알림
     QAction* m_updateAction = nullptr; // 트레이 "업데이트 확인/설치"
     QAction* m_elevatedRestartAction = nullptr;
-    // 같은 조건 재조회 캐시 (1분). 키 = 게임/서버/리그/개수/쿼리
-    struct CachedPrice {
-        qint64 at = 0;
-        std::variant<TradeClient::PriceProgress, TradeClient::ExchangeResult> result;
-    };
-    QHash<QString, CachedPrice> m_priceCache;
-    const CachedPrice* cachedPrice(const QString& key);
-    void checkExchangePrice(Game g, Lang server, const QString& league, const QString& pay, const QString& item,
-                            std::function<void(const TradeClient::ExchangeResult&)> done, quint64 token);
-    struct ListingPages {
-        Game game;
-        Lang server;
-        Rates rates;
-        TradeClient::SearchResult search;
-        int next = 0;
-        int loaded = 0;
-        int exchangeCount = -1; // 함께 조회한 교환 매물 수 (-1: 없음)
-        bool loading = false;
-    };
-    std::optional<ListingPages> m_listingPages;
-    quint64 m_priceFilterRevision = 0;
-    QTimer m_priceRefreshTimer;
+    PriceSession* m_price = nullptr; // 시세 조회 수명 전부 (환율, 1분 캐시, 페이지, 취소)
     QString m_newTag, m_newPage;
     QString m_downloadedZip;
     bool m_updateApplyPending = false;
@@ -178,18 +153,9 @@ private:
     bool m_warnedGameInputPrivileges = false;
     bool m_unsupportedWarned = false;
     Game m_lastGame = Game::Poe1;
-    quint64 m_priceToken = 0;
     quint64 m_openTradeToken = 0;
     quint64 m_popupSeq = 0;
     QPoint m_popupPos;
-
-    struct RateState {
-        Rates rates;
-        bool loading = false;
-        qint64 retryAfterMs = 0; // 실패/부분 실패 시 짧은 재시도 대기
-        QVector<std::function<void()>> waiters;
-    };
-    QHash<QString, RateState> m_rates; // "poe1|ko|League"
 };
 
 } // namespace pts

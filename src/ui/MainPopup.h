@@ -4,6 +4,7 @@
 #include "core/Config.h"
 #include "core/ItemParser.h"
 #include "core/SearchDefaults.h"
+#include "net/PriceSession.h"
 
 #include <QHash>
 #include <QPoint>
@@ -66,9 +67,10 @@ public:
     // 시세 표시
     void priceBusy(const QString& msg);   // 새 조회 시작 (표 비움)
     void priceStatus(const QString& msg); // 진행 문구만 바꿈
-    void priceColumns(const QStringList& headers, const QVector<int>& hidden = {});
-    void priceAddRow(const QStringList& cells, bool dim, int online, const QString& tooltip = QString(),
-                     double priceAmount = 0, const QString& priceCurrency = QString());
+    void priceColumns(const PriceColumns& cols = {});
+    void priceAddRow(const PriceRow& row);
+    // ×N 묶기 기준: 등록 시간(agoText)만 빼고 모든 칸 + 구분 + 반올림 전 가격·화폐
+    static QString priceGroupKey(const PriceRow& row);
     void priceDone(const QString& summary, const QString& count, const QString& tooltip = QString(),
                    double noteAmount = 0, const QString& noteCurrency = QString());
     void pricePageStatus(bool hasMore, int loaded, int total, const QString& status = {}, int exchangeCount = -1);

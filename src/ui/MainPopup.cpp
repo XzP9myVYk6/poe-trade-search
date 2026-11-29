@@ -1368,8 +1368,10 @@ void MainPopup::priceStatus(const QString& msg)
     setPriceText(msg);
 }
 
-void MainPopup::priceColumns(const QStringList& headers, const QVector<int>& hidden)
+void MainPopup::priceColumns(const PriceColumns& cols)
 {
+    const QStringList headers = PriceColumns::headers();
+    const QVector<int> hidden = cols.hidden();
     m_prices->setRowCount(0);
     m_lastRowKey.clear();
     m_prices->setColumnCount(headers.size());
@@ -1387,20 +1389,25 @@ void MainPopup::priceColumns(const QStringList& headers, const QVector<int>& hid
         m_prices->horizontalHeader()->setSectionResizeMode(lastVisible, QHeaderView::Stretch);
 }
 
-void MainPopup::priceAddRow(const QStringList& cells, bool dim, int online, const QString& tooltip,
-                            double priceAmount, const QString& priceCurrency)
+QString MainPopup::priceGroupKey(const PriceRow& row)
 {
+    return QStringList{row.isExchange ? QStringLiteral("x") : QStringLiteral("n"), row.kindText, row.priceText,
+                       row.conversionText, row.ilvlText, row.qualityText, row.dpsText, row.account,
+                       QString::number(row.amount, 'g', 12), row.currency}
+        .join(QLatin1Char('\x1f'));
+}
+
+void MainPopup::priceAddRow(const PriceRow& row)
+{
+    const QStringList cells = row.cells();
+    const bool dim = row.dim;
+    const int online = row.online;
+    const QString& tooltip = row.tooltip;
+    const double priceAmount = row.amount;
+    const QString& priceCurrency = row.currency;
     // 같은 판매자가 같은 가격으로 연달아 올린 건 한 줄로 묶고 "×N" (APT)
-    // 묶는 기준: 등록 시각(끝에서 두 번째 열)만 빼고 모든 열(구분 일반/교환 포함) + 반올림 전 가격·화폐
-    QString key;
-    if (!cells.isEmpty()) {
-        QStringList k = cells;
-        if (k.size() >= 3)
-            k.removeAt(k.size() - 2);
-        k << QString::number(priceAmount, 'g', 12) << priceCurrency;
-        key = k.join(QLatin1Char('\x1f'));
-    }
-    if (!cells.isEmpty() && !cells.last().isEmpty() && key == m_lastRowKey && m_prices->rowCount() > 0) {
+    const QString key = priceGroupKey(row);
+    if (!row.account.isEmpty() && key == m_lastRowKey && m_prices->rowCount() > 0) {
         ++m_lastRowCount;
         if (QTableWidgetItem* s = m_prices->item(m_prices->rowCount() - 1, m_prices->columnCount() - 1)) {
             QString t = s->text();
