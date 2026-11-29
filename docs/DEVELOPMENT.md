@@ -43,8 +43,9 @@ QT_QPA_PLATFORM=offscreen PTS_DATA_DIR=./data PTS_DEV_ITEM=tests/fixtures/poe1_k
 ## 구조
 
 ```
-src/core      파서(ItemParser), 거래소 DB/stat 인덱스(TradeDb), 쿼리(QueryBuilder), 설정, 자동 체크
-src/net       레이트 리밋 큐(TradeClient), 데이터 캐시(DataManager), 엔드포인트, 업데이터
+src/app       앱 연결(Application), 팝업 표시·포커스·Esc·바깥 클릭(PopupPresence)
+src/core      파서(ItemParser), 거래소 DB/stat 인덱스(TradeDb), 검색 편집·스냅샷(SearchDefaults), 단일 쿼리 조립(QueryBuilder), 설정, 자동 체크
+src/net       거래소 포트·레이트 리밋 큐(TradePort/TradeClient), 시세 조회 세션(PriceSession), 데이터 캐시(DataManager), 엔드포인트, 업데이터(Updater)
 src/platform  Windows: 포그라운드 감지 / SendInput / RegisterHotKey / WS_EX_NOACTIVATE (그 외 OS 는 스텁)
 src/ui        팝업, 옵션 행, 설정, 단축키 입력
 resources     parser.json (한/영 키워드, 아이템 종류 매핑, pseudo 매핑 등), 아이콘
@@ -105,8 +106,16 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ### v0.0.57
 
 - 소환장 등급 콤보의 "등급 이상 (넓게)"를 "등급 이상 +"로 줄였습니다 (사용자 요청). 일반 아이템 범위 콤보와 같이 꼬리표를 빼서 폭을 맞췄고, 뜻은 툴팁에 남겼습니다. [팝업](../src/ui/MainPopup.cpp)
+- 아키텍처 심화 (Orca 팀 3개 작업자 병렬 구현·통합): 런타임 동작·요청 수·캐시 정책은 유지하고 `Application.cpp`를 약 1,510줄에서 931줄로 줄였습니다.
+  - **시세 조회 세션 통합**: `TradePort` 이음매 뒤에 `PriceSession`을 두어 환율 선요청/대기자/60초 재시도, 1분 결과 캐시, 교환+일반 병합·요약 선택, 페이지 추가 조회, 5곳에 중복돼 있던 취소/초기화 규칙을 한곳으로 모았습니다. `MainPopup::priceAddRow`는 문자열 목록 대신 `PriceRow` 값 타입을 받아 `agoText`를 뺀 필드로 `×N` 묶기 키를 계산합니다. [TradePort](../src/net/TradePort.h) · [PriceSession](../src/net/PriceSession.cpp) · [팝업](../src/ui/MainPopup.cpp)
+  - **검색 필터 편집·스냅샷 통합**: 일반 값 범위(`applyRange`)와 소환장 등급(`applyWarrantTier`) 전이를 분리하고, `MainPopup`의 9개 개별 게터를 `SearchSnapshot` 하나로 통합해 `RequestContext` 중복 조립과 위젯 인덱스 2회 병합을 없앴습니다. [SearchDefaults](../src/core/SearchDefaults.cpp) · [팝업](../src/ui/MainPopup.cpp)
+  - **단일 쿼리 조립**: `makeRequest` + 55필드 중간 레코드 `SearchRequest` + `QueryBuilder::build` 체인을 `buildTradeQuery` 하나로 축약해 이름/베이스 전송 판정과 번역 폴백 불일치, 호출자별 DB 재선택, `pts_cli` 리그 누락을 해결했습니다. [QueryBuilder](../src/core/QueryBuilder.cpp) · [CLI](../tools/pts_cli.cpp)
+  - **팝업 표시·포커스 정책 통합**: 위치 계산, `WS_EX_NOACTIVATE`/활성화 전환, Esc 전역 단축키, 바깥 클릭 감시, 모달 후 복원(`afterModalClosed`)을 `PopupPresence`로 모으고 `StubPlatform` 테스트 훅으로 리눅스 테스트를 붙였습니다. [PopupPresence](../src/app/PopupPresence.cpp) · [StubPlatform](../src/platform/stub/StubPlatform.cpp)
+  - **업데이터 생명주기 통합**: 최신 릴리즈 추적, 구버전 zip 무효화, 중복 설치 방지, 팝업 열림 대기 재시도 상태 기계를 `Updater` 내부로 옮기고 주입 가능한 훅으로 네트워크 없이 테스트합니다. [Updater](../src/net/Updater.cpp)
 
-**검증.** 코어·UI 테스트가 통과했습니다 (UI 테스트 `warrantPopupControls`의 라벨 확인도 새 이름으로 바꿈).
+**검증.** 경고 0건으로 Ninja 빌드 후 `ctest` 5개 스위트 전부 통과 (`test_core` 81/81 실데이터 캐시 통과·스킵 0, `test_price_session` 11/11, `test_updater` 7/7, `test_presence` 7/7, `test_ui` 11/11), `pts_cli` 리그별 `split` 필터 출력 및 오프스크린 소환장 팝업 렌더링 확인.
+
+**남은 확인.** Windows MSVC CI 빌드 및 실기 확인(WinPlatform 포커스/Esc/바깥 클릭, 실제 업데이트 흐름).
 
 ### v0.0.56
 
