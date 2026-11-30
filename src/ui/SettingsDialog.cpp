@@ -153,6 +153,14 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     m_outsideClose = new QCheckBox(QStringLiteral("게임 화면을 누르면 창 닫기 ({Last} 단축키/트레이로 다시 열기)"), basic);
     m_outsideClose->setChecked(cfg.closeOnOutsideClick);
     f->addRow(m_outsideClose);
+    m_runAsAdmin = new QCheckBox(QStringLiteral("항상 관리자 권한으로 실행 (실행할 때마다 UAC 확인)"), basic);
+    m_runAsAdmin->setToolTip(QStringLiteral("게임이 관리자 권한으로 실행 중이면 단축키와 게임 화면 클릭 닫기가 동작하지 않습니다.\n"
+                                            "켜면 시작할 때 관리자 권한으로 다시 실행합니다. UAC 창에서 취소하면 일반 권한으로 계속 실행합니다."));
+    m_runAsAdmin->setChecked(cfg.runAsAdmin);
+#ifndef Q_OS_WIN
+    m_runAsAdmin->setVisible(false);
+#endif
+    f->addRow(m_runAsAdmin);
     m_unique = new QCheckBox(QStringLiteral("고유 아이템은 옵션 전부 체크"), basic);
     m_unique->setChecked(cfg.autoCheckUnique);
     f->addRow(m_unique);
@@ -400,6 +408,7 @@ Config SettingsDialog::result() const
     c.popupPosition = m_popupPos->currentData().toString();
     c.closeOnOutsideClick = m_outsideClose->isChecked();
     c.clipboardWatch = m_clipWatch->isChecked();
+    c.runAsAdmin = m_runAsAdmin->isChecked();
     c.searchAutoDelay = c.autoPriceCheck ? qMax(c.searchAutoDelay, 1) : 0;
     c.autoCheckUnique = m_unique->isChecked();
     c.autoSelectPseudo = m_pseudo->isChecked();

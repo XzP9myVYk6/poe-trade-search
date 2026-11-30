@@ -103,6 +103,15 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.61
+
+- 설정 기본 탭에 `항상 관리자 권한으로 실행` 체크박스(`run_as_admin`, 기본 꺼짐, Windows 전용)를 추가했습니다 (사용자 요청). 켜면 시작 시 중복 실행 잠금을 잡은 뒤 일반 권한이면 UAC를 거쳐 같은 데이터 폴더로 승격 재실행하고, UAC를 취소하면 일반 권한으로 계속 실행합니다. 설정에서 새로 켜면 바로 재실행합니다. 트레이 `관리자 권한으로 다시 실행`과 같은 경로(`Application::restartElevated`)를 씁니다. [시작 처리](../src/main.cpp) · [설정 창](../src/ui/SettingsDialog.cpp) · [트레이 동작](../src/app/Application.cpp)
+- `test_updater`의 고정 `qWait` 타이밍 검사를 `QTRY_*` 폴링으로 바꿔 Windows 타이머 해상도(15.6ms)·CI 지터로 인한 간헐 실패를 없앴습니다. [업데이터 테스트](../tests/test_updater.cpp)
+
+**검증.** Linux 경고 0건 빌드, `ctest` 6개 스위트 통과 (`test_core`에 `run_as_admin` 저장/복원 검사 추가). `test_updater` 일반 30회·전 코어 부하 30회 반복 실패 0건.
+
+**남은 확인.** Windows 실기: 체크 직후 UAC 승인/취소, 이미 실행 중일 때 UAC 없이 중복 실행 안내, 업데이트 후 재시작 시 UAC 1회.
+
 ### v0.0.60
 
 - 팝업 구분선(`hline`)을 Qt 기본 `QFrame::HLine + Sunken`(2px 밝은 베벨)에서 얇은 `1px` 플랫 라인(`#3a3a3a`)으로 낮추고, 옵션 목록 안의 인챈트(`enchant`) · 고정(`implicit`/`scourge`) · 일반 어픽스 경계에 한 단계 더 연한 `1px` 미세 구분선(`#2c2c2c`)을 추가했습니다 (사용자 요청). [팝업](../src/ui/MainPopup.cpp) · [UI 테스트](../tests/test_ui.cpp)

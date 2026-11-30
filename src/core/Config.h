@@ -58,6 +58,7 @@ struct Config {
     QString appUpdate = QStringLiteral("notify"); // 앱 업데이트: notify(알림만) / auto(자동 설치) / off
     int searchStatRange = 0;     // 옵션 최소값을 값의 N% 낮춰서 채움 (0 = 일치)
     bool collapseListings = true; // 시세 조회 시 계정별 묶기
+    bool runAsAdmin = false;      // 시작할 때 관리자 권한으로 다시 실행 (Windows, 매번 UAC 확인)
 
     QVector<Shortcut> shortcuts;
 

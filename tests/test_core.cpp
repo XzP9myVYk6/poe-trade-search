@@ -1588,10 +1588,13 @@ private slots:
         saved.popupPos = QPoint(320, 180);
         saved.game = QStringLiteral("poe2");
         saved.clipboardWatch = false;
+        QVERIFY(!saved.runAsAdmin); // 기본은 꺼짐 (켜면 실행마다 UAC 창)
+        saved.runAsAdmin = true;
         QCOMPARE(saved.runShortcutHint(), QStringLiteral("Alt+E"));
         QVERIFY(saved.save(pathSave));
         Config loaded;
         QVERIFY(loaded.load(pathSave));
+        QVERIFY(loaded.runAsAdmin);
         QCOMPARE(loaded.popupPosition, QStringLiteral("last"));
         QVERIFY(loaded.popupPos.has_value());
         QCOMPARE(*loaded.popupPos, QPoint(320, 180));

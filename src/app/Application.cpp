@@ -185,18 +185,8 @@ bool Application::start(QString* error)
     // 마지막 창 다시 열기는 트레이 아이콘 왼쪽 클릭 / {Last} 단축키로
     m_menu = new QMenu;
     m_menu->addAction(QStringLiteral("설정"), this, &Application::openSettings);
-    m_elevatedRestartAction = m_menu->addAction(QStringLiteral("관리자 권한으로 다시 실행"), this, [this]() {
-        m_elevatedRestartAction->setEnabled(false);
-        const QString args = QStringLiteral("--wait-shutdown --restart-data-dir \"%1\"").arg(QDir(m_dataDir).absolutePath());
-        QString error;
-        if (platform::startElevated(QCoreApplication::applicationFilePath(), args, &error)) {
-            qApp->quit();
-            return;
-        }
-        m_elevatedRestartAction->setEnabled(true);
-        if (!error.isEmpty())
-            notify(QStringLiteral("관리자 권한 재실행 실패 (Windows 오류 %1)").arg(error), QSystemTrayIcon::Warning);
-    });
+    m_elevatedRestartAction =
+        m_menu->addAction(QStringLiteral("관리자 권한으로 다시 실행"), this, &Application::restartElevated);
     m_elevatedRestartAction->setVisible(false);
     // 업데이트: 새 버전을 모르면 확인(있으면 바로 설치), 알면 설치
     m_updateAction = m_menu->addAction(m_updater->trayActionText());
@@ -873,9 +863,16 @@ void Application::openSettings()
     m_settingsDlg = nullptr;
     if (rc == QDialog::Accepted) {
         unregisterHotkeys();
+        const bool wasRunAsAdmin = m_cfg.runAsAdmin;
         m_cfg = dlg.result();
         saveConfig();
         applyConfig();
+        // 방금 켰으면 다음 실행까지 기다리지 않고 바로 관리자 권한으로 재실행
+        if (m_cfg.runAsAdmin && !wasRunAsAdmin && !platform::isAdministrator()) {
+            m_presence->afterModalClosed();
+            restartElevated();
+            return;
+        }
     }
     m_presence->afterModalClosed();
 }
@@ -940,6 +937,20 @@ void Application::restart()
                             {QStringLiteral("--wait-shutdown"), QStringLiteral("--restart-data-dir"),
                              QDir(m_dataDir).absolutePath()});
     qApp->quit();
+}
+
+void Application::restartElevated()
+{
+    m_elevatedRestartAction->setEnabled(false);
+    const QString args = QStringLiteral("--wait-shutdown --restart-data-dir \"%1\"").arg(QDir(m_dataDir).absolutePath());
+    QString error;
+    if (platform::startElevated(QCoreApplication::applicationFilePath(), args, &error)) {
+        qApp->quit();
+        return;
+    }
+    m_elevatedRestartAction->setEnabled(true);
+    if (!error.isEmpty())
+        notify(QStringLiteral("관리자 권한 재실행 실패 (Windows 오류 %1)").arg(error), QSystemTrayIcon::Warning);
 }
 
 void Application::notify(const QString& msg, QSystemTrayIcon::MessageIcon icon, bool keepUpdateNotice)

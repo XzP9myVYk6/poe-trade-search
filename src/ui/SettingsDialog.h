@@ -65,6 +65,7 @@ private:
     QComboBox* m_popupPos;
     QCheckBox* m_outsideClose;
     QCheckBox* m_clipWatch;
+    QCheckBox* m_runAsAdmin;
     QCheckBox* m_unique;
     QCheckBox* m_pseudo;
     QCheckBox* m_totalres;

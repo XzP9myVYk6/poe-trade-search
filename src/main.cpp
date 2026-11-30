@@ -3,10 +3,12 @@
 // Poe Trade Search (C++/Qt 포팅)
 // 원본: PoeTradeSearch by phiDelPark (https://github.com/phiDelPark/PoeTradeSearch), GPL-3.0
 #include "app/Application.h"
+#include "core/Config.h"
 #include "platform/Platform.h"
 
 #include <QApplication>
 #include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -69,6 +71,28 @@ QString pickDataDir()
     const QString app = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     QDir().mkpath(app);
     return app;
+}
+
+// 설정에서 "항상 관리자 권한으로 실행"을 켰으면 UAC 거쳐 승격된 새 프로세스를 띄움.
+// 띄웠으면 true (이 프로세스는 잠금 풀고 바로 종료). UAC 취소·실패면 false -> 일반 권한으로 계속
+bool relaunchElevatedIfConfigured(const QString& dataDir)
+{
+    if (pts::platform::isAdministrator())
+        return false;
+    const QString cfgPath = QDir(dataDir).filePath(QStringLiteral("Config.txt"));
+    if (!QFileInfo::exists(cfgPath))
+        return false;
+    pts::Config cfg;
+    if (!cfg.load(cfgPath) || !cfg.runAsAdmin)
+        return false;
+    // --wait-shutdown: 승격 프로세스가 뜰 때 이 프로세스가 아직 잠금을 쥐고 있을 수 있음
+    const QString args = QStringLiteral("--wait-shutdown --restart-data-dir \"%1\"").arg(QDir(dataDir).absolutePath());
+    QString error;
+    if (pts::platform::startElevated(QCoreApplication::applicationFilePath(), args, &error))
+        return true;
+    if (!error.isEmpty())
+        qWarning() << "elevated relaunch failed, Windows error" << error;
+    return false;
 }
 
 // 게임 글씨 색(파랑/노랑/주황 옵션 등)이 읽히도록 항상 어두운 테마.
@@ -134,6 +158,12 @@ int main(int argc, char** argv)
                                  waitShutdown ? QStringLiteral("이전 프로그램이 아직 종료되지 않았습니다.")
                                               : QStringLiteral("프로그램이 이미 실행 중입니다. 트레이 아이콘을 확인해 주세요."));
         return 1;
+    }
+    // 잠금을 잡은 뒤에 승격: 이미 실행 중이면 UAC 창 없이 위에서 끝남.
+    // 승격 프로세스는 --wait-shutdown 으로 이 프로세스가 잠금을 놓을 때까지 기다림
+    if (relaunchElevatedIfConfigured(dataDir)) {
+        lock.unlock();
+        return 0;
     }
 
     // 재실행 시 이전 인스턴스가 종료된 뒤 로그 열기

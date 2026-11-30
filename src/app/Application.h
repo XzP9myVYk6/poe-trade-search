@@ -92,6 +92,7 @@ private:
     void applyConfig();
     void saveConfig();
     void restart();
+    void restartElevated(); // UAC 거쳐 관리자 권한으로 재실행. 취소/실패면 그대로 계속 실행
     void notify(const QString& msg, QSystemTrayIcon::MessageIcon icon = QSystemTrayIcon::Information,
                 bool keepUpdateNotice = false);
     void showPopupMessage(const QString& title, const QString& msg);

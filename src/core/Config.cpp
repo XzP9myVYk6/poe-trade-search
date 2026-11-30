@@ -295,6 +295,7 @@ bool Config::load(const QString& path, QString* error)
         popupPos.reset();
     closeOnOutsideClick = b("close_on_outside_click", d.closeOnOutsideClick);
     clipboardWatch = b("clipboard_watch", d.clipboardWatch);
+    runAsAdmin = b("run_as_admin", d.runAsAdmin);
     appUpdate = s("app_update", d.appUpdate);
     if (appUpdate != QStringLiteral("auto") && appUpdate != QStringLiteral("off"))
         appUpdate = QStringLiteral("notify");
@@ -344,6 +345,7 @@ bool Config::save(const QString& path, QString* error) const
     }
     o.insert(QStringLiteral("close_on_outside_click"), closeOnOutsideClick);
     o.insert(QStringLiteral("clipboard_watch"), clipboardWatch);
+    o.insert(QStringLiteral("run_as_admin"), runAsAdmin);
     o.insert(QStringLiteral("app_update"), appUpdate);
     o.insert(QStringLiteral("search_list_count"), searchListCount);
     o.insert(QStringLiteral("search_stat_range"), searchStatRange);
