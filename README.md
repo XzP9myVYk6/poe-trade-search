@@ -3,6 +3,18 @@
 Path of Exile 아이템 위에서 PoE1은 Alt+D, PoE2는 Alt+E(또는 Ctrl+C)를 누르면 팝업을 띄워 시세를 바로 보여 주는 Windows 도구입니다.
 [phiDelPark/PoeTradeSearch](https://github.com/phiDelPark/PoeTradeSearch)를 C++ / Qt 6로 다시 만들었습니다.
 
+## 스크린샷
+
+### 시세 검색 팝업
+
+<img src="docs/images/search-popup.png" alt="시세 검색 팝업" width="560" />
+
+### 설정 창
+
+| 기본 설정 | 단축키 (PoE1 / PoE2 분리) |
+| :---: | :---: |
+| <img src="docs/images/settings-basic.png" alt="기본 설정" width="380" /> | <img src="docs/images/settings-shortcuts.png" alt="단축키 설정" width="380" /> |
+
 ## 기능
 
 - PoE1 / PoE2, 한국어(카카오) / 영어(글로벌) 클라이언트를 지원합니다.

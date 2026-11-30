@@ -958,6 +958,72 @@ private slots:
         QVERIFY(nameLabel != nullptr);
         QVERIFY(icon->geometry().right() < nameLabel->geometry().left());
     }
+
+    // 메인 구분선은 1px 플랫 라인, 인챈트/고정/일반 옵션 경계에는 연한 1px 서브 구분선이 들어가고 아이템 전환 시 정리됨
+    void thinDividersAndModGroupSeparators()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        Config cfg = Config::defaults();
+
+        auto makeMod = [](const QString& text, const QString& modType) {
+            ParsedMod m;
+            m.raw = text;
+            m.text = text;
+            m.modType = modType;
+            ModCandidate c;
+            c.group = modType.isEmpty() ? QStringLiteral("explicit") : modType;
+            c.label = c.group;
+            c.id = c.group + QStringLiteral(".stat_1");
+            m.cands.push_back(c);
+            m.selected = 0;
+            return m;
+        };
+
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.rawName = QStringLiteral("괴로운 나뭇가지");
+        it.rawType = QStringLiteral("부여된 마법봉");
+        it.type = it.rawType;
+        it.itemLevel = 87;
+        it.mods.push_back(makeMod(QStringLiteral("퀄리티 8%당 공격 속도 1% 증가"), QStringLiteral("enchant")));
+        it.mods.push_back(makeMod(QStringLiteral("공격 속도 8% 증가"), QStringLiteral("implicit")));
+        it.mods.push_back(makeMod(QStringLiteral("지능 16당 주문 피해 1% 증가"), QStringLiteral("implicit")));
+        it.mods.push_back(makeMod(QStringLiteral("주문 피해 109% 증가"), QStringLiteral("explicit")));
+        it.mods.push_back(makeMod(QStringLiteral("힘 및 지능 +24"), QStringLiteral("crafted")));
+
+        popup.showItem(it, &gdb, cfg, Lang::Ko);
+
+        auto* propSep = popup.findChild<QFrame*>(QStringLiteral("propSep"));
+        auto* miscSep = popup.findChild<QFrame*>(QStringLiteral("miscSep"));
+        QVERIFY(propSep != nullptr);
+        QVERIFY(miscSep != nullptr);
+        QCOMPARE(propSep->frameShape(), QFrame::NoFrame);
+        QCOMPARE(miscSep->frameShape(), QFrame::NoFrame);
+        QCOMPARE(propSep->maximumHeight(), 1);
+        QCOMPARE(miscSep->maximumHeight(), 1);
+
+        // enchant -> implicit (1), implicit -> explicit/crafted (1) = 총 2개 서브 구분선
+        const auto seps = popup.findChildren<QFrame*>(QStringLiteral("modGroupSep"));
+        QCOMPARE(seps.size(), 2);
+        for (QFrame* s : seps) {
+            QCOMPARE(s->frameShape(), QFrame::NoFrame);
+            QCOMPARE(s->maximumHeight(), 1);
+        }
+
+        // 고정/인챈트가 없는 일반 아이템으로 전환하면 서브 구분선도 전부 제거돼야 함
+        ParsedItem plain = it;
+        plain.mods.clear();
+        plain.mods.push_back(makeMod(QStringLiteral("생명력 최대치 +100"), QStringLiteral("explicit")));
+        plain.mods.push_back(makeMod(QStringLiteral("화염 저항 +40%"), QStringLiteral("crafted")));
+        popup.showItem(plain, &gdb, cfg, Lang::Ko);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(popup.findChildren<QFrame*>(QStringLiteral("modGroupSep")).size(), 0);
+    }
 };
 
 QTEST_MAIN(TestAppFixes)

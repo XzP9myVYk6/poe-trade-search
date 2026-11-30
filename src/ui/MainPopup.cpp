@@ -110,11 +110,12 @@ QString num(double v)
     return QString::number(v, 'f', 1).remove(QRegularExpression(QStringLiteral("\\.0$")));
 }
 
-QFrame* hline(QWidget* parent)
+QFrame* hline(QWidget* parent, const QString& color = QStringLiteral("#3a3a3a"))
 {
     auto* f = new QFrame(parent);
-    f->setFrameShape(QFrame::HLine);
-    f->setFrameShadow(QFrame::Sunken);
+    f->setFrameShape(QFrame::NoFrame);
+    f->setFixedHeight(1);
+    f->setStyleSheet(QStringLiteral("background:%1; border:none;").arg(color));
     return f;
 }
 
@@ -327,7 +328,9 @@ void MainPopup::buildUi()
     scroll->viewport()->installEventFilter(this);
     p1->addWidget(scroll, 1);
 
-    p1->addWidget(hline(page1));
+    QFrame* miscSep = hline(page1);
+    miscSep->setObjectName(QStringLiteral("miscSep"));
+    p1->addWidget(miscSep);
 
     // ---- 아이템 속성 줄 (PoE Overlay 처럼 옵션 목록 위에 한 줄씩, 옵션 줄과 같은 최소/최대 열)
     //  레어도 / 아이템 레벨(젬 레벨, 지도 등급) / 퀄리티 / 홈 / 링크 / 방어도·DPS·지도 속성
@@ -390,6 +393,7 @@ void MainPopup::buildUi()
     }
     m_rowsLayout->insertWidget(0, m_propRows);
     m_propSep = hline(m_rowsBox);
+    m_propSep->setObjectName(QStringLiteral("propSep"));
     m_rowsLayout->insertWidget(1, m_propSep);
 
     // 옵션 머리줄: 구분선 아래, 옵션 줄 바로 위 (옵션 줄과 같은 레이아웃이라 여백/폭이 똑같음)
@@ -667,6 +671,11 @@ void MainPopup::clearRows()
         r->deleteLater();
     }
     m_rows.clear();
+    for (QWidget* sep : m_rowSeps) {
+        m_rowsLayout->removeWidget(sep);
+        sep->deleteLater();
+    }
+    m_rowSeps.clear();
 }
 
 void MainPopup::markStale()
@@ -1083,8 +1092,9 @@ void MainPopup::fitRowsArea()
             continue;
         // 레이아웃은 최소 높이 아래로 못 줄이므로 heightForWidth 가 더 작아도 최소 높이를 씀 (안 그러면 늘 스크롤바)
         const int rowHeight = x == m_propRows ? propHeight
-                            : qMax(x->hasHeightForWidth() ? x->heightForWidth(w) : x->sizeHint().height(),
-                                   x->minimumSizeHint().height());
+                            : qMax(x->minimumHeight(),
+                                   qMax(x->hasHeightForWidth() ? x->heightForWidth(w) : x->sizeHint().height(),
+                                        x->minimumSizeHint().height()));
         h += rowHeight + m_rowsLayout->spacing();
     }
     const bool hasRows = h > 0;
@@ -1146,7 +1156,23 @@ void MainPopup::renderRows()
     clearRows();
     bool canSelectAll = false;
     const bool cluster = m_item.category == QStringLiteral("jewel.cluster");
+    auto modGroup = [](const ParsedMod& m) -> int {
+        if (m.modType == QStringLiteral("enchant"))
+            return 0;
+        if (m.modType == QStringLiteral("implicit") || m.modType == QStringLiteral("scourge"))
+            return 1;
+        return 2;
+    };
+    int prevGroup = -1;
     for (int i = 0; i < m_item.mods.size(); ++i) {
+        const int grp = modGroup(m_item.mods[i]);
+        if (prevGroup >= 0 && prevGroup != grp) {
+            QFrame* sep = hline(m_rowsBox, QStringLiteral("#2c2c2c"));
+            sep->setObjectName(QStringLiteral("modGroupSep"));
+            m_rowsLayout->insertWidget(m_rowsLayout->count() - 2, sep);
+            m_rowSeps.push_back(sep);
+        }
+        prevGroup = grp;
         auto* r = new FilterRow(m_rowsBox);
         r->setMod(m_item.mods[i], cluster);
         canSelectAll |= r->isPlain() && r->isCheckable();

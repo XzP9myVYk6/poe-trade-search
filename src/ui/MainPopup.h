@@ -217,6 +217,7 @@ private:
     QWidget* m_rowsBox;
     QVBoxLayout* m_rowsLayout;
     QVector<FilterRow*> m_rows;
+    QVector<QWidget*> m_rowSeps;
     QLabel* m_detail;
 
 

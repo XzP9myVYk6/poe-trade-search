@@ -103,6 +103,13 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.60 (미릴리즈)
+
+- 팝업 구분선(`hline`)을 Qt 기본 `QFrame::HLine + Sunken`(2px 밝은 베벨)에서 얇은 `1px` 플랫 라인(`#3a3a3a`)으로 낮추고, 옵션 목록 안의 인챈트(`enchant`) · 고정(`implicit`/`scourge`) · 일반 어픽스 경계에 한 단계 더 연한 `1px` 미세 구분선(`#2c2c2c`)을 추가했습니다 (사용자 요청). [팝업](../src/ui/MainPopup.cpp) · [UI 테스트](../tests/test_ui.cpp)
+- [README.md](../README.md)에 시세 검색 팝업(`docs/images/search-popup.png`)과 설정 창 기본/단축키 탭(`docs/images/settings-basic.png`, `docs/images/settings-shortcuts.png`) 스크린샷을 추가했습니다.
+
+**검증.** 경고 0건 Ninja 빌드, `ctest` 6개 스위트 전부 통과 (`test_ui` 18/18, 신규 `thinDividersAndModGroupSeparators` 통과).
+
 ### v0.0.59
 
 - 아이템 속성 영역(`m_propRows`)을 2열 그리드로 재구성하고, 보이는 속성의 라벨 폭을 균일하게 맞춰(`qBound(48, max+8, 96)`) 양쪽 열 값의 시작 위치를 수직으로 통일했습니다 (사용자 요청, Orca 팀 3인 병렬 구현·검증). `아이템 희귀도 | 복제/분열`, `아이템 레벨 | 퀄리티`, `홈 | 링크`, `방어도 | 회피`, `수량 | 희귀도` 등이 자연스럽게 짝을 이루며 `옵션·전체·최소·최대` 헤더를 구분선 아래 옵션 목록 바로 위로 옮겨 2열(최소/최대 placeholder)과 1열 옵션 영역을 깔끔하게 구분했습니다. [옵션 줄](../src/ui/FilterRow.cpp) · [팝업](../src/ui/MainPopup.cpp)
