@@ -102,7 +102,7 @@ private slots:
 
         Updater::Hooks hooks;
         hooks.dataDir = QStringLiteral("/tmp/pts-data");
-        hooks.applyDeferMs = 40;
+        hooks.applyDeferMs = 120;
         hooks.canSelfInstall = [](QString*) { return true; };
         hooks.isSafeToApply = [&]() {
             ++safeChecks;
@@ -134,15 +134,15 @@ private slots:
         QCOMPARE(safeChecks, checksAfterFirst + 3);
         QVERIFY(updater.applyPending());
 
-        // 한 번의 지연 주기가 돌 때 타이머는 딱 한 번만 발화해야 함
+        // 한 번의 지연 주기가 돌 때 타이머는 딱 한 번만 발화해야 함 (Windows 15.6ms 타이머 해상도·CI 지터에도 흔들리지 않게 대기)
         const int checksBeforeTick = safeChecks;
-        QTest::qWait(55);
+        QTRY_VERIFY_WITH_TIMEOUT(safeChecks > checksBeforeTick, 1500);
         QCOMPARE(safeChecks, checksBeforeTick + 1);
         QCOMPARE(installCalls, 0);
 
         // 이제 안전해지면 단 한 번만 설치 & 종료 요청
         safe = true;
-        QTRY_COMPARE_WITH_TIMEOUT(installCalls, 1, 300);
+        QTRY_COMPARE_WITH_TIMEOUT(installCalls, 1, 1500);
         QCOMPARE(quitCalls, 1);
         QVERIFY(updater.applying());
         QVERIFY(!updater.applyPending());
@@ -150,7 +150,7 @@ private slots:
         // 이미 applying 상태에서는 다시 호출해도 이중 설치 금지 (v0.0.48)
         updater.installUpdate();
         updater.checkForUpdate(true);
-        QTest::qWait(60);
+        QTest::qWait(150);
         QCOMPARE(installCalls, 1);
         QCOMPARE(quitCalls, 1);
     }
@@ -206,15 +206,19 @@ private slots:
     {
         const Updater::Release rel = makeRelease(QStringLiteral("v2.0.0"));
         bool safe = false;
+        int safeChecks = 0;
         QString installedZip;
         QString installedDataDir;
         int quitCalls = 0;
 
         Updater::Hooks hooks;
         hooks.dataDir = QStringLiteral("/custom/data");
-        hooks.applyDeferMs = 25;
+        hooks.applyDeferMs = 50;
         hooks.canSelfInstall = [](QString*) { return true; };
-        hooks.isSafeToApply = [&]() { return safe; };
+        hooks.isSafeToApply = [&]() {
+            ++safeChecks;
+            return safe;
+        };
         hooks.check = [&](auto cb) { cb(&rel, QString()); };
         hooks.download = [&](const Updater::Release& r, auto cb) {
             cb(QStringLiteral("/tmp/%1.zip").arg(r.tag), QString());
@@ -234,13 +238,13 @@ private slots:
         QCOMPARE(quitCalls, 0);
 
         // 한 번 이상 지연 확인을 거쳐도 safe==false 면 대기
-        QTest::qWait(40);
+        QTRY_VERIFY_WITH_TIMEOUT(safeChecks >= 2, 1500);
         QVERIFY(updater.applyPending());
         QCOMPARE(quitCalls, 0);
 
         // safe==true 전환 직후 설치 & 종료 요청 발생
         safe = true;
-        QTRY_COMPARE_WITH_TIMEOUT(quitCalls, 1, 300);
+        QTRY_COMPARE_WITH_TIMEOUT(quitCalls, 1, 1500);
         QCOMPARE(installedZip, QStringLiteral("/tmp/v2.0.0.zip"));
         QCOMPARE(installedDataDir, QStringLiteral("/custom/data"));
         QVERIFY(updater.applying());
