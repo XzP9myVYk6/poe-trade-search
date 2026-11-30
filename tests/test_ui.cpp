@@ -16,6 +16,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QGridLayout>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLayout>
 #include <QMouseEvent>
@@ -142,6 +145,13 @@ private slots:
         const QString koDir = dm.cacheDir(Game::Poe1, Lang::Ko);
         QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("meta.json"))));
         QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("matchers.ndjson"))));
+        // 고유 그림(APT/EE2 en/items.ndjson)은 영문 폴더에만
+        const QString enDir = dm.cacheDir(Game::Poe1, Lang::En);
+        QVERIFY(QFileInfo::exists(QDir(enDir).filePath(QStringLiteral("unique-art.ndjson"))));
+        QVERIFY(!QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("unique-art.ndjson"))));
+        QCOMPARE(DataManager::uniqueArtUrl(Game::Poe1).toString(),
+                 QStringLiteral("https://raw.githubusercontent.com/SnosMe/awakened-poe-trade/master/renderer/public/data/en/items.ndjson"));
+        QVERIFY(DataManager::uniqueArtUrl(Game::Poe2).toString().contains(QStringLiteral("Kvan7/Exiled-Exchange-2")));
 
         // 매 실행(0일) 30분 쿨다운 검증
         const QDateTime updated = dm.updatedAt(Game::Poe1);
@@ -178,6 +188,7 @@ private slots:
                  QStringLiteral("NewLeague"));
         QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("stats.json"))));
         QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("matchers.ndjson"))));
+        QVERIFY(QFileInfo::exists(QDir(enDir).filePath(QStringLiteral("unique-art.ndjson")))); // 304 그림도 유지
 
         // 4) force=true(수동 갱신)는 조건부 헤더를 보내지 않고 새로 내려받음
         seenHeaders.clear();
@@ -1118,6 +1129,173 @@ private slots:
         popup.showItem(plain, &gdb, cfg, Lang::Ko);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QCOMPARE(popup.findChildren<QFrame*>(QStringLiteral("modGroupSep")).size(), 0);
+    }
+
+    // 미감정 고유: 후보를 고를 때까지 매물 표 대신 후보 그리드, 고르면 이름 + 미확인 매물로 조회
+    void unidentifiedUniquePicker()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        // 거래소 items 형식 최소 데이터: 가죽 허리띠 고유 5개, 금 반지 고유 1개, 코발트색 주얼 고유 30개
+        QJsonArray entries;
+        auto add = [&](const QString& type, const QString& name) {
+            QJsonObject e{{QStringLiteral("type"), type}};
+            if (!name.isEmpty()) {
+                e.insert(QStringLiteral("name"), name);
+                e.insert(QStringLiteral("flags"), QJsonObject{{QStringLiteral("unique"), true}});
+            }
+            entries.append(e);
+        };
+        add(QStringLiteral("Leather Belt"), {});
+        for (const char* n : {"Headhunter", "Gluttony", "Wurm's Molt", "Bear's Girdle", "Headhunter"})
+            add(QStringLiteral("Leather Belt"), QString::fromLatin1(n));
+        add(QStringLiteral("Gold Ring"), {});
+        add(QStringLiteral("Gold Ring"), QStringLiteral("Only One"));
+        add(QStringLiteral("Cobalt Jewel"), {});
+        for (int i = 1; i <= 30; ++i)
+            add(QStringLiteral("Cobalt Jewel"), QStringLiteral("Jewel %1").arg(i));
+        const QJsonObject items{{QStringLiteral("result"),
+                                 QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("accessory")},
+                                                        {QStringLiteral("entries"), entries}}}}};
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("items.json")), QJsonDocument(items).toJson()));
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")),
+                               QByteArrayLiteral("{\"result\":[{\"id\":\"explicit\",\"label\":\"Explicit\",\"entries\":"
+                                                 "[{\"id\":\"explicit.stat_1\",\"text\":\"# to maximum Life\"}]}]}")));
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("art.ndjson")),
+                               QByteArrayLiteral("{\"refName\":\"Leather Belt\",\"namespace\":\"ITEM\",\"w\":2}\n"
+                                                 "{\"refName\":\"Cobalt Jewel\",\"namespace\":\"ITEM\"}\n"
+                                                 "{\"refName\":\"Gluttony\",\"namespace\":\"UNIQUE\",\"unique\":{\"base\":\"Leather Belt\"},"
+                                                 "\"icon\":\"https://x/Gluttony.png\"}\n")));
+        GameDb gdb;
+        QString err;
+        QVERIFY2(gdb[Lang::En].load(tmp.path(), &err), qPrintable(err));
+        QVERIFY(gdb.art.load(tmp.filePath(QStringLiteral("art.ndjson"))));
+
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::En;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("unique");
+        it.rarityText = QStringLiteral("Unique");
+        it.rarityFilter = QStringLiteral("unique");
+        it.type = it.rawType = it.rawName = QStringLiteral("Leather Belt");
+        it.unidentified = true;
+        it.itemLevel = 84;
+
+        MainPopup popup(m_kw);
+        Config cfg = Config::defaults();
+        QSignalSpy checks(&popup, &MainPopup::priceCheckRequested);
+        popup.showItem(it, &gdb, cfg, Lang::En);
+        popup.fitToAvailableHeight(1000);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        QCoreApplication::processEvents();
+
+        auto* pick = popup.findChild<QWidget*>(QStringLiteral("uniquePick"));
+        auto* table = popup.findChild<QTableWidget*>();
+        QVERIFY(pick && table);
+        QVERIFY(popup.awaitingUniquePick());
+        QVERIFY(pick->isVisible());
+        QVERIFY(!table->isVisible());
+        QList<QPushButton*> tiles = pick->findChildren<QPushButton*>(QStringLiteral("uniquePickTile"));
+        QCOMPARE(tiles.size(), 4); // 같은 이름(Headhunter 두 번)은 하나만
+        const QStringList urls = popup.uniquePickIconUrls();
+        QCOMPARE(urls.size(), 4);
+        QCOMPARE(urls[1], QStringLiteral("https://x/Gluttony.png"));
+        QVERIFY(urls[0].isEmpty()); // 그림이 없어도 이름으로 고를 수 있음
+        // 고르기 전: 이름 없이 미확인 매물만
+        SearchSnapshot snap = popup.searchSnapshot();
+        QVERIFY(snap.item.name.isEmpty());
+        QVERIFY(snap.state.unidentified);
+
+        // 그림: 세대가 다르면 버림
+        const QString png = tmp.filePath(QStringLiteral("g.png"));
+        QPixmap pm(78, 39);
+        pm.fill(Qt::darkYellow);
+        QVERIFY(pm.save(png));
+        popup.setUniquePickIcon(popup.uniquePickGeneration() - 1, 1, png);
+        QList<QLabel*> tileIcons;
+        for (QLabel* l : tiles[1]->findChildren<QLabel*>()) {
+            if (l->text().isEmpty())
+                tileIcons << l;
+        }
+        QCOMPARE(tileIcons.size(), 1);
+        QVERIFY(tileIcons.first()->pixmap().isNull());
+        popup.setUniquePickIcon(popup.uniquePickGeneration(), 1, png);
+        QVERIFY(!tileIcons.first()->pixmap().isNull());
+        QCOMPARE(tileIcons.first()->size(), QSize(56, 28)); // 2x1 베이스
+
+        // 고르면 이름 + 미확인 매물로 한 번 조회, 매물 표로 돌아옴
+        QTest::mouseClick(tiles[1], Qt::LeftButton);
+        QCOMPARE(checks.count(), 1);
+        QVERIFY(!popup.awaitingUniquePick());
+        QCoreApplication::processEvents();
+        QVERIFY(!pick->isVisible());
+        QVERIFY(table->isVisible());
+        auto* header = popup.findChild<QLabel*>(QStringLiteral("itemIcon"));
+        QVERIFY(header && header->isVisible()); // 고른 고유 그림을 헤더에
+        snap = popup.searchSnapshot();
+        QCOMPARE(snap.item.name, QStringLiteral("Gluttony"));
+        QCOMPARE(popup.parsedItem().name, QStringLiteral("Gluttony"));
+        RequestContext ctx;
+        ctx.server = Lang::En;
+        const QJsonObject q = buildTradeQuery(snap.item, snap.state, m_kw, &gdb, ctx).query.value(QStringLiteral("query")).toObject();
+        QCOMPARE(q.value(QStringLiteral("name")).toString(), QStringLiteral("Gluttony"));
+        QCOMPARE(q.value(QStringLiteral("type")).toString(), QStringLiteral("Leather Belt"));
+        QCOMPARE(q.value(QStringLiteral("filters")).toObject().value(QStringLiteral("misc_filters")).toObject()
+                     .value(QStringLiteral("filters")).toObject().value(QStringLiteral("identified")).toObject()
+                     .value(QStringLiteral("option")).toString(),
+                 QStringLiteral("false"));
+        QPushButton* repick = nullptr;
+        for (QPushButton* b : popup.findChildren<QPushButton*>()) {
+            if (b->text() == QStringLiteral("다시 고르기"))
+                repick = b;
+        }
+        QVERIFY(repick && repick->isVisible());
+
+        // 다시 고르기: 이름을 비우고 그리드로, 조회는 안 함
+        QTest::mouseClick(repick, Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY(popup.awaitingUniquePick());
+        QVERIFY(pick->isVisible());
+        QVERIFY(!table->isVisible());
+        QVERIFY(popup.searchSnapshot().item.name.isEmpty());
+        QCOMPARE(checks.count(), 1);
+
+        // 후보가 하나뿐이면 바로 그 이름 (그리드 없음)
+        ParsedItem ring = it;
+        ring.type = ring.rawType = ring.rawName = QStringLiteral("Gold Ring");
+        popup.showItem(ring, &gdb, cfg, Lang::En);
+        QCoreApplication::processEvents();
+        QVERIFY(!popup.awaitingUniquePick());
+        QVERIFY(!pick->isVisible());
+        QVERIFY(!repick->isVisible());
+        QCOMPARE(popup.searchSnapshot().item.name, QStringLiteral("Only One"));
+        QVERIFY(popup.uniquePickIconUrls().isEmpty());
+
+        // 후보가 많으면 4열(1칸 그림) + 높이 상한 안에서 스크롤
+        ParsedItem jewel = it;
+        jewel.isGear = false;
+        jewel.isJewel = true;
+        jewel.type = jewel.rawType = jewel.rawName = QStringLiteral("Cobalt Jewel");
+        popup.showItem(jewel, &gdb, cfg, Lang::En);
+        popup.fitToAvailableHeight(1000);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCoreApplication::processEvents();
+        QVERIFY(popup.awaitingUniquePick());
+        tiles = pick->findChildren<QPushButton*>(QStringLiteral("uniquePickTile"));
+        QCOMPARE(tiles.size(), 30);
+        auto* grid = qobject_cast<QGridLayout*>(tiles.first()->parentWidget()->layout());
+        QVERIFY(grid);
+        int row = -1, col = -1, rs = 0, cs = 0;
+        grid->getItemPosition(grid->indexOf(tiles.last()), &row, &col, &rs, &cs);
+        QCOMPARE(row, 29 / 4);
+        QCOMPARE(col, 29 % 4);
+        auto* scroll = pick->findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        QVERIFY2(scroll->height() <= 300, qPrintable(QString::number(scroll->height())));
+        QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
+        QVERIFY(popup.height() <= 1000);
     }
 };
 

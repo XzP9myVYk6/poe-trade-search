@@ -4,9 +4,12 @@
 #include "core/ItemParser.h"
 #include "core/QueryBuilder.h"
 
+#include <QPoint>
+
 namespace pts {
 
 class TradeDb;
+struct GameDb;
 
 // 옵션 줄 말고 아래쪽 필터들의 UI 편집 상태 (옵션 줄은 ParsedItem::mods 를 직접 고침)
 // 아이템 속성 필터 (방어도/회피/DPS ...). key = 거래소 필터 id
@@ -50,6 +53,7 @@ struct ItemFilterState {
     bool fractured = false; // 분열된 매물만 (분열 아이템 헤더 문양 클릭 시 켬)
     bool notFractured = false; // 분열된 매물 제외 (분열 안 된 고유 제외 장비 기본 켬)
     bool modifiable = false;   // 수정 가능: 타락·복제 안 된 매물만. 켜면 타락/복제 선택보다 우선
+    bool unidentified = false; // 미확인 매물만 (identified=false). 미감정 고유 기본 켬
     MinFilterState emptyPrefixes, emptySuffixes;
 };
 
@@ -83,6 +87,16 @@ struct SearchSnapshot {
 
     RequestContext requestContext(const QString& league, bool forBrowser) const;
 };
+
+// 미감정 고유: 클립보드에 고유 이름이 없어서 같은 베이스 고유 중 하나를 사람이 골라야 함
+struct UniqueCandidate {
+    QString name;  // 아이템 언어 고유 이름 (검색에 그대로 씀)
+    QString icon;  // 그림 URL (APT/EE2 데이터에 없으면 빈 문자열)
+    QPoint cells;  // 베이스 인벤토리 칸 수 (모르면 0, 0)
+};
+bool needsUniquePick(const ParsedItem& it);
+// 거래소 items 데이터 기준 (APT/EE2 목록은 빠진 고유가 있음). 같은 이름은 하나만, 데이터 순서 그대로
+QVector<UniqueCandidate> unidentifiedUniqueCandidates(const ParsedItem& it, const GameDb& gdb);
 
 // 용병 소환장을 영문 게임 문구로 (영문 용병 가격 사이트에 붙여 넣기용). 용병 이름과 설명은 번역할 수 없어 뺌.
 // 빌드나 기술을 영문 데이터에서 못 찾으면 빈 문자열

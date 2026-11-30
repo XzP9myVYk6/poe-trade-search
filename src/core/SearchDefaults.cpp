@@ -2,6 +2,7 @@
 #include "core/SearchDefaults.h"
 
 #include <QRegularExpression>
+#include <QSet>
 
 #include <cmath>
 
@@ -54,6 +55,8 @@ ItemFilterState defaultFilterState(const ParsedItem& it)
     // 분열 안 된 장비는 분열된 매물(제작 베이스라 비쌈)을 빼야 시세가 맞음
     s.notFractured = (it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured;
     s.rarity = it.rarityFilter;
+    // 미감정 고유는 미감정 매물끼리 비교 (감정된 매물은 롤에 따라 값이 크게 다름)
+    s.unidentified = it.unidentified && it.rarityId == QStringLiteral("unique");
     s.useName = !it.byCategory; // auto_select_bytype 대상이면 처음부터 유형 검색
     s.useType = !it.byCategory;
     s.influences = it.influences;
@@ -72,6 +75,43 @@ ItemFilterState defaultFilterState(const ParsedItem& it)
     if (it.emptySuffixes > 0)
         s.emptySuffixes.min = it.emptySuffixes;
     return s;
+}
+
+bool needsUniquePick(const ParsedItem& it)
+{
+    return it.unidentified && it.rarityId == QStringLiteral("unique") && it.name.isEmpty() && !it.type.isEmpty() &&
+           !it.isWarrant;
+}
+
+QVector<UniqueCandidate> unidentifiedUniqueCandidates(const ParsedItem& it, const GameDb& gdb)
+{
+    QVector<UniqueCandidate> out;
+    if (!needsUniquePick(it) || !gdb.loaded(it.lang))
+        return out;
+    const TradeDb& db = gdb[it.lang];
+    // 그림 데이터는 영문 이름 기준이라 한국어 아이템은 영문 베이스/이름으로 바꿔서 찾음
+    const bool english = it.lang == Lang::En;
+    QString enBase = it.type, ignored;
+    if (!english && !gdb.translateItem(it.lang, Lang::En, it.type, QString(), &enBase, &ignored))
+        enBase.clear();
+    const QPoint cells = enBase.isEmpty() ? QPoint() : gdb.art.baseCells(enBase);
+    QSet<QString> seen;
+    for (int i : db.itemsByType(it.type)) {
+        const ItemEntry& e = db.item(i);
+        if (!e.unique || e.name.isEmpty() || seen.contains(e.name))
+            continue;
+        seen.insert(e.name);
+        UniqueCandidate c;
+        c.name = e.name;
+        c.cells = cells;
+        QString enName = e.name, enType = it.type;
+        if (!english && !gdb.translateItem(it.lang, Lang::En, it.type, e.name, &enType, &enName))
+            enName.clear();
+        if (!enName.isEmpty())
+            c.icon = gdb.art.icon(enName, enType);
+        out.push_back(c);
+    }
+    return out;
 }
 
 ParsedItem applyPreset(const ParsedItem& parsed, Preset p, int rangePct, ItemFilterState* st)

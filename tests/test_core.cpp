@@ -1485,6 +1485,129 @@ private slots:
         QVERIFY(citOk && orgOk);
     }
 
+    // APT(압축 JSON) / EE2(공백 있는 JSON, %NOT_FOUND%) 두 형식의 items.ndjson 에서 고유 그림과 베이스 칸 수를 읽음
+    void uniqueArtParsing()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = tmp.filePath(QStringLiteral("unique-art.ndjson"));
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(R"({"name":"Leather Belt","refName":"Leather Belt","namespace":"ITEM","icon":"https://x/Belt3.png","w":2}
+{"name":"Cobalt Jewel","refName":"Cobalt Jewel","namespace":"ITEM","icon":"https://x/Jewel.png"}
+{"name": "Vaal Axe", "refName": "Vaal Axe", "namespace": "ITEM", "w": 2, "h": 4}
+{"name":"Headhunter","refName":"Headhunter","namespace":"UNIQUE","unique":{"base":"Leather Belt"},"icon":"https://x/Headhunter.png"}
+{"name":"Headhunter","refName":"Headhunter","namespace":"UNIQUE","unique":{"base":"Leather Belt"},"icon":"https://x/Variant.png"}
+{"name": "Lost", "refName": "Lost", "namespace": "UNIQUE", "unique": {"base": "Cobalt Jewel"}, "icon": "%NOT_FOUND%"}
+
+not json
+)");
+        f.close();
+        UniqueArtDb art;
+        QVERIFY(art.load(path));
+        QCOMPARE(art.icon(QStringLiteral("Headhunter"), QStringLiteral("Leather Belt")), QStringLiteral("https://x/Headhunter.png"));
+        QVERIFY(art.icon(QStringLiteral("Headhunter"), QStringLiteral("Heavy Belt")).isEmpty()); // 베이스까지 맞아야 함
+        QVERIFY(art.icon(QStringLiteral("Lost"), QStringLiteral("Cobalt Jewel")).isEmpty());
+        QCOMPARE(art.baseCells(QStringLiteral("Leather Belt")), QPoint(2, 1));
+        QCOMPARE(art.baseCells(QStringLiteral("Cobalt Jewel")), QPoint(1, 1));
+        QCOMPARE(art.baseCells(QStringLiteral("Vaal Axe")), QPoint(2, 4));
+        QCOMPARE(art.baseCells(QStringLiteral("Unknown")), QPoint());
+        QVERIFY(!UniqueArtDb().load(tmp.filePath(QStringLiteral("missing.ndjson"))));
+    }
+
+    // 미감정 고유가 아니면 후보도 미확인 필터도 없음
+    void unidentifiedNonUniqueDefaults()
+    {
+        ParsedItem rare;
+        rare.rarityId = QStringLiteral("rare");
+        rare.type = QStringLiteral("Leather Belt");
+        rare.unidentified = true;
+        QVERIFY(!needsUniquePick(rare));
+        QVERIFY(!defaultFilterState(rare).unidentified);
+        ParsedItem known;
+        known.rarityId = QStringLiteral("unique");
+        known.type = QStringLiteral("Leather Belt");
+        known.name = QStringLiteral("Headhunter");
+        QVERIFY(!needsUniquePick(known));
+        QVERIFY(!defaultFilterState(known).unidentified);
+        GameDb empty;
+        ParsedItem unid = known;
+        unid.name.clear();
+        unid.unidentified = true;
+        QVERIFY(needsUniquePick(unid));
+        QVERIFY(defaultFilterState(unid).unidentified);
+        QVERIFY(pts::unidentifiedUniqueCandidates(unid, empty).isEmpty()); // 데이터 없으면 베이스로 검색
+        // 필터 데이터가 없어도 미확인 조건은 misc_filters 로 들어감
+        RequestContext ctx;
+        ctx.server = Lang::En;
+        const QJsonObject q = buildTradeQuery(unid, defaultFilterState(unid), kw, nullptr, ctx).query
+                                  .value(QStringLiteral("query")).toObject();
+        QCOMPARE(searchFilters(q, "misc_filters").value(QStringLiteral("identified")).toObject()
+                     .value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        QVERIFY(!q.contains(QStringLiteral("name")));
+    }
+
+    // 미감정 고유: 같은 베이스 고유 후보(거래소 데이터 기준) + 그림, 고르면 이름과 미확인 매물로 검색
+    void unidentifiedUniqueCandidates()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        auto ko = parse(QStringLiteral("poe1_ko_unique_unidentified_belt.txt"), Game::Poe1);
+        auto en = parse(QStringLiteral("poe1_en_unique_unidentified_belt.txt"), Game::Poe1);
+        QVERIFY(ko && en);
+        for (const ParsedItem* it : {&*ko, &*en}) {
+            QVERIFY(it->unidentified);
+            QVERIFY(it->name.isEmpty());
+            QVERIFY(needsUniquePick(*it));
+        }
+        QCOMPARE(ko->type, QStringLiteral("가죽 허리띠"));
+
+        const QVector<UniqueCandidate> koCands = pts::unidentifiedUniqueCandidates(*ko, dbs[0]);
+        const QVector<UniqueCandidate> enCands = pts::unidentifiedUniqueCandidates(*en, dbs[0]);
+        QCOMPARE(koCands.size(), 12);
+        QCOMPARE(enCands.size(), koCands.size());
+        QStringList koNames, enNames;
+        for (const auto& c : koCands)
+            koNames << c.name;
+        for (const auto& c : enCands)
+            enNames << c.name;
+        QCOMPARE(QSet<QString>(koNames.begin(), koNames.end()).size(), koNames.size()); // 같은 이름은 하나만
+        QVERIFY(koNames.contains(QStringLiteral("헤드헌터")) && koNames.contains(QStringLiteral("헤드헌터 모조품")));
+        QVERIFY(enNames.contains(QStringLiteral("Headhunter")) && enNames.contains(QStringLiteral("Replica Headhunter")));
+        if (dbs[0].art.isLoaded()) {
+            const UniqueCandidate& hh = koCands[koNames.indexOf(QStringLiteral("헤드헌터"))];
+            const UniqueCandidate& replica = koCands[koNames.indexOf(QStringLiteral("헤드헌터 모조품"))];
+            QVERIFY2(hh.icon.contains(QStringLiteral("Headhunter")), qPrintable(hh.icon));
+            QCOMPARE(replica.icon, hh.icon); // 모조품은 그림이 같아서 이름으로 고름
+            QCOMPARE(hh.cells, QPoint(2, 1));
+            QCOMPARE(enCands[enNames.indexOf(QStringLiteral("Headhunter"))].icon, hh.icon);
+        }
+
+        // 고르기 전: 베이스 + 미확인 매물만
+        const ItemFilterState st = defaultFilterState(*ko);
+        QVERIFY(st.unidentified);
+        QJsonObject q = searchQuery(*ko, st);
+        QCOMPARE(searchFilters(q, "misc_filters").value(QStringLiteral("identified")).toObject()
+                     .value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        QVERIFY(!q.contains(QStringLiteral("name")));
+        // 고른 뒤: 이름 + 베이스 + 미확인 매물, 글로벌 서버면 영문 이름
+        ParsedItem picked = *ko;
+        picked.name = QStringLiteral("헤드헌터");
+        q = searchQuery(picked, defaultFilterState(picked));
+        QCOMPARE(q.value(QStringLiteral("name")).toString(), QStringLiteral("헤드헌터"));
+        QCOMPARE(q.value(QStringLiteral("type")).toString(), QStringLiteral("가죽 허리띠"));
+        RequestContext ctx;
+        ctx.server = Lang::En;
+        ctx.league = QStringLiteral("Covens");
+        const TradeQuery global = buildTradeQuery(picked, defaultFilterState(picked), kw, &dbs[0], ctx);
+        QCOMPARE(global.server, Lang::En);
+        const QJsonObject gq = global.query.value(QStringLiteral("query")).toObject();
+        QCOMPARE(gq.value(QStringLiteral("name")).toString(), QStringLiteral("Headhunter"));
+        QCOMPARE(gq.value(QStringLiteral("type")).toString(), QStringLiteral("Leather Belt"));
+        QCOMPARE(searchFilters(gq, "misc_filters").value(QStringLiteral("identified")).toObject()
+                     .value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+    }
+
     void foilUnique()
     {
         if (!haveData)

@@ -4,6 +4,7 @@
 #include "core/MatcherDb.h"
 #include "core/TextUtil.h"
 #include "core/Types.h"
+#include "core/UniqueArt.h"
 
 #include <QHash>
 #include <QJsonValue>
@@ -135,6 +136,7 @@ private:
 struct GameDb {
     TradeDb db[2];          // [ko, en]
     MatcherDb matchers[2];  // APT/EE2 매처 (없어도 동작)
+    UniqueArtDb art;        // APT/EE2 고유 그림 (영문 이름 기준, 없어도 동작)
     const TradeDb& operator[](Lang l) const { return db[li(l)]; }
     TradeDb& operator[](Lang l) { return db[li(l)]; }
     bool loaded(Lang l) const { return db[li(l)].isLoaded(); }

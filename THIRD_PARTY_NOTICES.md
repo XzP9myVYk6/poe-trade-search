@@ -25,8 +25,8 @@ Poe Trade Search는 [GPL-3.0](LICENSE) 자유 소프트웨어입니다. 이 문�
 
 설치 파일에는 들어 있지 않고, 실행 중에 내려받아 `data` 폴더에 저장합니다.
 
-- **Awakened PoE Trade** (SnosMe) - MIT. PoE1 옵션 매칭 데이터(`stats.ndjson`). <https://github.com/SnosMe/awakened-poe-trade>
-- **Exiled Exchange 2** (Kvan7) - MIT. PoE2 옵션 매칭 데이터(`stats.ndjson`). <https://github.com/Kvan7/Exiled-Exchange-2>
+- **Awakened PoE Trade** (SnosMe) - MIT. PoE1 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/SnosMe/awakened-poe-trade>
+- **Exiled Exchange 2** (Kvan7) - MIT. PoE2 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/Kvan7/Exiled-Exchange-2>
 - **거래소 데이터와 아이콘** - Grinding Gear Games, 카카오게임즈의 거래소 API와 이미지 서버에서 받습니다. 저작권은 각 회사에 있습니다.
 
 ## 아이콘

@@ -30,6 +30,7 @@ public:
 
     static QStringList kinds();
     static QUrl matcherUrl(Game g, Lang l);
+    static QUrl uniqueArtUrl(Game g); // 고유 그림 (APT/EE2 en/items.ndjson)
     QString cacheDir(Game g, Lang l) const;
     bool hasCache(Game g) const;
     QDateTime updatedAt(Game g) const;

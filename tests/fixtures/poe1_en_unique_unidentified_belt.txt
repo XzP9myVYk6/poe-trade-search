@@ -1,0 +1,9 @@
+Item Class: Belts
+Rarity: Unique
+Leather Belt
+--------
+Requires: Level 40
+--------
+Item Level: 84
+--------
+Unidentified

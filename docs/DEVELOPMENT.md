@@ -61,6 +61,7 @@ tools         pts_cli (디버그용), make_icon
 
 - 거래소 데이터: GGG / 카카오 공식 trade API (`/api/trade(2)/data/*`), 자동 다운로드·캐시
 - 옵션 매처: APT (PoE1) / Exiled Exchange 2 (PoE2)의 `stats.ndjson` (MIT). 저장소에는 포함하지 않고 데이터를 갱신할 때 받아서 `data/cache/<game>/<lang>/matchers.ndjson`에 저장합니다. 받지 못해도 기본 매칭은 동작합니다.
+- 고유 그림: 같은 저장소의 `en/items.ndjson`을 `data/cache/<game>/en/unique-art.ndjson`으로 받아 영문 고유 이름+베이스 → poecdn 그림 주소, 베이스 칸 수만 읽습니다 (`UniqueArtDb`). 미감정 고유 후보 그리드에만 쓰고, 후보 목록 자체는 거래소 `items.json` 기준입니다 (APT 목록에는 빠진 고유가 있음). 받지 못하면 후보를 이름만으로 보여 줍니다.
 - 환율: 거래소 일괄 교환 시세로 직접 계산합니다 (30분 캐시, poe.ninja는 사용하지 않습니다).
 - 아이콘: `web.poecdn.com`
 
@@ -102,6 +103,18 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ## 에이전트 작업 이력
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
+
+### v0.0.63 (미릴리즈)
+
+- 미감정 고유 아이템 시세를 고쳤습니다 (사용자 요청). 지금까지는 이름 없이 베이스 + 고유로만 검색해서 같은 베이스 고유가 전부 섞였습니다 (가죽 허리띠 12종, 헤드헌터 포함). 이제 거래소 `items.json`에서 같은 베이스 고유 후보를 뽑아(`unidentifiedUniqueCandidates`) 매물 표 자리에 그림 + 이름 그리드("어떤 아이템을 검색할까요?")로 보여 주고, 고를 때까지는 자동 조회·자동 재검색·새로고침을 막습니다. 고르면 이름 + 베이스 + `identified=false`(미확인 매물만)로 조회하고, `다시 고르기` 버튼으로 되돌릴 수 있습니다. 후보가 하나면 그리드 없이 바로 검색하고, 후보를 못 찾으면 예전처럼 베이스로 검색합니다(미확인 조건은 유지). [검색 조건](../src/core/SearchDefaults.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [팝업](../src/ui/MainPopup.cpp) · [앱](../src/app/Application.cpp)
+  - 그리드: 베이스 칸 수로 그림 크기를 정합니다(칸 28px, 2칸 높이 56px 상한). 1칸 폭(반지·주얼)은 4열, 나머지 3열. 높이는 화면 1/3(160~300px) 상한 안에서 늘고 넘치면 스크롤합니다 (PoE1 코발트색 주얼 55종 등 9개 베이스만 해당, PoE2 는 최대 7종).
+  - 미감정 아이템에 `미확인` 속성 줄(`미확인 매물만`)을 추가했습니다. 고유는 기본 켬, 마법·희귀는 기본 끔.
+- 고유 그림 주소를 APT/EE2 `en/items.ndjson`(MIT)에서 받습니다. 영문 폴더에만 `unique-art.ndjson`으로 저장하고, 매처처럼 304 조건부 갱신·실패 시 기존 파일 유지·`art.tried` 표시를 따릅니다. 한국어 아이템은 거래소 데이터 순번으로 영문 이름을 찾아 그림을 붙입니다. [UniqueArt](../src/core/UniqueArt.cpp) · [DataManager](../src/net/DataManager.cpp)
+- 선택 데이터(매처·그림)가 줄바꿈 없는 한 줄짜리여도 ndjson 으로 인정합니다. 필터 데이터가 없을 때 쓰는 기본 그룹 표에 `identified`(misc_filters)를 넣었습니다.
+
+**검증.** 경고 0건 Ninja 빌드, `ctest` 6개 스위트 전부 통과 (`test_core` 실데이터 87/87: 신규 `uniqueArtParsing`·`unidentifiedNonUniqueDefaults`·`unidentifiedUniqueCandidates`, `test_ui` 20/20: 신규 `unidentifiedUniquePicker`, `dataManagerConditional304AndCooldown`에 그림 파일 검사 추가). 실데이터 오프스크린 렌더링으로 한국어 가죽 허리띠(12종, 3열, 스크롤 없음)와 코발트색 주얼(55종, 4열, 300px 스크롤) 그리드, 고른 뒤 헤더 그림·`다시 고르기` 버튼을 확인했습니다.
+
+**남은 확인.** Windows 실기: 미감정 고유 Alt+D 후 그리드 표시와 그림 로딩 속도(첫 실행은 poecdn 에서 받음), 고른 뒤 실제 조회 결과에 미확인 매물만 나오는지, 카카오 서버 한국어 이름 검색.
 
 ### v0.0.62
 

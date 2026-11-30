@@ -384,6 +384,9 @@ void MainPopup::buildUi()
         m_notFracRow = addRow(); // 분열 안 된 장비: 켜면 분열된 매물 제외
         m_notFracRow->setEditsVisible(false, false);
         m_notFracRow->setToolTip(QStringLiteral("켜면 분열된 매물(분열 옵션이 있는 제작 베이스)을 뺍니다"));
+        m_unidRow = addRow(); // 미감정 아이템일 때만: 켜면 미확인 매물만
+        m_unidRow->setEditsVisible(false, false);
+        m_unidRow->setToolTip(QStringLiteral("켜면 미확인(감정 안 된) 매물만 찾습니다"));
         m_emptyPrefixRow = addRow();
         m_emptySuffixRow = addRow();
         for (PropRow* r : {m_emptyPrefixRow, m_emptySuffixRow}) {
@@ -524,6 +527,32 @@ void MainPopup::buildUi()
     root->addLayout(pr);
     root->addWidget(m_prices, 1);
 
+    // 미감정 고유 후보: 고를 때까지 매물 표 대신 보임
+    m_pickBox = new QWidget(this);
+    m_pickBox->setObjectName(QStringLiteral("uniquePick"));
+    {
+        auto* pv = new QVBoxLayout(m_pickBox);
+        pv->setContentsMargins(0, 0, 0, 0);
+        pv->setSpacing(4);
+        auto* title = new QLabel(QStringLiteral("어떤 아이템을 검색할까요?"), m_pickBox);
+        title->setObjectName(QStringLiteral("uniquePickTitle"));
+        QFont tf = title->font();
+        tf.setBold(true);
+        title->setFont(tf);
+        m_pickScroll = new QScrollArea(m_pickBox);
+        m_pickScroll->setWidgetResizable(true);
+        m_pickScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        m_pickGrid = new QWidget(m_pickScroll);
+        m_pickLayout = new QGridLayout(m_pickGrid);
+        m_pickLayout->setContentsMargins(4, 4, 4, 4);
+        m_pickLayout->setSpacing(4);
+        m_pickScroll->setWidget(m_pickGrid);
+        pv->addWidget(title);
+        pv->addWidget(m_pickScroll);
+    }
+    m_pickBox->setVisible(false);
+    root->addWidget(m_pickBox);
+
     // 시세 줄
     m_price = new QLabel(this); // 화폐 아이콘 넣으려고 버튼 대신 라벨 (누르면 시세 조회)
     m_price->setCursor(Qt::PointingHandCursor);
@@ -570,7 +599,14 @@ void MainPopup::buildUi()
         m_copyEnglish->setCursor(Qt::PointingHandCursor);
         m_copyEnglish->hide();
         connect(m_copyEnglish, &QPushButton::clicked, this, &MainPopup::copyWarrantEnglish);
+        // 미감정 고유만: 다른 후보로 다시 고르기
+        m_repick = new QPushButton(QStringLiteral("다시 고르기"), this);
+        m_repick->setToolTip(QStringLiteral("미감정 고유 후보를 다시 고릅니다"));
+        m_repick->setCursor(Qt::PointingHandCursor);
+        m_repick->hide();
+        connect(m_repick, &QPushButton::clicked, this, &MainPopup::repickUnique);
         pl->addWidget(m_refresh);
+        pl->addWidget(m_repick);
         pl->addWidget(m_copyEnglish);
         pl->addWidget(m_search);
         root->addLayout(pl);
@@ -598,7 +634,7 @@ void MainPopup::buildUi()
         m_corrupt->setEnabled(!on);
         m_mirrorRow->setEnabled(!on);
     });
-    for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow, m_mirrorRow, m_notFracRow,
+    for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow, m_mirrorRow, m_notFracRow, m_unidRow,
                        m_emptyPrefixRow, m_emptySuffixRow})
         connect(r, &PropRow::changed, this, stale);
     // 레어도 콤보를 고르면 레어도 줄도 켬 ("모두"면 끔)
@@ -682,6 +718,8 @@ void MainPopup::markStale()
 {
     m_priceMoreAvailable = false;
     emit priceFiltersChanged();
+    if (m_uniquePending)
+        return;
     // 조건을 바꿨으면 지금 시세는 옛 조건 결과라 색으로 표시하고 클릭 시 재조회
     if (m_priceText != m_idleText && !m_priceText.endsWith(QStringLiteral("..."))) {
         m_priceStale = true;
@@ -773,23 +811,14 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
     m_gdb = gdb;
     m_hasItem = true;
     m_cfgRange = cfg.searchStatRange;
+    // 미감정 고유: 후보가 하나면 바로 그 이름으로, 여럿이면 고를 때까지 조회 안 함, 못 찾으면 베이스로
+    m_uniqueCands = gdb ? unidentifiedUniqueCandidates(m_parsed, *gdb) : QVector<UniqueCandidate>{};
+    if (m_uniqueCands.size() == 1)
+        m_parsed.name = m_uniqueCands.first().name;
+    m_uniquePending = m_uniqueCands.size() > 1;
     const ParsedItem& it = m_parsed;
 
-    // 이름 (고유: 이름 체크 + 베이스 체크 / 희귀: 이름 표시 + 베이스 체크 / 그 외: 베이스 체크)
-    {
-        const bool unique = it.rarityId == QStringLiteral("unique") && !it.name.isEmpty();
-        const bool rareName = !unique && it.rarityId == QStringLiteral("rare") && !it.rawName.isEmpty() && it.rawName != it.rawType;
-        QString base = it.transfigured || it.isWarrant ? it.rawType : it.type;
-        if (base.isEmpty())
-            base = it.rawType;
-        m_useName->setText(it.name);
-        m_useName->setVisible(unique);
-        m_name->setText(it.rawName);
-        m_name->setVisible(rareName);
-        m_useType->setText(base);
-        m_useType->setVisible(!base.isEmpty());
-        applyRarityColor(it);
-    }
+    renderNameHeader();
     // 영향/엘드리치/분열/결합 배지 (게임 헤더 양쪽 아이콘 자리). 아이콘은 Application 이 받아서 붙임
     {
         const bool poe1 = it.game == Game::Poe1;
@@ -912,7 +941,167 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
     setLeagueTitle(cfg.leagueFor(it.game));
 
     applyPresetAndRender();
+    buildUniquePick();
+    updateUniquePickView();
     adjustSize();
+}
+
+// 이름 (고유: 이름 체크 + 베이스 체크 / 희귀: 이름 표시 + 베이스 체크 / 그 외: 베이스 체크)
+void MainPopup::renderNameHeader()
+{
+    const ParsedItem& it = m_parsed;
+    const bool unique = it.rarityId == QStringLiteral("unique") && !it.name.isEmpty();
+    const bool rareName = !unique && it.rarityId == QStringLiteral("rare") && !it.rawName.isEmpty() && it.rawName != it.rawType;
+    QString base = it.transfigured || it.isWarrant ? it.rawType : it.type;
+    if (base.isEmpty())
+        base = it.rawType;
+    m_useName->setText(it.name);
+    m_useName->setVisible(unique);
+    m_name->setText(it.rawName);
+    m_name->setVisible(rareName);
+    m_useType->setText(base);
+    m_useType->setVisible(!base.isEmpty());
+    applyRarityColor(it);
+}
+
+void MainPopup::buildUniquePick()
+{
+    ++m_pickGen; // 늦게 도착한 앞 아이템 그림은 버림
+    while (QLayoutItem* item = m_pickLayout->takeAt(0)) {
+        if (QWidget* w = item->widget())
+            w->deleteLater();
+        delete item;
+    }
+    for (int c = 0; c < m_pickLayout->columnCount(); ++c)
+        m_pickLayout->setColumnStretch(c, 0);
+    for (int r = 0; r < m_pickLayout->rowCount(); ++r)
+        m_pickLayout->setRowStretch(r, 0);
+    m_pickIcons.clear();
+    m_pickIconPaths.clear();
+    m_pickContentHeight = 0;
+    if (m_uniqueCands.size() < 2)
+        return;
+
+    // 같은 베이스라 그림 크기가 다 같음: 칸 28px, 긴 무기·갑옷은 2칸 높이(56px)로 줄임
+    constexpr int kCell = 28;
+    constexpr int kIconMax = 56;
+    const QPoint cells = m_uniqueCands.first().cells;
+    const int cw = cells.x() > 0 ? cells.x() : 2;
+    const int ch = cells.y() > 0 ? cells.y() : 1;
+    QSize box(cw * kCell, ch * kCell);
+    if (box.height() > kIconMax || box.width() > kIconMax)
+        box = box.scaled(QSize(kIconMax, kIconMax), Qt::KeepAspectRatio);
+    const int cols = cw == 1 ? 4 : 3; // 반지·주얼처럼 좁은 그림은 한 줄에 더
+    const QColor nameColor = rarityColor(m_parsed);
+    const int tileH = qMax(box.height(), 2 * fontMetrics().lineSpacing()) + 10;
+
+    for (int i = 0; i < m_uniqueCands.size(); ++i) {
+        const UniqueCandidate& c = m_uniqueCands[i];
+        auto* tile = new QPushButton(m_pickGrid);
+        tile->setObjectName(QStringLiteral("uniquePickTile"));
+        tile->setCursor(Qt::PointingHandCursor);
+        tile->setToolTip(c.name);
+        tile->setMinimumHeight(tileH);
+        tile->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+        auto* tl = new QHBoxLayout(tile);
+        tl->setContentsMargins(6, 4, 6, 4);
+        tl->setSpacing(8);
+        auto* icon = new QLabel(tile);
+        icon->setFixedSize(box);
+        icon->setAlignment(Qt::AlignCenter);
+        icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+        auto* name = new QLabel(c.name, tile);
+        name->setWordWrap(true);
+        name->setAttribute(Qt::WA_TransparentForMouseEvents);
+        name->setStyleSheet(QStringLiteral("QLabel{color:%1; background:transparent;}").arg(nameColor.name()));
+        tl->addWidget(icon);
+        tl->addWidget(name, 1);
+        connect(tile, &QPushButton::clicked, this, [this, i]() { pickUnique(i); });
+        m_pickLayout->addWidget(tile, i / cols, i % cols);
+        m_pickIcons.push_back(icon);
+        m_pickIconPaths.push_back(QString());
+    }
+    for (int c = 0; c < cols; ++c)
+        m_pickLayout->setColumnStretch(c, 1);
+    const int rows = (static_cast<int>(m_uniqueCands.size()) + cols - 1) / cols;
+    m_pickLayout->setRowStretch(rows, 1); // 남는 공간은 아래로
+    const QMargins m = m_pickLayout->contentsMargins();
+    m_pickContentHeight = rows * tileH + (rows - 1) * m_pickLayout->verticalSpacing() + m.top() + m.bottom();
+}
+
+void MainPopup::updateUniquePickView()
+{
+    const bool pending = m_uniquePending;
+    if (pending) {
+        // 후보가 많아도 팝업이 화면을 넘지 않게: 넘치는 만큼만 스크롤
+        const int cap = m_availHeight > 0 ? qBound(160, m_availHeight / 3, 300) : 260;
+        const int frame = 2 * m_pickScroll->frameWidth();
+        m_pickScroll->setFixedHeight(qMin(m_pickContentHeight + frame, cap));
+        priceIdle(QStringLiteral("고유를 고르면 시세를 조회합니다"));
+    }
+    m_pickBox->setVisible(pending);
+    m_prices->setVisible(!pending);
+    m_repick->setVisible(!pending && m_uniqueCands.size() > 1);
+    if (isVisible())
+        scheduleRefit();
+}
+
+QStringList MainPopup::uniquePickIconUrls() const
+{
+    QStringList out;
+    if (m_uniqueCands.size() < 2)
+        return out;
+    for (const UniqueCandidate& c : m_uniqueCands)
+        out << c.icon;
+    return out;
+}
+
+void MainPopup::setUniquePickIcon(int generation, int index, const QString& path)
+{
+    if (generation != m_pickGen || index < 0 || index >= m_pickIcons.size() || path.isEmpty())
+        return;
+    QPixmap px(path);
+    if (px.isNull())
+        return;
+    QLabel* icon = m_pickIcons[index];
+    icon->setPixmap(px.scaled(icon->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    m_pickIconPaths[index] = path;
+}
+
+void MainPopup::pickUnique(int index)
+{
+    if (!m_hasItem || index < 0 || index >= m_uniqueCands.size())
+        return;
+    const QString name = m_uniqueCands[index].name;
+    m_parsed.name = name;
+    m_item.name = name;
+    m_uniquePending = false;
+    renderNameHeader();
+    {
+        QSignalBlocker b(m_useName);
+        m_useName->setChecked(true);
+    }
+    const QString path = index < m_pickIconPaths.size() ? m_pickIconPaths[index] : QString();
+    if (!path.isEmpty())
+        setIcon(path);
+    updateUniquePickView();
+    priceIdle(m_idleText);
+    emit priceCheckRequested();
+}
+
+void MainPopup::repickUnique()
+{
+    if (!m_hasItem || m_uniqueCands.size() < 2)
+        return;
+    m_parsed.name.clear();
+    m_item.name.clear();
+    m_uniquePending = true;
+    renderNameHeader();
+    m_icon->clear();
+    m_icon->setVisible(false);
+    m_priceMoreAvailable = false;
+    emit priceFiltersChanged(); // 진행 중 조회 취소
+    updateUniquePickView();
 }
 
 void MainPopup::fitToAvailableHeight(int height)
@@ -1018,7 +1207,10 @@ void MainPopup::relayoutPropRows()
         }
     };
     // 0번 줄: 희귀도 | 복제(없으면 분열 없음). 숫자 줄 짝은 1번 줄부터 깔끔하게 시작
-    PropRow* rowZeroRight = shown(m_mirrorRow) ? m_mirrorRow : shown(m_notFracRow) ? m_notFracRow : nullptr;
+    PropRow* rowZeroRight = shown(m_mirrorRow)    ? m_mirrorRow
+                            : shown(m_notFracRow) ? m_notFracRow
+                            : shown(m_unidRow)    ? m_unidRow
+                                                  : nullptr;
     if (shown(m_rarityRow))
         m_propGrid->addWidget(m_rarityRow, 0, 0);
     if (rowZeroRight)
@@ -1029,7 +1221,7 @@ void MainPopup::relayoutPropRows()
         place(r);
     for (const PropWidgets& pw : m_props)
         place(pw.row);
-    for (PropRow* r : {m_mirrorRow, m_notFracRow}) {
+    for (PropRow* r : {m_mirrorRow, m_notFracRow, m_unidRow}) {
         if (r != rowZeroRight)
             place(r);
     }
@@ -1219,6 +1411,10 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_notFracRow->setLabel(QStringLiteral("분열"), QStringLiteral("분열 속성 없음"));
     m_notFracRow->setVisible((it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured);
     m_notFracRow->setChecked(st.notFractured);
+    // 미확인 줄 (미감정 아이템만). 고유는 기본 켬
+    m_unidRow->setLabel(QStringLiteral("미확인"), QStringLiteral("미확인 매물만"));
+    m_unidRow->setVisible(it.unidentified);
+    m_unidRow->setChecked(st.unidentified);
     // 엘드리치 / 분열 / 결합은 헤더 배지로 켜고 끔
     m_searingChecked = st.searing;
     m_tangledChecked = st.tangled;
@@ -1395,6 +1591,7 @@ ItemFilterState MainPopup::collectState() const
     if (!m_mirrorRow->isHidden())
         s.mirrored = m_mirrorRow->isChecked() ? 1 : 0;
     s.notFractured = !m_notFracRow->isHidden() && m_notFracRow->isChecked();
+    s.unidentified = !m_unidRow->isHidden() && m_unidRow->isChecked();
     s.searing = m_item.game == Game::Poe1 && m_item.searing && m_searingChecked;
     s.tangled = m_item.game == Game::Poe1 && m_item.tangled && m_tangledChecked;
     s.fractured = m_item.fractured && m_fracturedChecked;

@@ -37,6 +37,7 @@ QString defaultGroup(Game g, const QString& filter)
         {QStringLiteral("searing_item"), QStringLiteral("misc_filters")},
         {QStringLiteral("tangled_item"), QStringLiteral("misc_filters")},
         {QStringLiteral("foil_variation"), QStringLiteral("misc_filters")},
+        {QStringLiteral("identified"), QStringLiteral("misc_filters")},
         {QStringLiteral("map_tier"), QStringLiteral("map_filters")},
         {QStringLiteral("map_blighted"), QStringLiteral("map_filters")},
         {QStringLiteral("map_uberblighted"), QStringLiteral("map_filters")},
@@ -87,6 +88,7 @@ QString defaultGroup(Game g, const QString& filter)
         {QStringLiteral("mutated"), QStringLiteral("misc_filters")},
         {QStringLiteral("mirrored"), QStringLiteral("misc_filters")},
         {QStringLiteral("fractured_item"), QStringLiteral("misc_filters")},
+        {QStringLiteral("identified"), QStringLiteral("misc_filters")},
         {QStringLiteral("map_tier"), QStringLiteral("map_filters")},
         {QStringLiteral("indexed"), QStringLiteral("trade_filters")},
         {QStringLiteral("sale_type"), QStringLiteral("trade_filters")},
@@ -396,6 +398,8 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
     yesNo(QStringLiteral("mirrored"), mirrored);
     if (it.game == Game::Poe1 && it.isGem)
         yesNo(QStringLiteral("gem_imbued"), it.imbued ? 1 : 2);
+    if (st.unidentified)
+        fs.add(QStringLiteral("identified"), option(QStringLiteral("false")));
     const bool permanent = ctx.league.contains(QStringLiteral("Standard"), Qt::CaseInsensitive) ||
                            ctx.league.compare(QStringLiteral("Hardcore"), Qt::CaseInsensitive) == 0 ||
                            ctx.league.compare(QStringLiteral("Ruthless"), Qt::CaseInsensitive) == 0;

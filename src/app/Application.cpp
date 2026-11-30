@@ -543,6 +543,17 @@ void Application::showParsedItem(const ParsedItem& it)
     loadCurrencyIcons(g, it.lang, {QStringLiteral("chaos"), QStringLiteral("divine"), QStringLiteral("exalted")});
     m_popup->showItem(it, &m_dbs[gi(g)], m_cfg, serverFor(it.lang));
     showIconFor(it);
+    // 미감정 고유 후보 그림 (poecdn, 거래소 요청 제한과 별개)
+    {
+        const QStringList urls = m_popup->uniquePickIconUrls();
+        const int generation = m_popup->uniquePickGeneration();
+        for (int i = 0; i < urls.size(); ++i) {
+            if (!urls[i].isEmpty())
+                m_icons->get(urls[i], [this, generation, i](const QString& path) {
+                    m_popup->setUniquePickIcon(generation, i, path);
+                });
+        }
+    }
     // 영향/엘드리치/분열 배지: 게임 이름판 문양 먼저, 못 받으면 오브 아이콘 (영향 엑잘티드 오브, 섬뜩한 불씨/영액, 분열의 오브)
     auto badgeSources = m_popup->badgeIconSources();
     for (const auto& src : badgeSources) {
@@ -728,7 +739,7 @@ void Application::wirePriceSession()
 void Application::priceCheck()
 {
     m_price->stopRefresh();
-    if (!m_popup->hasItem())
+    if (!m_popup->hasItem() || m_popup->awaitingUniquePick()) // 미감정 고유는 후보를 고른 뒤에 조회
         return;
     const Game g = m_popup->parsedItem().game;
     const PriceSession::Target target{g, m_popup->server(), m_cfg.leagueFor(g)};

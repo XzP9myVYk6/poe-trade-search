@@ -8,6 +8,7 @@
 
 #include <QHash>
 #include <QPoint>
+#include <QStringList>
 #include <QTimer>
 #include <QWidget>
 
@@ -60,6 +61,14 @@ public:
 
     void setIcon(const QString& imagePath);
 
+    // 미감정 고유: 같은 베이스 고유 후보 중 하나를 고를 때까지 시세를 조회하지 않음 (후보가 하나면 바로 고름)
+    bool awaitingUniquePick() const { return m_uniquePending; }
+    int uniquePickGeneration() const { return m_pickGen; }
+    QStringList uniquePickIconUrls() const; // 후보 순서대로, 그림이 없으면 빈 문자열
+    void setUniquePickIcon(int generation, int index, const QString& path);
+    void pickUnique(int index); // 고르면 이름 + 미확인 매물로 시세 조회
+    void repickUnique();        // 다시 후보 그리드로
+
     // 시세 표시
     void priceBusy(const QString& msg);   // 새 조회 시작 (표 비움)
     void priceStatus(const QString& msg); // 진행 문구만 바꿈
@@ -109,6 +118,9 @@ protected:
 
 private:
     void showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang server);
+    void renderNameHeader();
+    void buildUniquePick();
+    void updateUniquePickView();
 
     void buildUi();
     void clearRows();
@@ -262,6 +274,20 @@ private:
 
     QPushButton* m_search;
     QPushButton* m_copyEnglish;
+
+    // 미감정 고유 후보 (매물 표 자리)
+    QVector<UniqueCandidate> m_uniqueCands;
+    bool m_uniquePending = false;
+    int m_pickGen = 0;
+    int m_pickContentHeight = 0;
+    QWidget* m_pickBox;
+    QScrollArea* m_pickScroll;
+    QWidget* m_pickGrid;
+    QGridLayout* m_pickLayout;
+    QVector<QLabel*> m_pickIcons;
+    QStringList m_pickIconPaths;
+    QPushButton* m_repick;
+    PropRow* m_unidRow; // 미확인 매물만
 };
 
 } // namespace pts

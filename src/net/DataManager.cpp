@@ -46,9 +46,33 @@ void mergeMetaEntry(QJsonObject& meta, const QString& key, const TradeClient::Ht
         meta.remove(key);
 }
 
+const QString kMatchers = QStringLiteral("matchers");
+const QString kArt = QStringLiteral("art");
+
 QString fileNameForKind(const QString& kind)
 {
-    return kind == QStringLiteral("matchers") ? QStringLiteral("matchers.ndjson") : kind + QStringLiteral(".json");
+    if (kind == kMatchers)
+        return QStringLiteral("matchers.ndjson");
+    if (kind == kArt)
+        return QStringLiteral("unique-art.ndjson");
+    return kind + QStringLiteral(".json");
+}
+
+// 없어도 되는 파일 (APT/EE2 데이터). 실패하면 예전 것 유지, 그래도 없으면 .tried 만 남겨 매 시작 재다운로드 방지
+bool isOptionalKind(const QString& kind)
+{
+    return kind == kMatchers || kind == kArt;
+}
+
+// 고유 그림은 영문 이름 기준이라 영문 폴더에만 받음
+QStringList optionalKinds(Lang l)
+{
+    return l == Lang::En ? QStringList{kMatchers, kArt} : QStringList{kMatchers};
+}
+
+QString triedFileFor(const QString& kind)
+{
+    return kind + QStringLiteral(".tried");
 }
 
 } // namespace
@@ -92,13 +116,27 @@ QDateTime DataManager::updatedAt(Game g) const
     return best;
 }
 
-QUrl DataManager::matcherUrl(Game g, Lang l)
+namespace {
+
+// Awakened PoE Trade (PoE1) / Exiled Exchange 2 (PoE2) 데이터, MIT 라이선스
+QUrl aptDataUrl(Game g, Lang l, const QString& file)
 {
-    // Awakened PoE Trade (PoE1) / Exiled Exchange 2 (PoE2) 의 stats.ndjson, MIT 라이선스
     const QString repo = g == Game::Poe1 ? QStringLiteral("SnosMe/awakened-poe-trade")
                                          : QStringLiteral("Kvan7/Exiled-Exchange-2");
-    return QUrl(QStringLiteral("https://raw.githubusercontent.com/%1/master/renderer/public/data/%2/stats.ndjson")
-                    .arg(repo, langKey(l)));
+    return QUrl(QStringLiteral("https://raw.githubusercontent.com/%1/master/renderer/public/data/%2/%3")
+                    .arg(repo, langKey(l), file));
+}
+
+} // namespace
+
+QUrl DataManager::matcherUrl(Game g, Lang l)
+{
+    return aptDataUrl(g, l, QStringLiteral("stats.ndjson"));
+}
+
+QUrl DataManager::uniqueArtUrl(Game g)
+{
+    return aptDataUrl(g, Lang::En, QStringLiteral("items.ndjson"));
 }
 
 bool DataManager::isStale(Game g, int maxAgeDays, const QDateTime& now) const
@@ -107,10 +145,12 @@ bool DataManager::isStale(Game g, int maxAgeDays, const QDateTime& now) const
         return true;
     for (Lang l : {Lang::Ko, Lang::En}) {
         const QDir d(cacheDir(g, l));
-        if (QFileInfo::exists(d.filePath(QStringLiteral("stats.json"))) &&
-            !QFileInfo::exists(d.filePath(QStringLiteral("matchers.ndjson"))) &&
-            !QFileInfo::exists(d.filePath(QStringLiteral("matchers.tried"))))
-            return true; // 매처 데이터 생기기 전 캐시 (실패 기록이 있으면 매 시작마다 반복하지 않음)
+        if (!QFileInfo::exists(d.filePath(QStringLiteral("stats.json"))))
+            continue;
+        for (const QString& k : optionalKinds(l)) {
+            if (!QFileInfo::exists(d.filePath(fileNameForKind(k))) && !QFileInfo::exists(d.filePath(triedFileFor(k))))
+                return true; // 매처·그림 데이터 생기기 전 캐시 (실패 기록이 있으면 매 시작마다 반복하지 않음)
+        }
     }
     const QDateTime t = updatedAt(g);
     if (!t.isValid())
@@ -141,7 +181,8 @@ void DataManager::update(Game g, std::function<void(bool, bool, const QString&)>
     for (Lang l : {Lang::En, Lang::Ko}) {
         for (const QString& k : kinds())
             jobs.push_back({l, k});
-        jobs.push_back({l, QStringLiteral("matchers")}); // 선택 (실패해도 됨)
+        for (const QString& k : optionalKinds(l))
+            jobs.push_back({l, k}); // 선택 (실패해도 됨)
     }
 
     struct State {
@@ -164,35 +205,38 @@ void DataManager::update(Game g, std::function<void(bool, bool, const QString&)>
     for (const Job& j : jobs) {
         const QString dir = cacheDir(g, j.lang);
         const QString tmpDir = dir + QStringLiteral(".new");
-        const bool isMatchers = j.kind == QStringLiteral("matchers");
+        const bool isOptional = isOptionalKind(j.kind);
         const QString fileName = fileNameForKind(j.kind);
         const bool hasLocalFile = QFileInfo::exists(QDir(dir).filePath(fileName));
         TradeClient::HttpCacheHeaders condHeaders;
         if (!force && hasLocalFile)
             condHeaders = headersFromMeta(st->meta[li(j.lang)], j.kind);
 
-        const QUrl url = isMatchers ? matcherUrl(g, j.lang) : endpoints::data(g, j.lang, j.kind);
-        auto onReply = [this, g, j, dir, tmpDir, isMatchers, fileName, hasLocalFile, st, done,
+        const QUrl url = j.kind == kMatchers ? matcherUrl(g, j.lang)
+                         : j.kind == kArt    ? uniqueArtUrl(g)
+                                             : endpoints::data(g, j.lang, j.kind);
+        auto onReply = [this, g, j, dir, tmpDir, isOptional, fileName, hasLocalFile, st, done,
                         total = int(jobs.size())](int status, const QByteArray& body,
                                                   const TradeClient::HttpCacheHeaders& respHeaders,
                                                   const QString& error) {
             const int idx = li(j.lang);
             const bool notModified = error.isEmpty() && status == 304 && hasLocalFile;
-            if (isMatchers) {
+            if (isOptional) {
                 if (notModified) {
                     st->reusedKinds[idx].insert(j.kind);
                     mergeMetaEntry(st->meta[idx], j.kind, respHeaders, false);
                 } else {
-                    // 첫 줄이 JSON 객체면 ndjson 으로 봄
+                    // 첫 줄이 JSON 객체면 ndjson 으로 봄 (한 줄짜리도)
+                    const qsizetype nl = body.indexOf('\n');
                     const bool looks = error.isEmpty() && status == 200 &&
-                                       QJsonDocument::fromJson(body.left(body.indexOf('\n'))).isObject();
+                                       QJsonDocument::fromJson(body.left(nl < 0 ? body.size() : nl)).isObject();
                     if (looks) {
                         if (json::writeRaw(QDir(tmpDir).filePath(fileName), body)) {
                             st->changedLang[idx] = true;
                             mergeMetaEntry(st->meta[idx], j.kind, respHeaders, true);
                         }
                     } else {
-                        qWarning() << "matcher data download failed" << langKey(j.lang) << status << error;
+                        qWarning() << "optional data download failed" << j.kind << langKey(j.lang) << status << error;
                     }
                 }
             } else if (notModified) {
@@ -261,13 +305,16 @@ void DataManager::update(Game g, std::function<void(bool, bool, const QString&)>
                     QDir(t).removeRecursively();
                     continue;
                 }
-                // 매처를 새로 받지 않았으면(304 또는 실패) 예전 것 유지, 그래도 없으면 시도 표시만 남겨 무한 재다운로드 방지
-                const QString oldM = QDir(d).filePath(QStringLiteral("matchers.ndjson"));
-                const QString newM = QDir(t).filePath(QStringLiteral("matchers.ndjson"));
-                if (!QFileInfo::exists(newM) && QFileInfo::exists(oldM))
-                    QFile::copy(oldM, newM);
-                if (!QFileInfo::exists(newM))
-                    json::writeRaw(QDir(t).filePath(QStringLiteral("matchers.tried")), QByteArrayLiteral("1"));
+                // 매처·그림을 새로 받지 않았으면(304 또는 실패) 예전 것 유지, 그래도 없으면 시도 표시만 남겨 무한 재다운로드 방지
+                for (const QString& k : optionalKinds(l)) {
+                    const QString fn = fileNameForKind(k);
+                    const QString oldF = QDir(d).filePath(fn);
+                    const QString newF = QDir(t).filePath(fn);
+                    if (!QFileInfo::exists(newF) && QFileInfo::exists(oldF))
+                        QFile::copy(oldF, newF);
+                    if (!QFileInfo::exists(newF))
+                        json::writeRaw(QDir(t).filePath(triedFileFor(k)), QByteArrayLiteral("1"));
+                }
                 json::writeRaw(QDir(t).filePath(QStringLiteral("meta.json")), metaBytes);
 
                 const QString backup = d + QStringLiteral(".old");
@@ -314,10 +361,15 @@ bool DataManager::load(Game g, GameDb* out, const Keywords& kw, QString* error) 
     (*out)[Lang::En].resolveScopes(kw, nullptr);
     (*out)[Lang::Ko].resolveScopes(kw, out->loaded(Lang::En) ? &(*out)[Lang::En] : nullptr);
     for (Lang l : {Lang::En, Lang::Ko}) {
-        const QString mf = QDir(cacheDir(g, l)).filePath(QStringLiteral("matchers.ndjson"));
+        const QString mf = QDir(cacheDir(g, l)).filePath(fileNameForKind(kMatchers));
         if (QFileInfo::exists(mf) && !out->matchers[li(l)].load(mf))
             qWarning() << "matcher data load failed" << mf;
     }
+    const QString af = QDir(cacheDir(g, Lang::En)).filePath(fileNameForKind(kArt));
+    if (!QFileInfo::exists(af))
+        out->art = UniqueArtDb();
+    else if (!out->art.load(af))
+        qWarning() << "unique art data load failed" << af;
     if (!any && error)
         *error = err;
     return any;

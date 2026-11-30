@@ -24,6 +24,7 @@ Path of Exile 아이템 위에서 PoE1은 Alt+D, PoE2는 Alt+E(또는 Ctrl+C)를
 - 옵션은 게임 글씨 색과 접두/접미 등급(P1/S1)으로 표시하고, 글자를 눌러 검색에 넣거나 뺍니다.
 - 기본으로 즉시 구입 매물 중 카오스 오브/신성한 오브(PoE2는 엑잘티드 오브/신성한 오브)로 가격을 올린 매물만 봅니다. 색채의 오브 같은 다른 화폐로 올린 매물은 제외되며, 설정에서 바꿀 수 있습니다.
 - PoE1 용병 소환장은 빌드, 스킬, 보조 기술 등급으로 검색합니다. 기본은 빌드와 스킬만 찾고, 보조 기술은 체크한 것만 등급 조건(정확히 / 이상 / 이상 +, 2개까지 빠져도 됨)으로 좁힙니다. "영문 복사"로 영문 게임 문구를 복사해 영문 시세 사이트에 붙여 넣을 수 있습니다.
+- 감정하지 않은 고유 아이템은 같은 베이스의 고유 후보를 그림과 이름으로 보여 줍니다. 하나를 고르면 그 이름으로 미확인 매물만 찾습니다. 후보가 하나뿐이면 바로 검색합니다.
 - "거래소에서 찾기"로 브라우저에서 바로 열 수 있습니다.
 - 채팅 매크로: F5 `/hideout`, F4 `/exit`
 - 거래소 요청 제한을 지키므로 연속으로 검색해도 IP가 차단되지 않습니다.
@@ -70,6 +71,6 @@ GPL-3.0입니다. 원본이 GPL-3.0이므로 같은 라이선스를 따릅니다
 Qt 6(LGPL-3.0) 등 함께 쓰는 저작물의 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. Path of Exile은 Grinding Gear Games의 상표이며, 이 프로그램은 Grinding Gear Games 및 카카오게임즈와 관계가 없습니다.
 
 - 시세 데이터: GGG / 카카오 공식 거래소 API
-- 옵션 매칭 데이터: [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade), [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (MIT)
+- 옵션 매칭·고유 그림 데이터: [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade), [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (MIT)
 
 이 프로젝트는 Grinding Gear Games 및 Kakao Games와 관계가 없습니다.
