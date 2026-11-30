@@ -157,11 +157,14 @@ int main(int argc, char** argv)
 
     if (cl.isSet(QStringLiteral("update"))) {
         QObject::connect(&dm, &DataManager::progress, [&](const QString& m) { out << m << Qt::endl; });
-        dm.update(game, [&](bool ok, const QString& e) {
-            if (!ok)
-                out << "update failed: " << e << Qt::endl;
-            run();
-        });
+        dm.update(
+            game,
+            [&](bool ok, bool /*changed*/, const QString& e) {
+                if (!ok)
+                    out << "update failed: " << e << Qt::endl;
+                run();
+            },
+            true);
     } else {
         QTimer::singleShot(0, run);
     }

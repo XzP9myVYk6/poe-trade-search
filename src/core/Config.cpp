@@ -185,6 +185,11 @@ void Config::migrate()
             }
         }
     }
+    if (configVersion < 12) {
+        // v12: 304 조건부 요청 도입 -> 예전 기본값(7일)을 매 실행 확인(0)으로 전환 (사용자가 직접 바꾼 값은 유지)
+        if (dataMaxAgeDays == 7)
+            dataMaxAgeDays = 0;
+    }
     configVersion = kConfigVersion;
     migrated = true;
 }

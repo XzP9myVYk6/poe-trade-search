@@ -26,7 +26,13 @@ class TradeClient : public QObject, public TradePort {
     Q_OBJECT
 public:
     using Policy = RateLimiter::Policy;
+    struct HttpCacheHeaders {
+        QString etag;
+        QString lastModified;
+    };
     using RawCallback = std::function<void(int status, const QByteArray& body, const QString& error)>;
+    using ConditionalCallback =
+        std::function<void(int status, const QByteArray& body, const HttpCacheHeaders& headers, const QString& error)>;
 
     explicit TradeClient(QObject* parent = nullptr);
 
@@ -38,6 +44,9 @@ public:
     void cancel(quint64 token) override;
 
     void get(Policy p, const QUrl& url, RawCallback cb, quint64 token = 0);
+    // If-None-Match / If-Modified-Since 조건부 GET (304 Not Modified 지원)
+    void getConditional(Policy p, const QUrl& url, const HttpCacheHeaders& cache, ConditionalCallback cb,
+                        quint64 token = 0);
     void post(Policy p, const QUrl& url, const QByteArray& json, RawCallback cb, quint64 token = 0);
 
     // ---- 고수준
@@ -69,7 +78,9 @@ private:
         QUrl url;
         QByteArray body;
         bool isPost = false;
+        HttpCacheHeaders ifMatch;
         RawCallback cb;
+        ConditionalCallback condCb;
         quint64 token = 0;
     };
     void pump();

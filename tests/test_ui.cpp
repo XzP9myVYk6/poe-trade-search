@@ -100,15 +100,110 @@ private slots:
         QVERIFY(!dm.isStale(Game::Poe1, 7));
     }
 
+    // 304 Not Modified 조건부 갱신, 부분 갱신, force 강제 갱신, 매 실행(0일) 30분 쿨다운 검증
+    void dataManagerConditional304AndCooldown()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        DataManager dm(tmp.path(), nullptr);
+
+        int mode = 0; // 0: 최초 200, 1: 전부 304, 2: leagues 만 200 + 나머지 304
+        QVector<TradeClient::HttpCacheHeaders> seenHeaders;
+        dm.setFetcherForTest([&](const QUrl& url, const TradeClient::HttpCacheHeaders& cache,
+                                 TradeClient::ConditionalCallback cb) {
+            seenHeaders.push_back(cache);
+            const QString u = url.toString();
+            const bool isMatcher = u.endsWith(QStringLiteral("stats.ndjson"));
+            const bool isLeagues = u.endsWith(QStringLiteral("/leagues"));
+            if (mode == 0) {
+                if (isMatcher)
+                    cb(200, QByteArrayLiteral("{\"ref\":\"test\"}\n"), {QStringLiteral("\"etag-m\""), {}}, {});
+                else
+                    cb(200, isLeagues ? QByteArrayLiteral("{\"result\":[{\"id\":\"OldLeague\"}]}")
+                                      : QByteArrayLiteral("{\"result\":[]}"),
+                       {{}, QStringLiteral("Mon, 30 Nov 2026 12:00:00 GMT")}, {});
+            } else if (mode == 1) {
+                cb(304, {}, cache, {});
+            } else {
+                if (isLeagues)
+                    cb(200, QByteArrayLiteral("{\"result\":[{\"id\":\"NewLeague\"}]}"),
+                       {{}, QStringLiteral("Mon, 30 Nov 2026 13:00:00 GMT")}, {});
+                else
+                    cb(304, {}, cache, {});
+            }
+        });
+
+        // 1) 최초 200 -> ok=true, changed=true, meta.json 저장
+        bool ok = false, changed = false;
+        QString err;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; });
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(changed);
+        const QString koDir = dm.cacheDir(Game::Poe1, Lang::Ko);
+        QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("meta.json"))));
+        QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("matchers.ndjson"))));
+
+        // 매 실행(0일) 30분 쿨다운 검증
+        const QDateTime updated = dm.updatedAt(Game::Poe1);
+        QVERIFY(updated.isValid());
+        QVERIFY(!dm.isStale(Game::Poe1, 0, updated.addSecs(DataManager::kEveryRunCooldownSecs - 1)));
+        QVERIFY(dm.isStale(Game::Poe1, 0, updated.addSecs(DataManager::kEveryRunCooldownSecs)));
+
+        // 2) 전부 304 -> 헤더 전달 확인, ok=true, changed=false, 기존 파일 보존
+        seenHeaders.clear();
+        mode = 1;
+        ok = false;
+        changed = true;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; }, false);
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(!changed);
+        bool sawEtag = false, sawLastMod = false;
+        for (const auto& h : seenHeaders) {
+            sawEtag |= (h.etag == QStringLiteral("\"etag-m\""));
+            sawLastMod |= (h.lastModified == QStringLiteral("Mon, 30 Nov 2026 12:00:00 GMT"));
+        }
+        QVERIFY(sawEtag);
+        QVERIFY(sawLastMod);
+
+        // 3) leagues 만 200 + 나머지 304 -> 새 leagues 반영 + 304 파일(stats/matchers) 유지, changed=true
+        mode = 2;
+        ok = false;
+        changed = false;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; }, false);
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(changed);
+        QJsonDocument leaguesDoc;
+        QVERIFY(json::readFile(QDir(koDir).filePath(QStringLiteral("leagues.json")), &leaguesDoc));
+        QCOMPARE(leaguesDoc.object().value(QStringLiteral("result")).toArray().first().toObject().value(QStringLiteral("id")).toString(),
+                 QStringLiteral("NewLeague"));
+        QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("stats.json"))));
+        QVERIFY(QFileInfo::exists(QDir(koDir).filePath(QStringLiteral("matchers.ndjson"))));
+
+        // 4) force=true(수동 갱신)는 조건부 헤더를 보내지 않고 새로 내려받음
+        seenHeaders.clear();
+        mode = 0;
+        ok = false;
+        changed = false;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; }, true);
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(changed);
+        for (const auto& h : seenHeaders) {
+            QVERIFY(h.etag.isEmpty());
+            QVERIFY(h.lastModified.isEmpty());
+        }
+    }
+
     // #3, #12, #16: SettingsDialog 스크롤 영역, onlineleague 포함, 타락 콤보, 버튼 재활성화
     void settingsDialogFixes()
     {
         Config cfg = Config::defaults();
+        QCOMPARE(cfg.dataMaxAgeDays, 0);
         cfg.tradeStatus = QStringLiteral("onlineleague");
         cfg.autoSelectCorrupt = QStringLiteral("no");
         GameDb dbs[2];
         CheckedStore chk;
         SettingsDialog dlg(cfg, dbs, &chk, {}, QStringLiteral("vtest"), QStringLiteral("지금 확인"));
+        QCOMPARE(dlg.result().dataMaxAgeDays, 0);
 
         // GitHub 뱃지 버튼만 있고, 라이선스 문구 라벨은 없음 (README 에만)
         auto* gh = dlg.findChild<QToolButton*>(QStringLiteral("githubLink"));

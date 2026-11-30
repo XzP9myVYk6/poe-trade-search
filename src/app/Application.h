@@ -74,7 +74,7 @@ private:
 
     // 데이터
     void loadGame(Game g);
-    void updateGame(Game g, std::function<void()> then = nullptr);
+    void updateGame(Game g, std::function<void()> then = nullptr, bool force = false);
     void fixLeagues();
 
     Game decideGame(const QString& text) const;

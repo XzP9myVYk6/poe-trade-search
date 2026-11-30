@@ -11,9 +11,47 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
+#include <array>
 #include <memory>
 
 namespace pts {
+
+namespace {
+
+QJsonObject readMeta(const QString& dir)
+{
+    QJsonDocument doc;
+    if (!json::readFile(QDir(dir).filePath(QStringLiteral("meta.json")), &doc))
+        return {};
+    return doc.object();
+}
+
+TradeClient::HttpCacheHeaders headersFromMeta(const QJsonObject& meta, const QString& key)
+{
+    const QJsonObject o = meta.value(key).toObject();
+    return {o.value(QStringLiteral("etag")).toString(), o.value(QStringLiteral("last_modified")).toString()};
+}
+
+void mergeMetaEntry(QJsonObject& meta, const QString& key, const TradeClient::HttpCacheHeaders& resp, bool replace)
+{
+    QJsonObject entry = replace ? QJsonObject{} : meta.value(key).toObject();
+    if (!resp.etag.isEmpty())
+        entry.insert(QStringLiteral("etag"), resp.etag);
+    if (!resp.lastModified.isEmpty())
+        entry.insert(QStringLiteral("last_modified"), resp.lastModified);
+    if (!entry.isEmpty())
+        meta.insert(key, entry);
+    else if (replace)
+        meta.remove(key);
+}
+
+QString fileNameForKind(const QString& kind)
+{
+    return kind == QStringLiteral("matchers") ? QStringLiteral("matchers.ndjson") : kind + QStringLiteral(".json");
+}
+
+} // namespace
 
 DataManager::DataManager(const QString& dataDir, TradeClient* client, QObject* parent)
     : QObject(parent), m_dataDir(dataDir), m_client(client)
@@ -63,7 +101,7 @@ QUrl DataManager::matcherUrl(Game g, Lang l)
                     .arg(repo, langKey(l)));
 }
 
-bool DataManager::isStale(Game g, int maxAgeDays) const
+bool DataManager::isStale(Game g, int maxAgeDays, const QDateTime& now) const
 {
     if (!hasCache(g))
         return true;
@@ -75,14 +113,20 @@ bool DataManager::isStale(Game g, int maxAgeDays) const
             return true; // 매처 데이터 생기기 전 캐시 (실패 기록이 있으면 매 시작마다 반복하지 않음)
     }
     const QDateTime t = updatedAt(g);
-    return !t.isValid() || (maxAgeDays > 0 && t.daysTo(QDateTime::currentDateTimeUtc()) >= maxAgeDays);
+    if (!t.isValid())
+        return true;
+    const qint64 elapsed = t.secsTo(now);
+    // maxAgeDays <= 0: 매 실행 시 조건부 확인 (단, 30분 이내 연속 재실행은 생략)
+    if (maxAgeDays <= 0)
+        return elapsed >= kEveryRunCooldownSecs;
+    return elapsed >= static_cast<qint64>(maxAgeDays) * 86400;
 }
 
-void DataManager::update(Game g, std::function<void(bool, const QString&)> done)
+void DataManager::update(Game g, std::function<void(bool, bool, const QString&)> done, bool force)
 {
     if (m_updating[gi(g)]) {
         if (done)
-            done(false, QStringLiteral("이미 업데이트 중입니다"));
+            done(false, false, QStringLiteral("이미 업데이트 중입니다"));
         return;
     }
     m_updating[gi(g)] = true;
@@ -99,90 +143,160 @@ void DataManager::update(Game g, std::function<void(bool, const QString&)> done)
             jobs.push_back({l, k});
         jobs.push_back({l, QStringLiteral("matchers")}); // 선택 (실패해도 됨)
     }
-    auto remaining = std::make_shared<int>(jobs.size());
-    auto okLang = std::make_shared<QHash<int, int>>(); // lang -> 성공 개수
-    auto lastError = std::make_shared<QString>();
-    const quint64 token = m_client->newToken();
 
-    emit progress(QStringLiteral("%1 거래소 데이터 받는 중...").arg(g == Game::Poe1 ? QStringLiteral("PoE1") : QStringLiteral("PoE2")));
+    struct State {
+        int remaining = 0;
+        std::array<int, 2> okLang = {0, 0};
+        std::array<bool, 2> changedLang = {false, false};
+        std::array<QSet<QString>, 2> reusedKinds;
+        std::array<QJsonObject, 2> meta;
+        QString lastError;
+    };
+    auto st = std::make_shared<State>();
+    st->remaining = jobs.size();
+    for (Lang l : {Lang::Ko, Lang::En})
+        st->meta[li(l)] = force ? QJsonObject{} : readMeta(cacheDir(g, l));
+
+    const quint64 token = m_client ? m_client->newToken() : 0;
+
+    emit progress(QStringLiteral("%1 거래소 데이터 확인 중...").arg(g == Game::Poe1 ? QStringLiteral("PoE1") : QStringLiteral("PoE2")));
 
     for (const Job& j : jobs) {
         const QString dir = cacheDir(g, j.lang);
-        // 임시 폴더에 받고 다 되면 교체
         const QString tmpDir = dir + QStringLiteral(".new");
         const bool isMatchers = j.kind == QStringLiteral("matchers");
-        m_client->get(
-            TradeClient::Policy::Data, isMatchers ? matcherUrl(g, j.lang) : endpoints::data(g, j.lang, j.kind),
-            [this, g, j, dir, tmpDir, isMatchers, remaining, okLang, lastError, done, total = int(jobs.size())](
-                int status, const QByteArray& body, const QString& error) {
-                if (isMatchers) {
+        const QString fileName = fileNameForKind(j.kind);
+        const bool hasLocalFile = QFileInfo::exists(QDir(dir).filePath(fileName));
+        TradeClient::HttpCacheHeaders condHeaders;
+        if (!force && hasLocalFile)
+            condHeaders = headersFromMeta(st->meta[li(j.lang)], j.kind);
+
+        const QUrl url = isMatchers ? matcherUrl(g, j.lang) : endpoints::data(g, j.lang, j.kind);
+        auto onReply = [this, g, j, dir, tmpDir, isMatchers, fileName, hasLocalFile, st, done,
+                        total = int(jobs.size())](int status, const QByteArray& body,
+                                                  const TradeClient::HttpCacheHeaders& respHeaders,
+                                                  const QString& error) {
+            const int idx = li(j.lang);
+            const bool notModified = error.isEmpty() && status == 304 && hasLocalFile;
+            if (isMatchers) {
+                if (notModified) {
+                    st->reusedKinds[idx].insert(j.kind);
+                    mergeMetaEntry(st->meta[idx], j.kind, respHeaders, false);
+                } else {
                     // 첫 줄이 JSON 객체면 ndjson 으로 봄
                     const bool looks = error.isEmpty() && status == 200 &&
                                        QJsonDocument::fromJson(body.left(body.indexOf('\n'))).isObject();
-                    if (looks)
-                        json::writeRaw(QDir(tmpDir).filePath(QStringLiteral("matchers.ndjson")), body);
-                    else
-                        qWarning() << "matcher data download failed" << langKey(j.lang) << status << error;
-                }
-                bool ok = !isMatchers && error.isEmpty() && status == 200 &&
-                          QJsonDocument::fromJson(body).object().contains(QStringLiteral("result"));
-                if (isMatchers) {
-                    // 아래 성공 카운트에 안 넣음
-                } else if (ok) {
-                    QString werr;
-                    ok = json::writeRaw(QDir(tmpDir).filePath(j.kind + QStringLiteral(".json")), body, &werr);
-                    if (!ok)
-                        *lastError = werr;
-                } else {
-                    *lastError = QStringLiteral("%1 %2: %3")
-                                     .arg(langKey(j.lang), j.kind, error.isEmpty() ? QString::number(status) : error);
-                }
-                if (ok && !isMatchers)
-                    (*okLang)[li(j.lang)]++;
-                emit progress(QStringLiteral("데이터 받는 중 %1/%2").arg(total - *remaining + 1).arg(total));
-
-                if (--(*remaining) > 0)
-                    return;
-
-                // 한 언어 단위로 전부 성공한 것만 교체
-                bool any = false;
-                for (Lang l : {Lang::Ko, Lang::En}) {
-                    const QString d = cacheDir(g, l);
-                    const QString t = d + QStringLiteral(".new");
-                    if (okLang->value(li(l)) == kinds().size()) {
-                        // 매처를 못 받았으면 예전 것 유지, 그래도 없으면 시도 표시만 남겨 무한 재다운로드 방지
-                        const QString oldM = QDir(d).filePath(QStringLiteral("matchers.ndjson"));
-                        const QString newM = QDir(t).filePath(QStringLiteral("matchers.ndjson"));
-                        if (!QFileInfo::exists(newM) && QFileInfo::exists(oldM))
-                            QFile::copy(oldM, newM);
-                        if (!QFileInfo::exists(newM))
-                            json::writeRaw(QDir(t).filePath(QStringLiteral("matchers.tried")), QByteArrayLiteral("1"));
-                        const QString backup = d + QStringLiteral(".old");
-                        QDir(backup).removeRecursively();
-                        const bool hadOld = QFileInfo::exists(d);
-                        bool swapped = true;
-                        if (hadOld && !QDir().rename(d, backup))
-                            swapped = false;
-                        if (swapped && QDir().rename(t, d)) {
-                            QDir(backup).removeRecursively();
-                            json::writeRaw(QDir(d).filePath(QStringLiteral("updated.txt")),
-                                           QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toUtf8());
-                            any = true;
-                        } else {
-                            if (hadOld && QFileInfo::exists(backup) && !QFileInfo::exists(d))
-                                QDir().rename(backup, d);
-                            QDir(t).removeRecursively();
-                            *lastError = QStringLiteral("%1 캐시 폴더를 교체하지 못했습니다").arg(langKey(l));
+                    if (looks) {
+                        if (json::writeRaw(QDir(tmpDir).filePath(fileName), body)) {
+                            st->changedLang[idx] = true;
+                            mergeMetaEntry(st->meta[idx], j.kind, respHeaders, true);
                         }
                     } else {
-                        QDir(t).removeRecursively();
+                        qWarning() << "matcher data download failed" << langKey(j.lang) << status << error;
                     }
                 }
-                m_updating[gi(g)] = false;
-                if (done)
-                    done(any, any ? QString() : *lastError);
-            },
-            token);
+            } else if (notModified) {
+                st->reusedKinds[idx].insert(j.kind);
+                mergeMetaEntry(st->meta[idx], j.kind, respHeaders, false);
+                st->okLang[idx]++;
+            } else {
+                bool ok = error.isEmpty() && status == 200 &&
+                          QJsonDocument::fromJson(body).object().contains(QStringLiteral("result"));
+                if (ok) {
+                    QString werr;
+                    ok = json::writeRaw(QDir(tmpDir).filePath(fileName), body, &werr);
+                    if (!ok) {
+                        st->lastError = werr;
+                    } else {
+                        st->changedLang[idx] = true;
+                        mergeMetaEntry(st->meta[idx], j.kind, respHeaders, true);
+                        st->okLang[idx]++;
+                    }
+                } else {
+                    st->lastError = QStringLiteral("%1 %2: %3")
+                                        .arg(langKey(j.lang), j.kind, error.isEmpty() ? QString::number(status) : error);
+                }
+            }
+            emit progress(QStringLiteral("데이터 확인 중 %1/%2").arg(total - st->remaining + 1).arg(total));
+
+            if (--(st->remaining) > 0)
+                return;
+
+            // 한 언어 단위로 전부 성공한 것만 교체 (전부 304 면 디스크 교체·메모리 재로딩 없이 타임스탬프만 갱신)
+            bool anyOk = false;
+            bool anyChanged = false;
+            const QByteArray nowBytes = QDateTime::currentDateTimeUtc().toString(Qt::ISODate).toUtf8();
+            for (Lang l : {Lang::Ko, Lang::En}) {
+                const int liIdx = li(l);
+                const QString d = cacheDir(g, l);
+                const QString t = d + QStringLiteral(".new");
+                if (st->okLang[liIdx] != kinds().size()) {
+                    QDir(t).removeRecursively();
+                    continue;
+                }
+                const QByteArray metaBytes = QJsonDocument(st->meta[liIdx]).toJson(QJsonDocument::Compact);
+                if (!st->changedLang[liIdx] && QFileInfo::exists(d)) {
+                    QDir(t).removeRecursively();
+                    json::writeRaw(QDir(d).filePath(QStringLiteral("meta.json")), metaBytes);
+                    json::writeRaw(QDir(d).filePath(QStringLiteral("updated.txt")), nowBytes);
+                    anyOk = true;
+                    continue;
+                }
+                // 일부 파일만 200 이고 나머지가 304 인 경우 기존 파일을 임시 폴더로 복사해 온전한 스냅샷 완성
+                bool copyOk = true;
+                for (const QString& k : kinds()) {
+                    if (!st->reusedKinds[liIdx].contains(k))
+                        continue;
+                    const QString fn = fileNameForKind(k);
+                    const QString src = QDir(d).filePath(fn);
+                    const QString dst = QDir(t).filePath(fn);
+                    QFile::remove(dst);
+                    if (!QFile::copy(src, dst)) {
+                        copyOk = false;
+                        st->lastError = QStringLiteral("%1 캐시 파일(%2)을 복사하지 못했습니다").arg(langKey(l), fn);
+                        break;
+                    }
+                }
+                if (!copyOk) {
+                    QDir(t).removeRecursively();
+                    continue;
+                }
+                // 매처를 새로 받지 않았으면(304 또는 실패) 예전 것 유지, 그래도 없으면 시도 표시만 남겨 무한 재다운로드 방지
+                const QString oldM = QDir(d).filePath(QStringLiteral("matchers.ndjson"));
+                const QString newM = QDir(t).filePath(QStringLiteral("matchers.ndjson"));
+                if (!QFileInfo::exists(newM) && QFileInfo::exists(oldM))
+                    QFile::copy(oldM, newM);
+                if (!QFileInfo::exists(newM))
+                    json::writeRaw(QDir(t).filePath(QStringLiteral("matchers.tried")), QByteArrayLiteral("1"));
+                json::writeRaw(QDir(t).filePath(QStringLiteral("meta.json")), metaBytes);
+
+                const QString backup = d + QStringLiteral(".old");
+                QDir(backup).removeRecursively();
+                const bool hadOld = QFileInfo::exists(d);
+                bool swapped = true;
+                if (hadOld && !QDir().rename(d, backup))
+                    swapped = false;
+                if (swapped && QDir().rename(t, d)) {
+                    QDir(backup).removeRecursively();
+                    json::writeRaw(QDir(d).filePath(QStringLiteral("updated.txt")), nowBytes);
+                    anyOk = true;
+                    anyChanged = true;
+                } else {
+                    if (hadOld && QFileInfo::exists(backup) && !QFileInfo::exists(d))
+                        QDir().rename(backup, d);
+                    QDir(t).removeRecursively();
+                    st->lastError = QStringLiteral("%1 캐시 폴더를 교체하지 못했습니다").arg(langKey(l));
+                }
+            }
+            m_updating[gi(g)] = false;
+            if (done)
+                done(anyOk, anyChanged, anyOk ? QString() : st->lastError);
+        };
+
+        if (m_fetcher)
+            m_fetcher(url, condHeaders, std::move(onReply));
+        else if (m_client)
+            m_client->getConditional(TradeClient::Policy::Data, url, condHeaders, std::move(onReply), token);
     }
 }
 

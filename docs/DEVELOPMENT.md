@@ -103,6 +103,14 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.62 (미릴리즈)
+
+- 거래소 데이터 자동 갱신에 HTTP `ETag`/`Last-Modified` 조건부 요청(`304 Not Modified`)을 도입했습니다 (사용자 요청). 캐시 폴더별 `meta.json`에 헤더를 저장해 변경 없는 파일은 본문 다운로드·디스크 교체·메모리 재로딩을 생략하고, 리그 초 핫픽스나 신규 리그로 실제로 바뀐 파일만 내려받아 반영합니다. 수동 갱신 버튼은 `force=true`로 무조건 새로 받습니다. [TradeClient](../src/net/TradeClient.cpp) · [DataManager](../src/net/DataManager.cpp) · [앱](../src/app/Application.cpp)
+- 데이터 갱신 주기에 `0 = 매 실행`(30분 이내 연속 재실행은 생략)을 추가하고 기본값(`dataMaxAgeDays`)을 `7일` → `0(매 실행)`으로 변경했습니다(v12 설정 마이그레이션으로 기존 기본값 `7`만 자동 전환, 사용자 지정 값은 유지). `게임: PoE1/PoE2 고정` 설정이면 해당 게임 데이터만 확인합니다. [설정](../src/core/Config.cpp) · [설정 창](../src/ui/SettingsDialog.cpp)
+- 초기 비교 메모 `docs/REFERENCE.md`를 원격 저장소에서 제외(`.gitignore` 로컬 전용)하고, 필수 MIT/GPL 고지를 제외한 소스 코드 내 타 툴 비교 주석을 도메인 설명으로 정리했습니다.
+
+**검증.** 경고 0건 Ninja 빌드, `ctest` 6개 스위트 전부 통과 (`test_ui` 신규 `dataManagerConditional304AndCooldown` 포함).
+
 ### v0.0.61
 
 - 설정 기본 탭에 `항상 관리자 권한으로 실행` 체크박스(`run_as_admin`, 기본 꺼짐, Windows 전용)를 추가했습니다 (사용자 요청). 켜면 시작 시 중복 실행 잠금을 잡은 뒤 일반 권한이면 UAC를 거쳐 같은 데이터 폴더로 승격 재실행하고, UAC를 취소하면 일반 권한으로 계속 실행합니다. 설정에서 새로 켜면 바로 재실행합니다. 트레이 `관리자 권한으로 다시 실행`과 같은 경로(`Application::restartElevated`)를 씁니다. [시작 처리](../src/main.cpp) · [설정 창](../src/ui/SettingsDialog.cpp) · [트레이 동작](../src/app/Application.cpp)

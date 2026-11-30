@@ -47,7 +47,7 @@ struct Config {
     // 기본은 기준 화폐 + 신성만 -> 색채/쥬얼러 같은 잡화폐로 올린 매물 거름
     QString priceCurrency = QStringLiteral("chaos_divine");       // PoE1
     QString priceCurrencyPoe2 = QStringLiteral("exalted_divine"); // PoE2
-    int dataMaxAgeDays = 7;
+    int dataMaxAgeDays = 0; // 0 = 매 실행 시 304 조건부 확인 (30분 쿨다운), 1+ = N일마다 확인
     bool autoPriceCheck = true;  // 창 뜰 때 바로 시세 조회 (원본: search_auto_delay > 0)
     bool autoPriceRefresh = true; // 조건을 바꾸면 시세 재조회
     bool exchangeSearch = true; // 일괄 교환되는 아이템(화폐·조각 등)은 교환 매물도 함께 조회
@@ -62,7 +62,7 @@ struct Config {
 
     QVector<Shortcut> shortcuts;
 
-    static constexpr int kConfigVersion = 11;
+    static constexpr int kConfigVersion = 12;
     int configVersion = kConfigVersion;
     bool migrated = false; // load 때 마이그레이션 했으면 true -> 저장 필요
 

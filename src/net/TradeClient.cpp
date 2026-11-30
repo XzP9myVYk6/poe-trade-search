@@ -61,13 +61,20 @@ qint64 TradeClient::waitMs(Policy p) const
 
 void TradeClient::get(Policy p, const QUrl& url, RawCallback cb, quint64 token)
 {
-    m_queue.enqueue({p, url, {}, false, std::move(cb), token});
+    m_queue.enqueue({p, url, {}, false, {}, std::move(cb), {}, token});
+    pump();
+}
+
+void TradeClient::getConditional(Policy p, const QUrl& url, const HttpCacheHeaders& cache, ConditionalCallback cb,
+                                 quint64 token)
+{
+    m_queue.enqueue({p, url, {}, false, cache, {}, std::move(cb), token});
     pump();
 }
 
 void TradeClient::post(Policy p, const QUrl& url, const QByteArray& json, RawCallback cb, quint64 token)
 {
-    m_queue.enqueue({p, url, json, true, std::move(cb), token});
+    m_queue.enqueue({p, url, json, true, {}, std::move(cb), {}, token});
     pump();
 }
 
@@ -84,6 +91,7 @@ void TradeClient::cancel(quint64 token)
     m_queue = keep;
     if (m_running && m_runningJob.token == token) {
         m_runningJob.cb = nullptr; // 콜백 버림
+        m_runningJob.condCb = nullptr;
         m_running->abort();
     } else if (!m_running) {
         // 대기 중이던 작업이 취소됐으면 타이머를 재계산해 다음 작업을 이어서 처리
@@ -129,6 +137,10 @@ void TradeClient::start(const Job& j)
     req.setTransferTimeout(m_timeoutSec * 1000);
     if (j.isPost)
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    if (!j.ifMatch.etag.isEmpty())
+        req.setRawHeader("If-None-Match", j.ifMatch.etag.toUtf8());
+    if (!j.ifMatch.lastModified.isEmpty())
+        req.setRawHeader("If-Modified-Since", j.ifMatch.lastModified.toUtf8());
 
     m_limiter.record(j.policy, nowMs());
     m_runningJob = j;
@@ -145,6 +157,9 @@ void TradeClient::start(const Job& j)
             const int retry = reply->rawHeader("Retry-After").toInt();
             m_limiter.block(job.policy, nowMs() + static_cast<qint64>(qMax(retry, 10)) * 1000);
         }
+        HttpCacheHeaders respHeaders;
+        respHeaders.etag = QString::fromLatin1(reply->rawHeader("ETag")).trimmed();
+        respHeaders.lastModified = QString::fromLatin1(reply->rawHeader("Last-Modified")).trimmed();
         const QByteArray body = reply->readAll();
         QString err;
         if (reply->error() != QNetworkReply::NoError) {
@@ -152,7 +167,9 @@ void TradeClient::start(const Job& j)
             if (err.isEmpty())
                 err = status == 429 ? QStringLiteral("요청이 너무 많습니다 (요청 제한)") : reply->errorString();
         }
-        if (job.cb)
+        if (job.condCb)
+            job.condCb(status, body, respHeaders, err);
+        else if (job.cb)
             job.cb(status, body, err);
         pump();
     });

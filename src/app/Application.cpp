@@ -204,8 +204,14 @@ bool Application::start(QString* error)
             loadGame(g);
     }
     for (Game g : {Game::Poe1, Game::Poe2}) {
-        if (!m_data->hasCache(g) || (m_cfg.checkUpdates && m_data->isStale(g, m_cfg.dataMaxAgeDays)))
-            updateGame(g);
+        if (m_cfg.game == QStringLiteral("poe1") && g != Game::Poe1)
+            continue;
+        if (m_cfg.game == QStringLiteral("poe2") && g != Game::Poe2)
+            continue;
+        if (!m_data->hasCache(g))
+            updateGame(g, nullptr, true);
+        else if (m_cfg.checkUpdates && m_data->isStale(g, m_cfg.dataMaxAgeDays))
+            updateGame(g, nullptr, false);
     }
     connect(m_data, &DataManager::progress, this, [this](const QString& m) { m_tray->setToolTip(m); });
 
@@ -258,11 +264,13 @@ void Application::loadGame(Game g)
     }
 }
 
-void Application::updateGame(Game g, std::function<void()> then)
+void Application::updateGame(Game g, std::function<void()> then, bool force)
 {
-    m_data->update(g, [this, g, then](bool ok, const QString& err) {
+    m_data->update(g, [this, g, then](bool ok, bool changed, const QString& err) {
         if (ok) {
-            loadGame(g);
+            const bool loaded = m_dbs[gi(g)].loaded(Lang::Ko) || m_dbs[gi(g)].loaded(Lang::En);
+            if (changed || !loaded)
+                loadGame(g);
             m_tray->setToolTip(QStringLiteral("Poe Trade Search %1").arg(QStringLiteral(PTS_VERSION)));
         } else {
             notify(QStringLiteral("%1 거래소 데이터를 업데이트하지 못했습니다.\n%2")
@@ -273,7 +281,7 @@ void Application::updateGame(Game g, std::function<void()> then)
             m_settingsDlg->setDataUpdateFinished(gi(g));
         if (then)
             then();
-    });
+    }, force);
 }
 
 void Application::fixLeagues()
@@ -857,7 +865,7 @@ void Application::openSettings()
     SettingsDialog dlg(m_cfg, m_dbs, &m_checked, statText, ver, m_updater->buttonText(), m_popup->isVisible() ? m_popup : nullptr);
     m_settingsDlg = &dlg;
     connect(&dlg, &SettingsDialog::updateDataRequested, this,
-            [this](int g) { updateGame(g == 0 ? Game::Poe1 : Game::Poe2); });
+            [this](int g) { updateGame(g == 0 ? Game::Poe1 : Game::Poe2, nullptr, true); });
     connect(&dlg, &SettingsDialog::appUpdateRequested, m_updater, &Updater::triggerManual);
     const int rc = dlg.exec();
     m_settingsDlg = nullptr;

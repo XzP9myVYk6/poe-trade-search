@@ -213,13 +213,15 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
         f->addRow(QStringLiteral("프로그램 업데이트:"), row);
     }
 
-    m_updates = new QCheckBox(QStringLiteral("시작할 때 거래소 데이터가 오래되었으면 자동 갱신"), basic);
+    m_updates = new QCheckBox(QStringLiteral("시작할 때 거래소 데이터 자동 확인"), basic);
     m_updates->setChecked(cfg.checkUpdates);
     f->addRow(m_updates);
     m_dataAge = new QSpinBox(basic);
-    m_dataAge->setRange(1, 90);
+    m_dataAge->setRange(0, 90);
+    m_dataAge->setSpecialValueText(QStringLiteral("매 실행"));
     m_dataAge->setValue(cfg.dataMaxAgeDays);
     m_dataAge->setSuffix(QStringLiteral("일"));
+    m_dataAge->setToolTip(QStringLiteral("매 실행(0): 시작할 때 변경된 파일만 304 조건부 요청으로 빠르게 확인합니다 (30분 이내 재실행은 생략)"));
     f->addRow(QStringLiteral("데이터 갱신 주기:"), m_dataAge);
 
     auto* upd = new QHBoxLayout;
