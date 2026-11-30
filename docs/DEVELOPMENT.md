@@ -103,7 +103,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
-### v0.0.60 (미릴리즈)
+### v0.0.60
 
 - 팝업 구분선(`hline`)을 Qt 기본 `QFrame::HLine + Sunken`(2px 밝은 베벨)에서 얇은 `1px` 플랫 라인(`#3a3a3a`)으로 낮추고, 옵션 목록 안의 인챈트(`enchant`) · 고정(`implicit`/`scourge`) · 일반 어픽스 경계에 한 단계 더 연한 `1px` 미세 구분선(`#2c2c2c`)을 추가했습니다 (사용자 요청). [팝업](../src/ui/MainPopup.cpp) · [UI 테스트](../tests/test_ui.cpp)
 - [README.md](../README.md)에 시세 검색 팝업(`docs/images/search-popup.png`)과 설정 창 기본/단축키 탭(`docs/images/settings-basic.png`, `docs/images/settings-shortcuts.png`) 스크린샷을 추가했습니다.
