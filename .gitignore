@@ -9,3 +9,5 @@ CMakeUserPresets.json
 # 실행 시 생기는 데이터 폴더 (포터블 모드)
 /data/
 *.log
+# 로컬 참고 메모 (공개 저장소 제외)
+docs/REFERENCE.md

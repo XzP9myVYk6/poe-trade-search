@@ -52,7 +52,7 @@ public:
     // search_before_day -> indexed 옵션
     static QString indexedFromDays(int days);
     // 설정값 -> 등록일 옵션. days < 0 (자동) 이면 즉시 구입만은 언제든, 직접 거래 포함은 3일
-    // (APT/EE2 기본은 언제든 + 즉시 구입. 즉시 구입 매물은 판매자가 오프라인이어도 살 수 있어서 오래돼도 유효)
+    // (즉시 구입 매물은 판매자가 오프라인이어도 살 수 있어서 오래돼도 유효)
     static QString indexedDefault(int days, const QString& status);
 };
 

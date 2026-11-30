@@ -49,13 +49,13 @@ struct ItemFilterState {
     int mirrored = 0;   // 복제된 아이템 0 무관 / 1 복제만 / 2 복제 제외
     bool fractured = false; // 분열된 매물만 (분열 아이템 헤더 문양 클릭 시 켬)
     bool notFractured = false; // 분열된 매물 제외 (분열 안 된 고유 제외 장비 기본 켬)
-    bool modifiable = false;   // 수정 가능 (PoE Overlay): 타락·복제 안 된 매물만. 켜면 타락/복제 선택보다 우선
+    bool modifiable = false;   // 수정 가능: 타락·복제 안 된 매물만. 켜면 타락/복제 선택보다 우선
     MinFilterState emptyPrefixes, emptySuffixes;
 };
 
 ItemFilterState defaultFilterState(const ParsedItem& it);
 
-// 프리셋 (APT 참고)
+// 검색 프리셋
 //  기본: 파서 결과 그대로 (pseudo 우선, 자동 체크)
 //  정확: pseudo 대신 원래 옵션, T1~T2 만 체크 (등급 모르면 일반 옵션 전부), 정확값
 //  베이스: 옵션 전부 해제, 아이템 레벨/영향 위주

@@ -6,7 +6,7 @@
 
 namespace pts {
 
-// 체크박스 대신 쓰는 글자 토글 (PoE Overlay 처럼).
+// 체크박스 대신 쓰는 글자 토글.
 // 켜짐 = 밝은 글씨 + 옅은 상자, 꺼짐 = 흐린 글씨. 좌클릭 토글, 우클릭은 rightClicked 신호만.
 class ToggleLabel : public QLabel {
     Q_OBJECT

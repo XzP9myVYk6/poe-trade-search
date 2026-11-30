@@ -1,6 +1,6 @@
 # 개발 문서
 
-원본 대비 바뀐 점과 뺀 기능은 [FEATURES.md](FEATURES.md), 다른 도구와의 비교는 [REFERENCE.md](REFERENCE.md)를 참고하세요.
+원본 대비 바뀐 점과 뺀 기능은 [FEATURES.md](FEATURES.md)를 참고하세요.
 
 ## 원칙
 

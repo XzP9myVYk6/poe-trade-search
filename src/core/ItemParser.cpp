@@ -1095,7 +1095,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
 
     // ---- 기본 체크값
     if (it.isGem) {
-        // APT/EE2: 레벨은 최대 레벨일 때만(PoE2 는 19 이상), 품질은 16 이상 (변형 젬은 20)
+        // 젬 레벨은 최대 레벨일 때만(PoE2 는 19 이상), 품질은 16 이상 (변형 젬은 20)
         it.checkLevel = it.levelMax || (it.game == Game::Poe2 && it.level >= 19);
         it.checkQuality = it.quality >= (it.transfigured ? 20 : 16);
     } else if (it.isMap && !it.isWaystone) {
@@ -1104,11 +1104,11 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
     if (it.isGear || it.isFlask) {
         const int qmax = it.top == QStringLiteral("accessory") ? 4 : 20;
         it.highlightQuality = it.quality > qmax;
-        // 20 넘는 퀄리티(30% 등)는 값이 크게 달라서 기본으로 검색에 넣음 (APT: 20 초과면 켬)
+        // 20 넘는 퀄리티(30% 등)는 시세 차이가 커서 기본으로 검색에 넣음
         if (it.top != QStringLiteral("accessory") && it.quality > 20)
             it.checkQuality = true;
     }
-    // 타락: 원본 auto_select_corrupt 설정이 있으면 그거, 없으면 아이템 상태 그대로 (APT 와 같음)
+    // 타락: auto_select_corrupt 설정이 있으면 그 값, 없으면 아이템 상태 그대로 따름
     //  타락 아님 -> 타락 아닌 매물만 / 한 번 타락 -> 두 번 타락 제외 / 두 번 타락 -> 두 번 타락만
     if (it.isGear || it.isJewel || it.isFlask || it.isGem || it.isMap) {
         if (opt.autoSelectCorrupt == QStringLiteral("yes"))
@@ -1147,7 +1147,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
         it.checkAllUnique = opt.autoCheckUnique;
         if (it.checkAllUnique) {
             for (auto& m : it.mods) {
-                // 고급 설명에서 범위가 없는 수치 = 고정 롤 -> 모든 매물이 같으니 검색에서 뺌 (APT)
+                // 고급 설명에서 범위가 없는 수치 = 고정 롤 -> 모든 매물이 같으니 검색에서 뺌
                 const bool fixedRoll = it.advanced && m.value && !m.rollLo && !m.optionStat;
                 if (!m.lockedOff && m.color.isEmpty() && !fixedRoll)
                     m.checked = true;
@@ -1264,7 +1264,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
             it.props.push_back({QStringLiteral("ilvl"), static_cast<double>(it.itemLevel)});
     }
 
-    // ---- 속성 자동 체크 (APT item-property.ts): 고유 아닌 장비만
+    // ---- 속성 자동 체크: 고유 아닌 장비만
     if (!it.props.isEmpty() && it.rarityId != QStringLiteral("unique")) {
         auto prop = [&](const char* k) -> ItemProp* {
             for (ItemProp& p : it.props) {
@@ -1306,7 +1306,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
         }
     }
 
-    // ---- 클러스터 주얼 (APT applyClusterJewelRules)
+    // ---- 클러스터 주얼 기본 규칙
     if (it.category == QStringLiteral("jewel.cluster")) {
         for (ParsedMod& m : it.mods) {
             if (m.statKey == QStringLiteral("stat_3086156145") && m.value) { // 패시브 # 개 추가
@@ -1346,7 +1346,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
 
 bool exactValuesOnly(const ParsedItem& it)
 {
-    // APT: 미러/타락 매직은 더 못 바꾸니 정확값
+    // 복제/타락 마법 아이템은 더 이상 제작으로 바꿀 수 없어 정확값 사용
     return it.mirrored || (it.corrupted && it.rarityId == QStringLiteral("magic"));
 }
 

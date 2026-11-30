@@ -57,7 +57,7 @@ struct ParsedMod {
 struct ItemProp {
     QString key;
     double value = 0; // 거래소 검색 기준값
-    bool use = false; // 기본으로 검색에 넣을지 (APT 규칙)
+    bool use = false; // 기본으로 검색에 넣을지
 };
 
 struct ParsedItem {
@@ -147,7 +147,7 @@ struct ParseOptions {
     QStringList autoSelectByType;
 };
 
-// 검색 범위 채우기 (APT 방식): 좋은 방향 쪽으로 값의 pct% 만큼 완화.
+// 검색 범위 채우기: 좋은 방향 쪽으로 값의 pct% 만큼 완화.
 // 고유는 롤 범위 폭의 pct%, 최대 롤 고유/미러/타락 매직은 정확값. better=0 은 min/max 둘 다.
 void applyStatRange(ParsedMod& m, int pct, bool unique);
 void applyStatRanges(ParsedItem& it, int pct);

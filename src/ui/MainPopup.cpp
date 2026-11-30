@@ -332,7 +332,7 @@ void MainPopup::buildUi()
     miscSep->setObjectName(QStringLiteral("miscSep"));
     p1->addWidget(miscSep);
 
-    // ---- 아이템 속성 줄 (PoE Overlay 처럼 옵션 목록 위에 한 줄씩, 옵션 줄과 같은 최소/최대 열)
+    // ---- 아이템 속성 줄 (옵션 목록 위 2열 그리드)
     //  레어도 / 아이템 레벨(젬 레벨, 지도 등급) / 퀄리티 / 홈 / 링크 / 방어도·DPS·지도 속성
     m_propRows = new QWidget(m_rowsBox);
     {
@@ -1516,7 +1516,7 @@ void MainPopup::priceAddRow(const PriceRow& row)
     const QString& tooltip = row.tooltip;
     const double priceAmount = row.amount;
     const QString& priceCurrency = row.currency;
-    // 같은 판매자가 같은 가격으로 연달아 올린 건 한 줄로 묶고 "×N" (APT)
+    // 같은 판매자가 같은 가격으로 연달아 올린 건 한 줄로 묶고 "×N"
     const QString key = priceGroupKey(row);
     if (!row.account.isEmpty() && key == m_lastRowKey && m_prices->rowCount() > 0) {
         ++m_lastRowCount;
