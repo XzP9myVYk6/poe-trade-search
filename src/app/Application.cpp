@@ -205,6 +205,8 @@ bool Application::start(QString* error)
     m_updateAction = m_menu->addAction(m_updater->trayActionText());
     connect(m_updateAction, &QAction::triggered, m_updater, &Updater::triggerManual);
     m_menu->addSeparator();
+    // 문제가 생겼을 때 바로 다시 켜기 ({Restart} 단축키와 같음, 같은 데이터 폴더·권한으로)
+    m_menu->addAction(QStringLiteral("다시 시작"), this, &Application::restart);
     m_menu->addAction(QStringLiteral("종료"), qApp, &QApplication::quit);
     // 새 버전 알림을 누르면 바로 설치 (설치 못 하는 환경이면 릴리즈 페이지)
     connect(m_tray, &QSystemTrayIcon::messageClicked, m_updater, &Updater::onNoticeClicked);
@@ -999,9 +1001,13 @@ void Application::saveConfig()
 
 void Application::restart()
 {
-    QProcess::startDetached(QCoreApplication::applicationFilePath(),
-                            {QStringLiteral("--wait-shutdown"), QStringLiteral("--restart-data-dir"),
-                             QDir(m_dataDir).absolutePath()});
+    // 새 프로세스를 못 띄우면 지금 것을 끄지 않음 (꺼진 채로 남지 않게)
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(),
+                                 {QStringLiteral("--wait-shutdown"), QStringLiteral("--restart-data-dir"),
+                                  QDir(m_dataDir).absolutePath()})) {
+        notify(QStringLiteral("다시 시작하지 못했습니다. 프로그램을 직접 다시 실행해 주세요."), QSystemTrayIcon::Warning);
+        return;
+    }
     qApp->quit();
 }
 
