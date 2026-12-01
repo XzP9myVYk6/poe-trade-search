@@ -104,7 +104,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
-### v0.0.64 이후
+### v0.0.65
 
 - 교환 품목의 시세 팝업에 `화폐거래소 체결`과 `웹 매물` 탭 추가. 최신 완료 시간의 GGG 체결 집계를 게임별로 캐시하고 리그별로 개당 카오스 기준가를 계산함. 직접 카오스 체결이 없으면 같은 집계의 디바인 또는 엑잘티드 쌍으로 환산함. 기본 탭에 기준가, 카오스 오브 아이콘, 집계 시간, 거래량을 표시함. 체결가가 비어 있거나 조회에 실패하면 웹 매물로 전환함. [체결 조회](../src/net/CurrencyExchange.cpp) · [팝업](../src/ui/MainPopup.cpp)
 - 거래소 품목과 체결 집계의 ID 매핑 갱신은 저장소 루트에서 `python3 tools/update_exchange_ids.py` 실행. [생성 도구](../tools/update_exchange_ids.py)
