@@ -1583,7 +1583,7 @@ not json
         QCOMPARE(split(it, st), QStringLiteral("true"));
         st.split = 0; // 모두: 조건 없음
         QVERIFY(split(it, st).isEmpty());
-        st.split = 2; // 아니오: 분할 안 된 매물만
+        st.split = 2; // 아니요: 분할 안 된 매물만
         QCOMPARE(split(it, st), QStringLiteral("false"));
         // 영구 리그도 분할된 아이템은 화면 선택을 따름
         ctx.league = QStringLiteral("Standard");
@@ -1598,19 +1598,19 @@ not json
         rare.type = QStringLiteral("Leather Belt");
         rare.unidentified = true;
         QVERIFY(!needsUniquePick(rare));
-        QVERIFY(!defaultFilterState(rare).unidentified);
+        QCOMPARE(defaultFilterState(rare).identified, 0);
         ParsedItem known;
         known.rarityId = QStringLiteral("unique");
         known.type = QStringLiteral("Leather Belt");
         known.name = QStringLiteral("Headhunter");
         QVERIFY(!needsUniquePick(known));
-        QVERIFY(!defaultFilterState(known).unidentified);
+        QCOMPARE(defaultFilterState(known).identified, 0);
         GameDb empty;
         ParsedItem unid = known;
         unid.name.clear();
         unid.unidentified = true;
         QVERIFY(needsUniquePick(unid));
-        QVERIFY(defaultFilterState(unid).unidentified);
+        QCOMPARE(defaultFilterState(unid).identified, 2);
         QVERIFY(pts::unidentifiedUniqueCandidates(unid, empty).isEmpty()); // 데이터 없으면 베이스로 검색
         // 필터 데이터가 없어도 미확인 조건은 misc_filters 로 들어감
         RequestContext ctx;
@@ -1660,7 +1660,7 @@ not json
 
         // 고르기 전: 베이스 + 미확인 매물만
         const ItemFilterState st = defaultFilterState(*ko);
-        QVERIFY(st.unidentified);
+        QCOMPARE(st.identified, 2);
         QJsonObject q = searchQuery(*ko, st);
         QCOMPARE(searchFilters(q, "misc_filters").value(QStringLiteral("identified")).toObject()
                      .value(QStringLiteral("option")).toString(), QStringLiteral("false"));

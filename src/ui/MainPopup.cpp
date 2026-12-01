@@ -398,27 +398,39 @@ void MainPopup::buildUi()
             pw.row = addRow();
             m_props.push_back(pw);
         }
-        m_mirrorRow = addRow(); // 복제된 아이템일 때만: 켜면 복제된 매물만, 끄면 무관
-        m_mirrorRow->setEditsVisible(false, false);
-        m_notFracRow = addRow(); // 분열 안 된 장비: 켜면 분열된 매물 제외
-        m_notFracRow->setEditsVisible(false, false);
-        m_notFracRow->setToolTip(QStringLiteral("켜면 분열된 매물(분열 옵션이 있는 제작 베이스)을 뺍니다"));
-        m_unidRow = addRow(); // 미감정 아이템일 때만: 켜면 미확인 매물만
-        m_unidRow->setEditsVisible(false, false);
-        m_unidRow->setToolTip(QStringLiteral("켜면 미확인(감정 안 된) 매물만 찾습니다"));
         m_emptyPrefixRow = addRow();
         m_emptySuffixRow = addRow();
         for (PropRow* r : {m_emptyPrefixRow, m_emptySuffixRow}) {
             r->setEditsVisible(true, false);
             r->minEdit()->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[1-9][0-9]*")), r));
         }
-        // 아이템 상태 조건: [이름][상태 글자][콤보]. 콤보가 유일한 조작점이고 값 칸은 아이템 상태만 보여 줌
+        // 아이템 상태 조건: [거래소 필터 이름][콤보 모두/예/아니요]. 이름이 곧 상태라 값 칸은 비워 둠
         constexpr int kStateComboWidth = 2 * kFilterValueWidth + kFilterColumnSpacing; // 최소+최대 칸과 끝 맞춤
+        auto yesNoCombo = [this](const QString& tip) {
+            auto* c = new QComboBox(m_propRows);
+            c->addItem(QStringLiteral("모두"), 0); // 거래소 사이트 표기
+            c->addItem(QStringLiteral("예"), 1);
+            c->addItem(QStringLiteral("아니요"), 2);
+            c->setToolTip(tip);
+            return c;
+        };
+        // 복제된 (복제된 아이템만 보임, 기본 예)
+        m_mirror = yesNoCombo(QStringLiteral("예 = 복제된 매물만 / 아니요 = 복제 안 된 매물만"));
+        m_mirrorRow = addRow();
+        m_mirrorRow->setExtra(m_mirror, kStateComboWidth);
+        // 분열된 아이템 (분열 안 된 비고유 장비·주얼만 보임, 기본 아니요: 분열된 제작 베이스는 비쌈)
+        m_fracture = yesNoCombo(QStringLiteral("아니요 = 분열된 매물(분열 옵션이 있는 제작 베이스) 제외"));
+        m_notFracRow = addRow();
+        m_notFracRow->setExtra(m_fracture, kStateComboWidth);
+        // 식별됨 (미감정 아이템만 보임. 고유는 기본 아니요 = 미확인 매물끼리)
+        m_identified = yesNoCombo(QStringLiteral("아니요 = 미확인(감정 안 된) 매물만"));
+        m_unidRow = addRow();
+        m_unidRow->setExtra(m_identified, kStateComboWidth);
         m_corrupt = new QComboBox(m_propRows);
         // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오), kModifiableCorrupt = 수정 가능
         m_corrupt->addItem(QStringLiteral("모두"), 0); // 거래소 사이트 표기
         m_corrupt->addItem(QStringLiteral("예"), 1);
-        m_corrupt->addItem(QStringLiteral("아니오"), 2);
+        m_corrupt->addItem(QStringLiteral("아니요"), 2);
         m_corrupt->addItem(QStringLiteral("한 번만"), 1 + 2 * 10);
         m_corrupt->addItem(QStringLiteral("두 번"), 1 + 1 * 10);
         m_corrupt->setItemData(3, QStringLiteral("두 번 타락 제외"), Qt::ToolTipRole);
@@ -426,10 +438,7 @@ void MainPopup::buildUi()
         m_corrupt->setToolTip(QStringLiteral("타락 조건. 수정 가능 = 타락·복제되지 않은 매물만 (제작 베이스 비교용)"));
         m_corruptRow = addRow();
         m_corruptRow->setExtra(m_corrupt, kStateComboWidth);
-        m_mutated = new QComboBox(m_propRows); // 이름은 게임별로 renderMisc 에서
-        m_mutated->addItem(QStringLiteral("모두"), 0);
-        m_mutated->addItem(QStringLiteral("예"), 1);
-        m_mutated->addItem(QStringLiteral("아니오"), 2);
+        m_mutated = yesNoCombo(QString()); // 이름은 게임별로 renderMisc 에서
         m_mutatedRow = addRow();
         m_mutatedRow->setExtra(m_mutated, kStateComboWidth);
         // 역병 / 역병 침식은 한 지도에 같이 붙지 않음 (둘 다 켜면 매물 0건) -> 콤보 하나
@@ -440,11 +449,7 @@ void MainPopup::buildUi()
         m_blightRow = addRow();
         m_blightRow->setExtra(m_blight, kStateComboWidth);
         // 분할됨: 분할된 아이템일 때만 보임 (분할 안 된 아이템은 칸 없이 분할 매물 제외)
-        m_split = new QComboBox(m_propRows);
-        m_split->addItem(QStringLiteral("모두"), 0);
-        m_split->addItem(QStringLiteral("예"), 1);
-        m_split->addItem(QStringLiteral("아니오"), 2);
-        m_split->setToolTip(QStringLiteral("예 = 분할된 매물만 / 아니오 = 분할 안 된 매물만"));
+        m_split = yesNoCombo(QStringLiteral("예 = 분할된 매물만 / 아니요 = 분할 안 된 매물만"));
         m_splitRow = addRow();
         m_splitRow->setExtra(m_split, kStateComboWidth);
         m_alt = new QComboBox(m_propRows);
@@ -452,8 +457,8 @@ void MainPopup::buildUi()
         m_alt->setMinimumContentsLength(18);
         m_altRow = addRow();
         m_altRow->setExtra(m_alt, 240);
-        for (PropRow* r : {m_corruptRow, m_mutatedRow, m_blightRow, m_splitRow, m_altRow})
-            r->setStatus(QString(), QColor(0xc8, 0xc8, 0xc8));
+        for (PropRow* r : {m_mirrorRow, m_notFracRow, m_unidRow, m_corruptRow, m_mutatedRow, m_blightRow, m_splitRow, m_altRow})
+            r->setStatus(QString(), QColor(0xc8, 0xc8, 0xc8)); // 누를 수 없는 빈 값 칸 (열 맞춤용)
     }
     m_rowsLayout->insertWidget(0, m_propRows);
     // 속성 칸과 옵션 머리줄 사이 구분선: 위아래로 조금 띄움 (선이 속성 입력칸·머리줄에 붙어 보이지 않게)
@@ -711,13 +716,13 @@ void MainPopup::buildUi()
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
-    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_blight, m_split, m_alt, m_status, m_currency, m_indexed,
-                         m_listCount})
+    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_blight, m_split, m_mirror, m_fracture, m_identified, m_alt,
+                         m_status, m_currency, m_indexed, m_listCount})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
     connect(m_collapse, &QCheckBox::toggled, this, stale);
     // 수정 가능은 타락 아님 + 복제 아님이라 고르면 복제 줄 잠금, 상태 글자로 뜻을 보여 줌
     connect(m_corrupt, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { updateCorruptStatus(); });
-    for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow, m_mirrorRow, m_notFracRow, m_unidRow,
+    for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow,
                        m_emptyPrefixRow, m_emptySuffixRow})
         connect(r, &PropRow::changed, this, stale);
     // 레어도 콤보를 고르면 레어도 줄도 켬 ("모두"면 끔)
@@ -1502,7 +1507,8 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     const ParsedItem& it = m_item;
     const TradeDb* db = m_gdb ? &(*m_gdb)[it.lang] : nullptr;
     const bool poe1 = it.game == Game::Poe1;
-    QSignalBlocker b6(m_corrupt), b6b(m_mutated), b6c(m_blight), b6d(m_split), b9(m_alt),
+    QSignalBlocker b6(m_corrupt), b6b(m_mutated), b6c(m_blight), b6d(m_split), b6e(m_mirror), b6f(m_fracture),
+        b6g(m_identified), b9(m_alt),
         b10(m_useName), b10b(m_useType), b11(m_rarity);
     const QColor propGray(0xc8, 0xc8, 0xc8), warn(0xe0, 0x66, 0x66);
 
@@ -1511,22 +1517,23 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_rarityRow->setVisible(!it.rarityText.isEmpty() && !it.isCurrency && !it.isCard && !it.isGem);
     m_rarityRow->setChecked(!st.rarity.isEmpty());
     // 복제된 아이템 줄
-    m_mirrorRow->setLabel(QStringLiteral("복제"), QStringLiteral("복제된 아이템만"));
+    // 상태 칸 이름은 거래소 사이트 필터 이름 그대로, 값은 콤보 하나 (모두 / 예 / 아니요)
+    m_mirrorRow->setLabel(QStringLiteral("복제된"), QString());
     m_mirrorRow->setVisible(it.mirrored);
-    m_mirrorRow->setChecked(st.mirrored == 1);
+    m_mirror->setCurrentIndex(qBound(0, st.mirrored, 2));
     // 분할됨 줄 (분할된 아이템만, 기본 예). 분할 안 된 아이템은 칸 없이 쿼리에서 분할 매물 제외
-    m_splitRow->setLabel(QStringLiteral("분할"), QString());
-    m_splitRow->setStatus(QStringLiteral("분할됨"), propGray);
+    m_splitRow->setLabel(QStringLiteral("분할됨"), QString());
     m_splitRow->setVisible(it.split);
     m_split->setCurrentIndex(st.split >= 0 ? qBound(0, st.split, 2) : 1);
     // 분열 속성 없음 줄 (분열 안 된 고유 제외 장비만)
-    m_notFracRow->setLabel(QStringLiteral("분열"), QStringLiteral("분열 속성 없음"));
+    // 분열된 아이템: 분열된 아이템은 이름띠 분열 문양으로 켜고 끔 (여기는 분열 안 된 장비만)
+    m_notFracRow->setLabel(poe1 ? QStringLiteral("분열된 아이템") : QStringLiteral("분열된"), QString());
     m_notFracRow->setVisible((it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured);
-    m_notFracRow->setChecked(st.notFractured);
+    m_fracture->setCurrentIndex(st.notFractured ? 2 : st.fractured ? 1 : 0);
     // 미확인 줄 (미감정 아이템만). 고유는 기본 켬
-    m_unidRow->setLabel(QStringLiteral("미확인"), QStringLiteral("미확인 매물만"));
+    m_unidRow->setLabel(QStringLiteral("식별됨"), QString());
     m_unidRow->setVisible(it.unidentified);
-    m_unidRow->setChecked(st.unidentified);
+    m_identified->setCurrentIndex(qBound(0, st.identified, 2));
     // 엘드리치 / 분열 / 결합은 헤더 배지로 켜고 끔
     m_searingChecked = st.searing;
     m_tangledChecked = st.tangled;
@@ -1574,8 +1581,6 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     // 역병 / 역병 침식 (PoE1 지도만). 장비 결합은 헤더 결합 배지로만 켜고 끔
     const bool mapP1 = poe1 && it.isMap;
     m_blightRow->setLabel(QStringLiteral("역병"), QString());
-    m_blightRow->setStatus(it.blightRavaged ? QStringLiteral("역병 침식") : it.blighted ? QStringLiteral("역병") : QString(),
-                           propGray);
     m_blightRow->setVisible(mapP1);
     m_blight->setCurrentIndex(st.blightRavaged ? 2 : st.blighted ? 1 : 0);
 
@@ -1599,8 +1604,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     updateCorruptStatus();
 
     // 삿된(PoE1) / 함양된 바알 고유(PoE2): 같은 거래소 필터(mutated), 고유만
-    m_mutatedRow->setLabel(poe1 ? QStringLiteral("삿된") : QStringLiteral("함양된 바알"), QString());
-    m_mutatedRow->setStatus(it.foulborn ? QStringLiteral("삿된 고유") : QString(), warn);
+    m_mutatedRow->setLabel(poe1 ? QStringLiteral("삿된 아이템") : QStringLiteral("함양된 바알"), QString()); // 이름 칸 96px 상한
     m_mutatedRow->setVisible(it.rarityId == QStringLiteral("unique"));
     m_mutated->setCurrentIndex(qBound(0, st.mutated, 2));
     setBold(m_mutated, it.foulborn, QStringLiteral("#e06666"));
@@ -1675,16 +1679,8 @@ void MainPopup::renderMisc(const ItemFilterState& st)
 
 void MainPopup::updateCorruptStatus()
 {
+    // 이름(타락)이 곧 상태라 글자는 따로 안 씀. 타락된 아이템이면 콤보를 굵은 빨강 (이름띠 테두리도 빨강)
     const bool modifiable = m_corrupt->currentData().toInt() == kModifiableCorrupt;
-    const QColor gray(0x9a, 0x9a, 0x9a), warn(0xe0, 0x66, 0x66);
-    if (modifiable)
-        m_corruptRow->setStatus(QStringLiteral("타락·복제 아님"), gray);
-    else if (m_item.twiceCorrupted)
-        m_corruptRow->setStatus(QStringLiteral("두 번 타락"), warn);
-    else if (m_item.corrupted)
-        m_corruptRow->setStatus(QStringLiteral("타락됨"), warn);
-    else
-        m_corruptRow->setStatus(QString(), gray);
     setBold(m_corrupt, m_item.corrupted, QStringLiteral("#e06666"));
     m_mirrorRow->setEnabled(!modifiable); // 수정 가능은 복제 아님까지 포함
 }
@@ -1724,13 +1720,14 @@ ItemFilterState MainPopup::collectState() const
     s.mutated = m_mutatedRow->isHidden() ? 0 : m_mutated->currentIndex();
     s.rarity = !m_rarityRow->isHidden() && m_rarityRow->isChecked() ? m_rarity->currentData().toString() : QString();
     if (!m_mirrorRow->isHidden())
-        s.mirrored = m_mirrorRow->isChecked() ? 1 : 0;
-    s.notFractured = !m_notFracRow->isHidden() && m_notFracRow->isChecked();
-    s.unidentified = !m_unidRow->isHidden() && m_unidRow->isChecked();
+        s.mirrored = m_mirror->currentIndex(); // 0 모두 / 1 예 / 2 아니요
+    const int frac = m_notFracRow->isHidden() ? 0 : m_fracture->currentIndex();
+    s.notFractured = frac == 2;
+    s.identified = m_unidRow->isHidden() ? 0 : m_identified->currentIndex();
     s.split = m_splitRow->isHidden() ? -1 : m_split->currentIndex(); // 0 모두 / 1 예 / 2 아니오
     s.searing = m_item.game == Game::Poe1 && m_item.searing && m_searingChecked;
     s.tangled = m_item.game == Game::Poe1 && m_item.tangled && m_tangledChecked;
-    s.fractured = m_item.fractured && m_fracturedChecked;
+    s.fractured = (m_item.fractured && m_fracturedChecked) || frac == 1; // 분열 문양 또는 분열된 아이템: 예
     s.emptyPrefixes = {!m_emptyPrefixRow->isHidden() && m_emptyPrefixRow->isChecked(), m_emptyPrefixRow->minValue()};
     s.emptySuffixes = {!m_emptySuffixRow->isHidden() && m_emptySuffixRow->isChecked(), m_emptySuffixRow->minValue()};
     s.modifiable = m_corrupt->currentData().toInt() == kModifiableCorrupt;

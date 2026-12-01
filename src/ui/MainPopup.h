@@ -256,7 +256,10 @@ private:
     QComboBox* m_corrupt; // 모두 / 예 / 아니오 / 한 번만 / 두 번 / 수정 가능(제작 대상만)
     QComboBox* m_mutated; // 삿된(PoE1) / 함양된 바알(PoE2): 모두 / 예 / 아니오
     QComboBox* m_blight;  // PoE1 지도: 모두 / 역병 / 역병 침식
-    QComboBox* m_split;   // 분할된 아이템만: 모두 / 예 / 아니오 (거래소 사이트 표기)
+    QComboBox* m_split;   // 분할됨 (분할된 아이템만 보임)
+    QComboBox* m_mirror;  // 복제된 (복제된 아이템만 보임)
+    QComboBox* m_fracture;   // 분열된 아이템 (분열 안 된 비고유 장비·주얼만 보임)
+    QComboBox* m_identified; // 식별됨 (미감정 아이템만 보임)
     QComboBox* m_alt;     // 강탈 가치 / 결전 보상
     PropRow* m_corruptRow;
     PropRow* m_mutatedRow;

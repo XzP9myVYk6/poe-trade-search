@@ -398,8 +398,7 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
     yesNo(QStringLiteral("mirrored"), mirrored);
     if (it.game == Game::Poe1 && it.isGem)
         yesNo(QStringLiteral("gem_imbued"), it.imbued ? 1 : 2);
-    if (st.unidentified)
-        fs.add(QStringLiteral("identified"), option(QStringLiteral("false")));
+    yesNo(QStringLiteral("identified"), st.identified);
     const bool permanent = ctx.league.contains(QStringLiteral("Standard"), Qt::CaseInsensitive) ||
                            ctx.league.compare(QStringLiteral("Hardcore"), Qt::CaseInsensitive) == 0 ||
                            ctx.league.compare(QStringLiteral("Ruthless"), Qt::CaseInsensitive) == 0;

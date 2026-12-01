@@ -774,7 +774,7 @@ private slots:
                 QVERIFY2(!c->itemText(k).contains(QStringLiteral("무관")), qPrintable(c->itemText(k)));
         }
         // 타락 / 삿된은 속성 칸 이름이 붙어서 콤보는 "모두"만
-        for (const char* name : {"타락", "삿된"}) {
+        for (const char* name : {"타락", "삿된 아이템"}) {
             PropRow* row = propRowNamed(popup, QString::fromUtf8(name));
             QVERIFY2(row, name);
             auto* combo = row->findChild<QComboBox*>();
@@ -1507,7 +1507,7 @@ private slots:
                      qPrintable(c->text()));
         }
         QComboBox* cc = corruptCombo(corrupt);
-        QCOMPARE(cc->currentText(), QStringLiteral("아니오"));
+        QCOMPARE(cc->currentText(), QStringLiteral("아니요"));
         QVERIFY(!popup.findChild<QFrame*>(QStringLiteral("itemHeader"))->styleSheet().contains(
             QColor(0xe0, 0x66, 0x66).darker(130).name())); // 안 타락한 아이템은 희귀도 색 테두리
         QVERIFY(propRowStatus(corrupt).isEmpty()); // 안 타락한 아이템은 상태 글자 없음
@@ -1515,7 +1515,7 @@ private slots:
         const int mi = cc->findText(QStringLiteral("수정 가능"));
         QVERIFY(mi >= 0);
         cc->setCurrentIndex(mi);
-        QCOMPARE(propRowStatus(corrupt), QStringLiteral("타락·복제 아님"));
+        QVERIFY(propRowStatus(corrupt).isEmpty()); // 이름이 곧 상태라 값 칸 글자는 안 씀
         SearchSnapshot snap = popup.searchSnapshot();
         QVERIFY(snap.state.modifiable);
         QCOMPARE(snap.state.corrupted, 2);
@@ -1535,39 +1535,34 @@ private slots:
         mirrored.corruptDefault = 1;
         popup.showItem(mirrored, &gdb, cfg, Lang::Ko);
         corrupt = propRowNamed(popup, QStringLiteral("타락"));
-        PropRow* mirrorRow = propRowNamed(popup, QStringLiteral("복제"));
+        PropRow* mirrorRow = propRowNamed(popup, QStringLiteral("복제된"));
         QVERIFY(corrupt && mirrorRow);
-        QCOMPARE(propRowStatus(corrupt), QStringLiteral("타락됨"));
+        QVERIFY(propRowStatus(corrupt).isEmpty());
+        QVERIFY(corruptCombo(corrupt)->styleSheet().contains(QStringLiteral("#e06666"))); // 타락된 아이템: 콤보 빨강
         QVERIFY(mirrorRow->isEnabled());
-        QLabel* mirrorChip = nullptr;
-        for (QLabel* l : mirrorRow->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (l->inherits("pts::ToggleLabel"))
-                mirrorChip = l;
-        }
-        QVERIFY(mirrorChip);
-        const QString onBox = QStringLiteral("rgba(255,255,255,24)"); // 켜진 상자
-        QVERIFY(mirrorChip->styleSheet().contains(onBox)); // 복제된 아이템이라 기본 켬
+        QComboBox* mirrorCombo = mirrorRow->findChild<QComboBox*>();
+        QCOMPARE(mirrorCombo->currentText(), QStringLiteral("예")); // 복제된 아이템이라 기본 예
+        QCOMPARE(popup.searchSnapshot().state.mirrored, 1);
         cc = corruptCombo(corrupt);
         cc->setCurrentIndex(cc->findText(QStringLiteral("수정 가능")));
-        QVERIFY(!mirrorRow->isEnabled());
-        QVERIFY2(!mirrorChip->styleSheet().contains(onBox), "locked mirror row still looks on");
+        QVERIFY(!mirrorRow->isEnabled()); // 수정 가능은 복제 아님까지 포함
+        QVERIFY(!mirrorCombo->isEnabled());
         cc->setCurrentIndex(cc->findText(QStringLiteral("모두")));
         QVERIFY(mirrorRow->isEnabled());
-        QVERIFY(mirrorChip->styleSheet().contains(onBox));
         QCOMPARE(popup.searchSnapshot().state.corrupted, 0);
         QVERIFY(!popup.searchSnapshot().state.modifiable);
 
         // 2-1) 분할된 희귀: 희귀도 옆에 분할 칸(기본 예), 분할 안 된 아이템엔 칸 없음
-        QVERIFY(!propRowNamed(popup, QStringLiteral("분할")));
+        QVERIFY(!propRowNamed(popup, QStringLiteral("분할됨")));
         ParsedItem split = boots;
         split.fractured = false;
         split.split = true;
         popup.showItem(split, &gdb, cfg, Lang::Ko);
-        PropRow* splitRow = propRowNamed(popup, QStringLiteral("분할"));
+        PropRow* splitRow = propRowNamed(popup, QStringLiteral("분할됨"));
         QVERIFY(splitRow);
         QCOMPARE(gridPos(splitRow)[0], 0);
         QCOMPARE(gridPos(splitRow)[1], 1);
-        QCOMPARE(propRowStatus(splitRow), QStringLiteral("분할됨"));
+        QVERIFY(propRowStatus(splitRow).isEmpty()); // "분할됨 분할됨 [예]" 처럼 겹치지 않음
         QComboBox* sc = splitRow->findChild<QComboBox*>();
         QCOMPARE(sc->currentText(), QStringLiteral("예"));
         QCOMPARE(popup.searchSnapshot().state.split, 1);
@@ -1590,7 +1585,8 @@ private slots:
         popup.showItem(gem, &gdb, cfg, Lang::Ko);
         corrupt = propRowNamed(popup, QStringLiteral("타락"));
         QVERIFY(corrupt);
-        QCOMPARE(propRowStatus(corrupt), QStringLiteral("두 번 타락"));
+        QVERIFY(propRowStatus(corrupt).isEmpty());
+        QVERIFY(corruptCombo(corrupt)->styleSheet().contains(QStringLiteral("#e06666")));
         // 타락된 아이템은 이름 띠 테두리가 빨강 (희귀도 색은 이름 글자에 남음)
         const QString redBorder = QColor(0xe0, 0x66, 0x66).darker(130).name();
         auto* header = popup.findChild<QFrame*>(QStringLiteral("itemHeader"));
@@ -1622,7 +1618,7 @@ private slots:
         QVERIFY(!popup.searchSnapshot().state.blighted);
         QVERIFY(corruptCombo(propRowNamed(popup, QStringLiteral("타락")))->findText(QStringLiteral("수정 가능")) >= 0);
 
-        // 5) 삿된 고유: 삿된 칸 + 상태 글자
+        // 5) 삿된 고유: 삿된 아이템 칸 (콤보 빨강)
         ParsedItem unique = boots;
         unique.fractured = false;
         unique.rarityId = QStringLiteral("unique");
@@ -1632,9 +1628,10 @@ private slots:
         unique.foulborn = true;
         unique.mutatedDefault = 1;
         popup.showItem(unique, &gdb, cfg, Lang::Ko);
-        PropRow* mutated = propRowNamed(popup, QStringLiteral("삿된"));
+        PropRow* mutated = propRowNamed(popup, QStringLiteral("삿된 아이템"));
         QVERIFY(mutated);
-        QCOMPARE(propRowStatus(mutated), QStringLiteral("삿된 고유"));
+        QVERIFY(propRowStatus(mutated).isEmpty());
+        QVERIFY(mutated->findChild<QComboBox*>()->styleSheet().contains(QStringLiteral("#e06666"))); // 삿된 고유: 빨강
         QCOMPARE(popup.searchSnapshot().state.mutated, 1);
 
         // 6) 결전 보상: 두 칸을 합친 한 줄
@@ -1728,7 +1725,7 @@ private slots:
         // 고르기 전: 이름 없이 미확인 매물만
         SearchSnapshot snap = popup.searchSnapshot();
         QVERIFY(snap.item.name.isEmpty());
-        QVERIFY(snap.state.unidentified);
+        QCOMPARE(snap.state.identified, 2); // 식별됨: 아니요
 
         // 그림: 세대가 다르면 버림
         const QString png = tmp.filePath(QStringLiteral("g.png"));

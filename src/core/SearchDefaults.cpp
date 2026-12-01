@@ -56,7 +56,7 @@ ItemFilterState defaultFilterState(const ParsedItem& it)
     s.notFractured = (it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured;
     s.rarity = it.rarityFilter;
     // 미감정 고유는 미감정 매물끼리 비교 (감정된 매물은 롤에 따라 값이 크게 다름)
-    s.unidentified = it.unidentified && it.rarityId == QStringLiteral("unique");
+    s.identified = it.unidentified && it.rarityId == QStringLiteral("unique") ? 2 : 0;
     // 분할된 아이템은 분할 매물끼리 비교 (분할 안 된 매물은 비쌈)
     s.split = it.split ? 1 : -1;
     s.useName = !it.byCategory; // auto_select_bytype 대상이면 처음부터 유형 검색

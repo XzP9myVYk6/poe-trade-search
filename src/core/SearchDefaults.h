@@ -53,7 +53,7 @@ struct ItemFilterState {
     bool fractured = false; // 분열된 매물만 (분열 아이템 헤더 문양 클릭 시 켬)
     bool notFractured = false; // 분열된 매물 제외 (분열 안 된 고유 제외 장비 기본 켬)
     bool modifiable = false;   // 수정 가능: 타락·복제 안 된 매물만. 켜면 타락/복제 선택보다 우선
-    bool unidentified = false; // 미확인 매물만 (identified=false). 미감정 고유 기본 켬
+    int identified = 0; // 식별됨 0 모두 / 1 예 / 2 아니요. 미감정 고유는 기본 아니요 (미확인 매물끼리 비교)
     // 분할됨: -1 자동(분할 안 된 아이템, 화면에 없음. 시즌 리그 비고유 장비면 분할 매물 제외)
     //         0 모두 / 1 예 / 2 아니오 (분할된 아이템만 화면에 칸이 보임, 기본 예)
     int split = -1;
