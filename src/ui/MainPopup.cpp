@@ -189,6 +189,8 @@ MainPopup::MainPopup(const Keywords& kw, QWidget* parent) : QWidget(parent), m_k
 {
     setWindowFlags(Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
     setAttribute(Qt::WA_ShowWithoutActivating, true);
+    // 게임 포커스를 안 뺏는 비활성 창이라도 툴팁은 보여 줌 (Qt 기본은 활성 창에서만 툴팁)
+    setAttribute(Qt::WA_AlwaysShowToolTips, true);
     setWindowTitle(QStringLiteral("Poe Trade Search"));
     buildUi();
 }

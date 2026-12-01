@@ -212,7 +212,14 @@ private slots:
         // 팝업 표시 검증: 여유(회색) -> 경고(주황, <=1) -> 대기(붉은 주황)
         MainPopup popup(m_kw);
         auto* lbl = popup.findChild<QLabel*>(QStringLiteral("rateLimitLabel"));
+        // 팝업은 포커스를 안 뺏는 비활성 창이라 툴팁을 항상 보이게 해야 마우스를 올렸을 때 설명이 뜸
+        QVERIFY(popup.testAttribute(Qt::WA_AlwaysShowToolTips));
         QVERIFY(lbl != nullptr);
+
+        // 한 번도 안 썼을 때(5/5)도 구간 설명 툴팁
+        popup.setRateLimitStatus(s0);
+        QCOMPARE(lbl->text(), QStringLiteral("요청 가능 5/5"));
+        QVERIFY2(lbl->toolTip().contains(QStringLiteral("10초: 0/5 사용 (5회 남음")), qPrintable(lbl->toolTip()));
 
         popup.setRateLimitStatus(s1);
         QVERIFY(!lbl->isHidden());
