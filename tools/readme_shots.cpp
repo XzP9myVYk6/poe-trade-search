@@ -4,7 +4,8 @@
 //                                          [--item-icon <이미지 URL 또는 파일>]
 // 시세 팝업(search-popup.png)과 설정 창 기본/단축키 탭(settings-basic.png, settings-shortcuts.png)을 만든다.
 // 매물은 가짜이고, 판매자 계정 번호는 실제 계정(#4자리)에 있을 수 없는 5자리로 넣는다.
-// 화폐·아이템 그림은 poecdn 에서 받는다 (실패하면 그림 없이 글자로).
+// 화폐·이름띠 문양·아이템 그림은 poecdn 에서 받는다 (실패하면 그림 없이 글자로).
+// README 의 장갑(암살자의 미트) 그림 URL 은 docs/DEVELOPMENT.md 의 재생성 명령에 있음.
 #include "core/CheckedStore.h"
 #include "core/Config.h"
 #include "core/ItemParser.h"
@@ -12,6 +13,7 @@
 #include "core/PriceEstimate.h"
 #include "core/PriceSummary.h"
 #include "net/DataManager.h"
+#include "net/Endpoints.h"
 #include "net/IconCache.h"
 #include "net/PriceSession.h"
 #include "net/RateLimiter.h"
@@ -190,6 +192,21 @@ int main(int argc, char** argv)
     }
     popup.showItem(*item, &dbs[0], cfg, item->lang);
     popup.setLeagueTitle(cfg.league);
+    // 이름띠 양쪽 문양 (영향·작열의 총주교·세계 포식자·분열·결합): 앱(Application::showParsedItem)과 같은 순서로
+    // 게임 이름판 문양을 먼저, 못 받으면 해당 오브 그림
+    for (const auto& src : popup.badgeIconSources()) {
+        const QString symbol = src.first, id = src.second;
+        const QString symbolPath = fetchIcon(icons, endpoints::itemSymbol(symbol));
+        if (!symbolPath.isEmpty()) {
+            popup.setBadgeSymbol(symbol, symbolPath);
+            continue;
+        }
+        if (const StaticEntry* s = dbs[0][item->lang].staticById(id)) {
+            const QString orbPath = fetchIcon(icons, s->image);
+            if (!orbPath.isEmpty())
+                popup.setBadgeIcon(id, orbPath);
+        }
+    }
     const QString itemIcon = fetchIcon(icons, cli.value(QStringLiteral("item-icon")));
     if (!itemIcon.isEmpty())
         popup.setIcon(itemIcon);

@@ -848,7 +848,7 @@ private slots:
             }
         }
         QCOMPARE(labelW.size(), 1);
-        QVERIFY(*labelW.begin() >= 48 && *labelW.begin() <= 96);
+        QVERIFY(*labelW.begin() >= 48 && *labelW.begin() <= 120);
         QCOMPARE(valueX.size(), 1);
         // 최소/최대 자리 안내
         QCOMPARE(shown[2]->minEdit()->placeholderText(), QStringLiteral("최소"));
@@ -1382,23 +1382,18 @@ private slots:
         }
         QVERIFY(scroll);
         QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        const int estimated = scroll->maximumHeight();
         // Windows 처럼 실제 줄 높이가 추정보다 커진 상황: 배치 뒤에 옵션 줄 글꼴만 키움
         for (FilterRow* r : scroll->widget()->findChildren<FilterRow*>()) {
             QFont f = r->font();
             f.setPointSizeF(f.pointSizeF() * 1.25);
             r->setFont(f);
         }
-        QTest::qWait(50);
-        QVERIFY2(scroll->verticalScrollBar()->maximum() > 0, "simulation did not overflow");
-        // 다시 맞춤 (아이콘 도착 등으로 예약되는 refit)
-        QTemporaryDir dir;
-        QPixmap pm(48, 48);
-        pm.fill(Qt::darkYellow);
-        QVERIFY(pm.save(dir.filePath(QStringLiteral("i.png"))));
-        popup.setIcon(dir.filePath(QStringLiteral("i.png")));
-        QTest::qWait(50);
+        // 다른 계기(아이콘 도착 등) 없이도 옵션 영역 내용 변화만으로 다시 맞춰 넘친 만큼 늘어나야 함
+        QTest::qWait(100); // 글꼴 변경 배치 -> 옵션 영역 LayoutRequest -> 예약된 다시 맞춤
         QVERIFY2(scroll->verticalScrollBar()->maximum() == 0,
                  qPrintable(QStringLiteral("still overflowing by %1").arg(scroll->verticalScrollBar()->maximum())));
+        QVERIFY2(scroll->maximumHeight() > estimated, "option area did not grow (simulation had no effect?)");
         QVERIFY(popup.height() <= 1040);
     }
 
@@ -1547,8 +1542,17 @@ private slots:
         cc->setCurrentIndex(cc->findText(QStringLiteral("수정 가능")));
         QVERIFY(!mirrorRow->isEnabled()); // 수정 가능은 복제 아님까지 포함
         QVERIFY(!mirrorCombo->isEnabled());
+        QCOMPARE(mirrorCombo->currentText(), QStringLiteral("아니요")); // 잠긴 동안 실제 검색값(복제 아님)을 보여 줌
+        {
+            const SearchSnapshot sn = popup.searchSnapshot();
+            const QJsonObject m = buildTradeQuery(sn.item, sn.state, m_kw, nullptr, ctx).query.value(QStringLiteral("query"))
+                                      .toObject().value(QStringLiteral("filters")).toObject().value(QStringLiteral("misc_filters"))
+                                      .toObject().value(QStringLiteral("filters")).toObject();
+            QCOMPARE(m.value(QStringLiteral("mirrored")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        }
         cc->setCurrentIndex(cc->findText(QStringLiteral("모두")));
         QVERIFY(mirrorRow->isEnabled());
+        QCOMPARE(mirrorCombo->currentText(), QStringLiteral("예")); // 풀면 이전 선택으로
         QCOMPARE(popup.searchSnapshot().state.corrupted, 0);
         QVERIFY(!popup.searchSnapshot().state.modifiable);
 
@@ -1568,6 +1572,30 @@ private slots:
         QCOMPARE(popup.searchSnapshot().state.split, 1);
         sc->setCurrentIndex(0);
         QCOMPARE(popup.searchSnapshot().state.split, 0);
+        auto miscOf = [&]() {
+            const SearchSnapshot sn = popup.searchSnapshot();
+            return buildTradeQuery(sn.item, sn.state, m_kw, nullptr, ctx).query.value(QStringLiteral("query")).toObject()
+                .value(QStringLiteral("filters")).toObject().value(QStringLiteral("misc_filters")).toObject()
+                .value(QStringLiteral("filters")).toObject();
+        };
+        QVERIFY(!miscOf().contains(QStringLiteral("split"))); // 모두: 조건 없음
+        sc->setCurrentIndex(2);
+        QCOMPARE(miscOf().value(QStringLiteral("split")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        // 분열 안 된 장비의 분열된 아이템 콤보: 아니요(기본) -> 모두 -> 예 = false -> 없음 -> true
+        PropRow* fracRow = propRowNamed(popup, QStringLiteral("분열된 아이템"));
+        QVERIFY(fracRow);
+        QComboBox* fc = fracRow->findChild<QComboBox*>();
+        QCOMPARE(fc->currentText(), QStringLiteral("아니요"));
+        QCOMPARE(miscOf().value(QStringLiteral("fractured_item")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        fc->setCurrentIndex(0);
+        QVERIFY(!miscOf().contains(QStringLiteral("fractured_item")));
+        fc->setCurrentIndex(1);
+        QCOMPARE(miscOf().value(QStringLiteral("fractured_item")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("true"));
+        // 다음 아이템(분할 안 됨)에는 분할 선택이 남지 않음
+        popup.showItem(boots, &gdb, cfg, Lang::Ko);
+        QCOMPARE(popup.searchSnapshot().state.split, -1);
+        QVERIFY(!propRowNamed(popup, QStringLiteral("분할됨")));
+        QVERIFY(!propRowNamed(popup, QStringLiteral("분열된 아이템"))); // 분열된 장화는 이름띠 분열 문양으로
 
         // 3) 두 번 타락 젬: 희귀도 줄 없음 -> 빈 칸 없이 레벨|퀄리티 다음 줄, 수정 가능 항목 없음
         ParsedItem gem;

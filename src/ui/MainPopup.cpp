@@ -270,6 +270,11 @@ void MainPopup::buildUi()
     top->addWidget(m_preset);
     top->addStretch(1); // 빈 곳을 끌어서 창 이동
     top->addWidget(m_league); // 리그는 설정 옆 (서버는 설정 > 기본 > 검색 서버)
+    {
+        const int h = m_league->sizeHint().height();
+        m_settings->setFixedSize(h + 4, h);
+        m_settings->setIconSize(QSize(16, 16));
+    }
     top->addWidget(m_settings);
     root->addLayout(top);
 
@@ -345,6 +350,8 @@ void MainPopup::buildUi()
     m_rowsLayout->addStretch(1);
     scroll->setWidget(m_rowsBox);
     scroll->viewport()->installEventFilter(this);
+    // 떠 있는 동안 옵션 줄 높이가 바뀌면(글꼴 폴백, 늦은 polish 등) 다시 맞춤 -> 넘침 보정이 다시 돎
+    m_rowsBox->installEventFilter(this);
     p1->addWidget(scroll, 1);
 
     QFrame* miscSep = hline(page1);
@@ -427,7 +434,7 @@ void MainPopup::buildUi()
         m_unidRow = addRow();
         m_unidRow->setExtra(m_identified, kStateComboWidth);
         m_corrupt = new QComboBox(m_propRows);
-        // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오), kModifiableCorrupt = 수정 가능
+        // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니요), kModifiableCorrupt = 수정 가능
         m_corrupt->addItem(QStringLiteral("모두"), 0); // 거래소 사이트 표기
         m_corrupt->addItem(QStringLiteral("예"), 1);
         m_corrupt->addItem(QStringLiteral("아니요"), 2);
@@ -764,6 +771,8 @@ void MainPopup::installActivator(QWidget* w)
 
 bool MainPopup::eventFilter(QObject* o, QEvent* e)
 {
+    if (o == m_rowsBox && e->type() == QEvent::LayoutRequest && isVisible())
+        scheduleRefit();
     if (e->type() == QEvent::Wheel && m_priceMoreAvailable && o == m_prices->viewport()) {
         const auto* wheel = static_cast<const QWheelEvent*>(e);
         const auto* bar = m_prices->verticalScrollBar();
@@ -1370,7 +1379,7 @@ void MainPopup::relayoutPropRows()
         if (shown(r))
             maxLabel = qMax(maxLabel, r->naturalLabelWidth());
     }
-    const int uniformW = qBound(48, maxLabel + 8, 96);
+    const int uniformW = qBound(48, maxLabel + 8, 120); // 가장 긴 이름("함양된 바알 고유")도 안 잘리게
     for (PropRow* r : rows) {
         if (shown(r))
             r->setLabelWidth(uniformW);
@@ -1520,10 +1529,11 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     // 상태 칸 이름은 거래소 사이트 필터 이름 그대로, 값은 콤보 하나 (모두 / 예 / 아니요)
     m_mirrorRow->setLabel(QStringLiteral("복제된"), QString());
     m_mirrorRow->setVisible(it.mirrored);
+    m_mirrorBeforeLock = -1; // 새 아이템/프리셋: 잠금 전 선택 기억은 버림
     m_mirror->setCurrentIndex(qBound(0, st.mirrored, 2));
     // 분할됨 줄 (분할된 아이템만, 기본 예). 분할 안 된 아이템은 칸 없이 쿼리에서 분할 매물 제외
     m_splitRow->setLabel(QStringLiteral("분할됨"), QString());
-    m_splitRow->setVisible(it.split);
+    m_splitRow->setVisible(it.split && poe1); // PoE2 거래소엔 분할 필터가 없음
     m_split->setCurrentIndex(st.split >= 0 ? qBound(0, st.split, 2) : 1);
     // 분열 속성 없음 줄 (분열 안 된 고유 제외 장비만)
     // 분열된 아이템: 분열된 아이템은 이름띠 분열 문양으로 켜고 끔 (여기는 분열 안 된 장비만)
@@ -1604,7 +1614,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     updateCorruptStatus();
 
     // 삿된(PoE1) / 함양된 바알 고유(PoE2): 같은 거래소 필터(mutated), 고유만
-    m_mutatedRow->setLabel(poe1 ? QStringLiteral("삿된 아이템") : QStringLiteral("함양된 바알"), QString()); // 이름 칸 96px 상한
+    m_mutatedRow->setLabel(poe1 ? QStringLiteral("삿된 아이템") : QStringLiteral("함양된 바알 고유"), QString());
     m_mutatedRow->setVisible(it.rarityId == QStringLiteral("unique"));
     m_mutated->setCurrentIndex(qBound(0, st.mutated, 2));
     setBold(m_mutated, it.foulborn, QStringLiteral("#e06666"));
@@ -1683,6 +1693,15 @@ void MainPopup::updateCorruptStatus()
     const bool modifiable = m_corrupt->currentData().toInt() == kModifiableCorrupt;
     setBold(m_corrupt, m_item.corrupted, QStringLiteral("#e06666"));
     m_mirrorRow->setEnabled(!modifiable); // 수정 가능은 복제 아님까지 포함
+    // 잠긴 동안은 실제 검색값(복제 아님 = 아니요)을 보여 주고, 풀면 이전 선택으로
+    QSignalBlocker block(m_mirror);
+    if (modifiable && m_mirrorBeforeLock < 0) {
+        m_mirrorBeforeLock = m_mirror->currentIndex();
+        m_mirror->setCurrentIndex(2);
+    } else if (!modifiable && m_mirrorBeforeLock >= 0) {
+        m_mirror->setCurrentIndex(m_mirrorBeforeLock);
+        m_mirrorBeforeLock = -1;
+    }
 }
 
 ParsedItem MainPopup::collectItem() const
@@ -1724,7 +1743,7 @@ ItemFilterState MainPopup::collectState() const
     const int frac = m_notFracRow->isHidden() ? 0 : m_fracture->currentIndex();
     s.notFractured = frac == 2;
     s.identified = m_unidRow->isHidden() ? 0 : m_identified->currentIndex();
-    s.split = m_splitRow->isHidden() ? -1 : m_split->currentIndex(); // 0 모두 / 1 예 / 2 아니오
+    s.split = m_splitRow->isHidden() ? -1 : m_split->currentIndex(); // 0 모두 / 1 예 / 2 아니요
     s.searing = m_item.game == Game::Poe1 && m_item.searing && m_searingChecked;
     s.tangled = m_item.game == Game::Poe1 && m_item.tangled && m_tangledChecked;
     s.fractured = (m_item.fractured && m_fracturedChecked) || frac == 1; // 분열 문양 또는 분열된 아이템: 예

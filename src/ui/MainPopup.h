@@ -253,8 +253,8 @@ private:
     QLineEdit* m_lMin;
     QLineEdit* m_lMax;
     // 아이템 상태 조건: 속성 2열 칸 + 콤보 (값 칸은 누를 수 없는 상태 글자)
-    QComboBox* m_corrupt; // 모두 / 예 / 아니오 / 한 번만 / 두 번 / 수정 가능(제작 대상만)
-    QComboBox* m_mutated; // 삿된(PoE1) / 함양된 바알(PoE2): 모두 / 예 / 아니오
+    QComboBox* m_corrupt; // 모두 / 예 / 아니요 / 한 번만 / 두 번 / 수정 가능(제작 대상만)
+    QComboBox* m_mutated; // 삿된(PoE1) / 함양된 바알(PoE2): 모두 / 예 / 아니요
     QComboBox* m_blight;  // PoE1 지도: 모두 / 역병 / 역병 침식
     QComboBox* m_split;   // 분할됨 (분할된 아이템만 보임)
     QComboBox* m_mirror;  // 복제된 (복제된 아이템만 보임)
@@ -266,7 +266,8 @@ private:
     PropRow* m_blightRow;
     PropRow* m_splitRow;
     PropRow* m_altRow; // 문구가 길어서 2열 합침
-    void updateCorruptStatus(); // 타락 줄 상태 글자 + 수정 가능이면 복제 줄 잠금
+    void updateCorruptStatus(); // 타락 콤보 빨강 + 수정 가능이면 복제 줄 잠금
+    int m_mirrorBeforeLock = -1; // 수정 가능으로 잠그기 전 복제 콤보 선택 (풀면 되돌림)
     QVector<int> m_selectedInfluences; // 헤더 영향 배지로 켠 영향 (Keywords::influences() 인덱스, 아이템 순서)
 
     QTabBar* m_priceTabs;

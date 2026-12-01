@@ -1588,6 +1588,10 @@ not json
         // 영구 리그도 분할된 아이템은 화면 선택을 따름
         ctx.league = QStringLiteral("Standard");
         QCOMPARE(split(it, defaultFilterState(it)), QStringLiteral("true"));
+        // PoE2 거래소엔 분할 필터가 없어서 분할 표시가 붙어도 칸·조건 없음
+        ParsedItem poe2 = it;
+        poe2.game = Game::Poe2;
+        QCOMPARE(defaultFilterState(poe2).split, -1);
     }
 
     // 미감정 고유가 아니면 후보도 미확인 필터도 없음

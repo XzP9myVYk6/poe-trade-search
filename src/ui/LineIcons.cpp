@@ -17,7 +17,8 @@ constexpr qreal kSize = 16; // 논리 크기
 QIcon render(const std::function<void(QPainter&)>& paint)
 {
     QIcon icon;
-    for (const qreal scale : {1.0, 2.0, 3.0}) {
+    // Windows 125%/150%/175% 에서 2x 를 줄여 그려 흐려지지 않게 소수 배율도 넣음
+    for (const qreal scale : {1.0, 1.25, 1.5, 1.75, 2.0, 3.0}) {
         QPixmap pm(qRound(kSize * scale), qRound(kSize * scale));
         pm.setDevicePixelRatio(scale);
         pm.fill(Qt::transparent);

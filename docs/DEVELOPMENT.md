@@ -50,7 +50,7 @@ src/platform  Windows: 포그라운드 감지 / SendInput / RegisterHotKey / WS_
 src/ui        팝업, 옵션 행, 설정, 단축키 입력
 resources     parser.json (한/영 키워드, 아이템 종류 매핑, pseudo 매핑 등), 아이콘
 packaging     Inno Setup 설치 스크립트
-tools         pts_cli (디버그용), make_icon
+tools         pts_cli (디버그용), make_icon, readme_shots (README 스크린샷, -DPTS_BUILD_TOOLS=ON)
 ```
 
 `resources/parser.json`을 데이터 폴더에 복사해서 수정하면 그 파일이 우선 적용됩니다. 한국어 클라이언트 문구가 인식되지 않는 경우 이 파일만 수정하면 됩니다.
@@ -107,16 +107,23 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ### v0.0.66 (미릴리즈)
 
 - 팝업에 `WA_AlwaysShowToolTips`를 켬 (사용자 요청: `요청 가능 5/5`에 마우스를 올려도 설명이 안 뜸). 팝업은 게임 포커스를 안 뺏는 비활성 창인데 Qt 는 비활성 창에서 툴팁을 띄우지 않음. 툴팁 문구는 5/5일 때도 들어가 있었고, 4/5 이하에서 보였던 건 콤보·입력칸을 눌러 창이 활성화된 뒤였던 것으로 봄. 팝업의 다른 툴팁(속성 칸, 버튼 등)도 같이 보이게 됨. [팝업](../src/ui/MainPopup.cpp)
-- 상태 칸을 모두 `[거래소 사이트 필터 이름][모두 / 예 / 아니요 콤보]` 한 형식으로 통일 (사용자 요청). `분할 / 분할됨 / [예]`, `타락 / 타락됨 / [예]`처럼 이름과 값 칸 글자가 겹치던 것을 없앰. 이름은 거래소 표기 그대로 `복제된`, `분할됨`, `분열된 아이템`(PoE2 `분열된`), `식별됨`, `타락`, `삿된 아이템`(PoE2 `함양된 바알`), 선택지는 사이트처럼 `아니요`. 켜고 끄던 칩(`복제된 아이템만`, `분열 속성 없음`, `미확인 매물만`)도 콤보로 바꿔 `아니요`까지 고를 수 있음. 타락·삿된 아이템이면 콤보를 굵은 빨강으로 표시하고, `수정 가능` 설명은 항목 툴팁으로. 식별됨 검색 상태는 `bool unidentified` → `int identified`(0 모두/1 예/2 아니요). [팝업](../src/ui/MainPopup.cpp) · [검색 조건](../src/core/SearchDefaults.cpp)
-- 분할된(Split) 아이템에 `분할됨` 상태 칸 추가 (사용자 요청, 거래소 사이트처럼 `모두 / 예 / 아니요` 콤보, 기본 예). 지금까지는 분할된 아이템을 분할 조건 없이 검색해 분할 안 된(비싼) 매물이 섞였음. 분할 안 된 아이템은 예전처럼 칸 없이 시즌 리그 비고유 장비에서 분할 매물을 뺌. 칸 순서는 복제 다음이라 보통 희귀도 옆 빈 칸에 들어감. [검색 조건](../src/core/SearchDefaults.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [팝업](../src/ui/MainPopup.cpp)
-- README 스크린샷 3장(`docs/images/search-popup.png`, `settings-basic.png`, `settings-shortcuts.png`)을 지금 화면으로 다시 만듦 (사용자 요청). 생성기 `tools/readme_shots.cpp`(`-DPTS_BUILD_TOOLS=ON`)를 저장소에 둬서 다음에도 같은 화면을 뽑을 수 있음: `QT_QPA_PLATFORM=offscreen build/readme_shots --data <PTS_TEST_DATA> --item tests/fixtures/poe1_ko_rare_gloves_eldritch_fractured.txt --out docs/images --item-icon <장갑 그림 URL>`. 매물은 가짜이고 판매자 계정 번호는 실제 계정(`#4자리`)에 있을 수 없는 5자리. 추정가·환산·경과 시간은 앱과 같은 함수로 계산. [생성기](../tools/readme_shots.cpp)
-- 속성 이름(아이템 희귀도·아이템 레벨·홈·에너지 보호막·분열·타락 등)을 회색(`#9a9a9a`)에서 흰색(`#e6e6e6`)으로 (사용자 요청). [속성 칸](../src/ui/FilterRow.cpp)
-- 팝업 버튼 정리 (사용자 요청): 오른쪽 위 `설정` 글자 버튼을 톱니바퀴 아이콘 버튼으로(툴팁·접근성 이름 `설정`), 새로고침 버튼은 OS 기본 아이콘(Windows 에선 파랑) 대신 흰색 원호 화살표, `거래소에서 찾기` 굵은 글씨 제거. Svg 모듈 없이 QPainter 로 그린 16px 아이콘(1x/2x/3x). [아이콘](../src/ui/LineIcons.cpp) · [팝업](../src/ui/MainPopup.cpp)
-- 꺼진 속성 값(아이템 레벨·홈·회피 등) 글자를 덜 흐리게 (사용자 요청). 꺼진 글자를 배경 쪽으로 45% 섞던 것을 속성 값만 10%로 낮춰 `#6e6e6e` → `#b4b4b4`. 이름(`#9a9a9a`)보다 값이 밝아 게임 툴팁처럼 읽히고, 켜짐은 지금처럼 테두리 상자로 구분. 옵션 줄은 그대로. [속성 칸](../src/ui/FilterRow.cpp) · [ToggleLabel](../src/ui/ToggleLabel.cpp)
+- 상태 칸을 모두 `[거래소 사이트 필터 이름][모두 / 예 / 아니요 콤보]` 한 형식으로 통일 (사용자 요청). `분할 / 분할됨 / [예]`, `타락 / 타락됨 / [예]`처럼 이름과 값 칸 글자가 겹치던 것을 없앰. 이름은 거래소 표기 그대로 `복제된`, `분할됨`, `분열된 아이템`(PoE2 `분열된`), `식별됨`, `타락`, `삿된 아이템`(PoE2 `함양된 바알 고유`, 이름 칸 상한을 96 → 120px 로 늘려 안 잘림), 선택지는 사이트처럼 `아니요`. 켜고 끄던 칩(`복제된 아이템만`, `분열 속성 없음`, `미확인 매물만`)도 콤보로 바꿔 `아니요`까지 고를 수 있음. 타락·삿된 아이템이면 콤보를 굵은 빨강으로 표시하고, `수정 가능` 설명은 항목 툴팁으로. `수정 가능`으로 복제 칸이 잠긴 동안은 실제 검색값인 `아니요`를 보여 주고 풀면 이전 선택으로 되돌림. 식별됨 검색 상태는 `bool unidentified` → `int identified`(0 모두/1 예/2 아니요). [팝업](../src/ui/MainPopup.cpp) · [검색 조건](../src/core/SearchDefaults.cpp)
+- 분할된(Split) 아이템에 `분할됨` 상태 칸 추가 (사용자 요청, 거래소 사이트처럼 `모두 / 예 / 아니요` 콤보, 기본 예). 지금까지는 분할된 아이템을 분할 조건 없이 검색해 분할 안 된(비싼) 매물이 섞였음. 분할 안 된 아이템은 예전처럼 칸 없이 시즌 리그 비고유 장비에서 분할 매물을 뺌. PoE2 거래소엔 분할 필터가 없어 PoE1 아이템에만 칸이 생김. 칸 순서는 복제 다음이라 보통 희귀도 옆 빈 칸에 들어감. [검색 조건](../src/core/SearchDefaults.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [팝업](../src/ui/MainPopup.cpp)
+- README 스크린샷 3장(`docs/images/search-popup.png`, `settings-basic.png`, `settings-shortcuts.png`)을 지금 화면으로 다시 만듦 (사용자 요청). 생성기 `tools/readme_shots.cpp`를 저장소에 둬서 다음에도 같은 화면을 뽑을 수 있음 (이름띠 양쪽 문양도 앱처럼 받음):
+  ```sh
+  cmake -S . -B build -G Ninja -DPTS_BUILD_TOOLS=ON && cmake --build build --target readme_shots
+  QT_QPA_PLATFORM=offscreen build/readme_shots --data <PTS_TEST_DATA> \
+      --item tests/fixtures/poe1_ko_rare_gloves_eldritch_fractured.txt --out docs/images \
+      --item-icon https://web.poecdn.com/gen/image/WzI1LDE0LHsiZiI6IjJESXRlbXMvQXJtb3Vycy9HbG92ZXMvR2xvdmVzRGV4SW50MiIsInciOjIsImgiOjIsInNjYWxlIjoxfV0/e18b986979/GlovesDexInt2.png
+  ```
+  매물은 가짜이고 판매자 계정 번호는 실제 계정(`#4자리`)에 있을 수 없는 5자리. 추정가·환산·경과 시간은 앱과 같은 함수로 계산. [생성기](../tools/readme_shots.cpp)
+- 속성 이름(아이템 희귀도·아이템 레벨·홈·에너지 보호막·분열된 아이템·타락 등)을 회색(`#9a9a9a`)에서 흰색(`#e6e6e6`)으로 (사용자 요청). [속성 칸](../src/ui/FilterRow.cpp)
+- 팝업 버튼 정리 (사용자 요청): 오른쪽 위 `설정` 글자 버튼을 톱니바퀴 아이콘 버튼으로(툴팁·접근성 이름 `설정`), 새로고침 버튼은 OS 기본 아이콘(Windows 에선 파랑) 대신 흰색 원호 화살표, `거래소에서 찾기` 굵은 글씨 제거. Svg 모듈 없이 QPainter 로 그린 16px 아이콘(1x·1.25x·1.5x·1.75x·2x·3x, Windows 소수 배율에서 안 흐리게). 설정 버튼은 리그 콤보 높이에 맞춘 고정 크기(스타일마다 아이콘 버튼 최소 폭이 달라서). [아이콘](../src/ui/LineIcons.cpp) · [팝업](../src/ui/MainPopup.cpp)
+- 꺼진 속성 값(아이템 레벨·홈·회피 등) 글자를 덜 흐리게 (사용자 요청). 꺼진 글자를 배경 쪽으로 45% 섞던 것을 속성 값만 10%로 낮춤(어두운 배경에서 `#6e~#7c` → `#b4~#b7`). 이름은 흰색, 켜짐은 지금처럼 테두리 상자로 구분. 옵션 줄은 그대로. [속성 칸](../src/ui/FilterRow.cpp) · [ToggleLabel](../src/ui/ToggleLabel.cpp)
 - 속성 칸과 옵션 머리줄 사이 구분선 위아래에 4px 여백 (사용자 요청, 선이 입력칸·머리줄에 붙어 보였음). [팝업](../src/ui/MainPopup.cpp)
-- Windows 실기에서 화면이 남는데도 옵션 영역에 스크롤바가 생기던 문제. 옵션 영역 높이는 배치 전 추정값이라 Windows 글꼴·화면 배율에 따라 몇 px 모자랄 수 있음 → 창 높이를 맞춘 뒤 실제로 넘친 만큼을 화면에 남은 높이 안에서 더 줌(감싼 레이아웃 캐시를 바로 갱신해야 실제로 늘어남). 화면 높이가 모자라면 스크롤 유지. [팝업](../src/ui/MainPopup.cpp)
+- Windows 실기에서 화면이 남는데도 옵션 영역에 스크롤바가 생기던 문제. 옵션 영역 높이는 배치 전 추정값이라 Windows 글꼴·화면 배율에 따라 몇 px 모자랄 수 있음 → 창 높이를 맞춘 뒤 실제로 넘친 만큼을 화면에 남은 높이 안에서 더 줌(감싼 레이아웃 캐시를 바로 갱신해야 실제로 늘어남). 화면 높이가 모자라면 스크롤 유지. 떠 있는 동안 옵션 영역 내용이 바뀌면(글꼴 폴백, 늦은 polish 등) 그 자체로 다시 맞춤을 예약해 보정이 다시 돎(팀 검토에서 지적). 첫 표시 직전(창이 숨은 상태)엔 스크롤바가 없어 보정을 못 하고 표시 직후 한 번 맞춤 — Windows 에서 한 번 깜빡일 수 있음. [팝업](../src/ui/MainPopup.cpp)
 
-**검증.** Linux 빌드 및 `ctest` 6개 스위트 통과 (`test_core` 신규 `splitItemFilter`, `test_ui` 26/26: 신규 `popupButtonsAndPropertyLabels`, `optionAreaGrowsWhenEstimateFallsShort` — 배치 뒤 옵션 줄 글꼴을 키워 추정 부족을 흉내 냄, 보정을 끈 코드에서 36px 넘쳐 실패 확인). 사용자 장화(`tests/fixtures/poe1_ko_rare_boots_eldritch_fractured.txt`) 오프스크린 렌더링으로 구분선 여백 확인.
+**검증.** Linux 빌드 및 `ctest` 6개 스위트 통과 (`test_core` 신규 `splitItemFilter`(PoE2 분할 무시 포함), `test_ui` 26/26: 신규 `popupButtonsAndPropertyLabels`, `optionAreaGrowsWhenEstimateFallsShort` — 배치 뒤 옵션 줄 글꼴을 키워 추정 부족을 흉내 냄, 다른 계기 없이 저절로 고쳐지는지 확인하고 자동 다시 맞춤을 끈 코드에서 36px 넘쳐 실패 확인, `stateRowsInPropGrid`에 복제 잠금 표시·복원, 분열된 아이템 콤보 3값 → 쿼리, 분할 `아니요` → 쿼리·다음 아이템 초기화 추가). 푸시 전 Orca 팀 검토(Codex: 쿼리 의미, Claude: Qt 화면·Windows 위험, Antigravity: 문서·스샷·도구)에서 blocker 없음, 지적 사항 반영. 사용자 장화(`tests/fixtures/poe1_ko_rare_boots_eldritch_fractured.txt`) 오프스크린 렌더링으로 구분선 여백 확인.
 
 **남은 확인.** Windows 실기에서 같은 장화로 스크롤바가 사라지는지, 게임이 앞에 있는 상태(팝업 비활성)에서 `요청 가능 5/5` 툴팁이 뜨는지.
 
