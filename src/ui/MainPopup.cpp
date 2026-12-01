@@ -439,8 +439,17 @@ void MainPopup::buildUi()
             r->setStatus(QString(), QColor(0xc8, 0xc8, 0xc8));
     }
     m_rowsLayout->insertWidget(0, m_propRows);
-    m_propSep = hline(m_rowsBox);
-    m_propSep->setObjectName(QStringLiteral("propSep"));
+    // 속성 칸과 옵션 머리줄 사이 구분선: 위아래로 조금 띄움 (선이 속성 입력칸·머리줄에 붙어 보이지 않게)
+    m_propSep = new QWidget(m_rowsBox);
+    m_propSep->setObjectName(QStringLiteral("propSepBox"));
+    {
+        auto* sl = new QVBoxLayout(m_propSep);
+        sl->setContentsMargins(0, 4, 0, 4);
+        sl->setSpacing(0);
+        QFrame* line = hline(m_propSep);
+        line->setObjectName(QStringLiteral("propSep"));
+        sl->addWidget(line);
+    }
     m_rowsLayout->insertWidget(1, m_propSep);
 
     // 옵션 머리줄: 구분선 아래, 옵션 줄 바로 위 (옵션 줄과 같은 레이아웃이라 여백/폭이 똑같음)
@@ -1215,6 +1224,23 @@ void MainPopup::refitHeight()
     }
     // adjustSize()는 최상위 창을 화면의 2/3로 줄여 옵션이 잘릴 수 있음
     resize(width(), qMin(height, sizeHint().height()));
+    // 옵션 영역 높이는 fitRowsArea 의 추정값이라 Windows 글꼴·화면 배율에 따라 몇 px 모자랄 수 있음
+    // -> 배치가 끝난 뒤 실제로 넘친 만큼, 화면에 남은 높이 안에서 더 줌 (남은 높이가 없으면 스크롤 유지)
+    if (m_scroll->isVisible()) {
+        const int overflow = m_scroll->verticalScrollBar()->maximum();
+        const int add = qMin(overflow, height - this->height());
+        if (overflow > 0 && add > 0) {
+            m_scroll->setMaximumHeight(m_scroll->maximumHeight() + add);
+            // 바뀐 최대 높이(= 권장 높이)를 감싼 레이아웃 캐시에 바로 반영해야 실제로 늘어남
+            m_scroll->updateGeometry();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+            if (QLayout* l = layout()) {
+                l->invalidate();
+                l->activate();
+            }
+            resize(width(), qMin(height, sizeHint().height()));
+        }
+    }
     // 떠 있는 창이 커져서 화면 아래로 나가면 위로 올림
     if (isVisible()) {
         if (QScreen* scr = screen()) {

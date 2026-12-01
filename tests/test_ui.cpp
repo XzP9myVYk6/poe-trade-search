@@ -1343,6 +1343,58 @@ private slots:
                  qPrintable(QStringLiteral("viewport %1 content %2").arg(scroll->viewport()->height()).arg(scroll->widget()->height())));
     }
 
+    // 글꼴·화면 배율 차이로 옵션 영역 추정 높이가 모자라도, 다시 맞출 때 화면에 남은 만큼 늘려 스크롤바를 없앰
+    void optionAreaGrowsWhenEstimateFallsShort()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.type = it.rawType = QStringLiteral("암살자의 장화");
+        it.itemLevel = 84;
+        for (int i = 0; i < 9; ++i) {
+            ParsedMod m;
+            m.raw = m.text = m.shown = QStringLiteral("옵션 %1 냉기 저항 +%2%").arg(i).arg(30 + i);
+            m.cands.push_back({0, QStringLiteral("explicit"), QStringLiteral("명시"), QStringLiteral("explicit.stat_%1").arg(i), QJsonValue()});
+            m.value = m.min = 30 + i;
+            it.mods.push_back(m);
+        }
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
+        popup.fitToAvailableHeight(1040);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        QTest::qWait(50);
+        QScrollArea* scroll = nullptr;
+        for (QScrollArea* a : popup.findChildren<QScrollArea*>()) {
+            if (a->maximumHeight() < QWIDGETSIZE_MAX && a->isVisible() && a->widget()->findChild<FilterRow*>())
+                scroll = a;
+        }
+        QVERIFY(scroll);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        // Windows 처럼 실제 줄 높이가 추정보다 커진 상황: 배치 뒤에 옵션 줄 글꼴만 키움
+        for (FilterRow* r : scroll->widget()->findChildren<FilterRow*>()) {
+            QFont f = r->font();
+            f.setPointSizeF(f.pointSizeF() * 1.25);
+            r->setFont(f);
+        }
+        QTest::qWait(50);
+        QVERIFY2(scroll->verticalScrollBar()->maximum() > 0, "simulation did not overflow");
+        // 다시 맞춤 (아이콘 도착 등으로 예약되는 refit)
+        QTemporaryDir dir;
+        QPixmap pm(48, 48);
+        pm.fill(Qt::darkYellow);
+        QVERIFY(pm.save(dir.filePath(QStringLiteral("i.png"))));
+        popup.setIcon(dir.filePath(QStringLiteral("i.png")));
+        QTest::qWait(50);
+        QVERIFY2(scroll->verticalScrollBar()->maximum() == 0,
+                 qPrintable(QStringLiteral("still overflowing by %1").arg(scroll->verticalScrollBar()->maximum())));
+        QVERIFY(popup.height() <= 1040);
+    }
+
     // 아이템 상태 조건은 속성 2열 칸: 타락(+수정 가능), 삿된, 역병(콤보 하나), 강탈·결전(두 칸 합침)
     void stateRowsInPropGrid()
     {
