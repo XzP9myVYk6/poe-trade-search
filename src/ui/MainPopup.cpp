@@ -7,6 +7,7 @@
 #include "core/TradeDb.h"
 #include "platform/Platform.h"
 #include "ui/FilterRow.h"
+#include "ui/LineIcons.h"
 #include "ui/ToggleLabel.h"
 #include "ui/UiChoices.h"
 
@@ -111,6 +112,9 @@ QString num(double v)
 {
     return QString::number(v, 'f', 1).remove(QRegularExpression(QStringLiteral("\\.0$")));
 }
+
+// 버튼 아이콘 색 (팝업 글자색과 같은 흰색)
+const QColor kButtonIconColor(0xe6, 0xe6, 0xe6);
 
 // 타락 콤보의 "수정 가능" 항목 data (타락 아님 + 복제 아님, 제작 대상만)
 constexpr int kModifiableCorrupt = -1;
@@ -258,8 +262,11 @@ void MainPopup::buildUi()
             emit leagueRequested(m_parsed.game, next);
     });
 
-    m_settings = new QPushButton(QStringLiteral("설정"), this);
-    m_settings->setFixedWidth(52);
+    // 설정: 톱니바퀴 아이콘 (흰색, OS 기본 아이콘 색에 안 끌려감)
+    m_settings = new QPushButton(icons::gear(kButtonIconColor), QString(), this);
+    m_settings->setToolTip(QStringLiteral("설정"));
+    m_settings->setAccessibleName(QStringLiteral("설정"));
+    m_settings->setCursor(Qt::PointingHandCursor);
     top->addWidget(m_preset);
     top->addStretch(1); // 빈 곳을 끌어서 창 이동
     top->addWidget(m_league); // 리그는 설정 옆 (서버는 설정 > 기본 > 검색 서버)
@@ -511,7 +518,7 @@ void MainPopup::buildUi()
     quoteFont.setPointSizeF(quoteFont.pointSizeF() + 2);
     m_settlementPrice->setFont(quoteFont);
     quoteLine->addWidget(m_settlementPrice, 1);
-    auto* settlementRefresh = new QPushButton(style()->standardIcon(QStyle::SP_BrowserReload), QString(), settlementPanel);
+    auto* settlementRefresh = new QPushButton(icons::reload(kButtonIconColor), QString(), settlementPanel);
     settlementRefresh->setToolTip(QStringLiteral("최근 체결 집계를 확인합니다"));
     settlementRefresh->setAccessibleName(QStringLiteral("체결 집계 확인"));
     connect(settlementRefresh, &QPushButton::clicked, this, &MainPopup::priceCheckRequested);
@@ -646,7 +653,7 @@ void MainPopup::buildUi()
     connect(&m_copyFeedbackTimer, &QTimer::timeout, this, [this]() { setPriceText(m_priceText, m_priceColor); });
     m_idleText = QStringLiteral("시세를 검색하려면 클릭하세요");
     setPriceText(m_idleText);
-    m_refresh = new QPushButton(style()->standardIcon(QStyle::SP_BrowserReload), QString(), this);
+    m_refresh = new QPushButton(icons::reload(kButtonIconColor), QString(), this); // Windows 기본 아이콘은 파랑이라 흰색으로
     m_refresh->setToolTip(QStringLiteral("새로고침: 지금 조건으로 시세를 다시 조회합니다"));
     m_refresh->setCursor(Qt::PointingHandCursor);
     connect(m_refresh, &QPushButton::clicked, this, &MainPopup::priceCheckRequested);
@@ -664,9 +671,6 @@ void MainPopup::buildUi()
         m_search = new QPushButton(QStringLiteral("거래소에서 찾기"), this);
         m_search->setToolTip(QStringLiteral("지금 조건으로 거래소 웹 페이지를 엽니다. 팝업은 Esc 로 닫습니다"));
         m_search->setCursor(Qt::PointingHandCursor);
-        QFont bf = m_search->font();
-        bf.setBold(true);
-        m_search->setFont(bf);
         // 용병 소환장만: 영문 문구로 복사 (영문 시세 사이트에 붙여 넣기용)
         m_copyEnglish = new QPushButton(QStringLiteral("영문 복사"), this);
         m_copyEnglish->setToolTip(QStringLiteral("소환장 내용을 영문 게임 문구로 바꿔 클립보드에 복사합니다"));

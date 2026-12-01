@@ -1402,6 +1402,61 @@ private slots:
         QVERIFY(popup.height() <= 1040);
     }
 
+    // 설정은 톱니바퀴 아이콘 버튼, 새로고침은 흰색 그림 아이콘, 거래소 버튼은 보통 굵기, 속성 이름은 흰색
+    void popupButtonsAndPropertyLabels()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.type = it.rawType = QStringLiteral("암살자의 장화");
+        it.itemLevel = 84;
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
+        QPushButton* settings = nullptr;
+        QPushButton* search = nullptr;
+        for (QPushButton* b : popup.findChildren<QPushButton*>()) {
+            if (b->accessibleName() == QStringLiteral("설정"))
+                settings = b;
+            if (b->text() == QStringLiteral("거래소에서 찾기"))
+                search = b;
+        }
+        QVERIFY(settings);
+        QVERIFY(settings->text().isEmpty());
+        QVERIFY(!settings->icon().isNull());
+        QCOMPARE(settings->toolTip(), QStringLiteral("설정"));
+        QVERIFY(search);
+        QVERIFY(!search->font().bold());
+        // 새로고침: 그림 아이콘이 흰색 (가운데 위쪽 원호 픽셀이 밝음)
+        QPushButton* refresh = nullptr;
+        for (QPushButton* b : popup.findChildren<QPushButton*>()) {
+            if (b->toolTip().startsWith(QStringLiteral("새로고침")))
+                refresh = b;
+        }
+        QVERIFY(refresh && !refresh->icon().isNull());
+        const QImage img = refresh->icon().pixmap(QSize(16, 16), 1.0).toImage();
+        int bright = 0, blue = 0;
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c.alpha() < 128)
+                    continue;
+                bright += c.lightness() > 180;
+                blue += c.blue() > c.red() + 40;
+            }
+        }
+        QVERIFY(bright > 10);
+        QCOMPARE(blue, 0);
+        // 속성 이름(아이템 레벨 등)은 흰색
+        PropRow* level = propRowNamed(popup, QStringLiteral("아이템 레벨"));
+        QVERIFY(level);
+        QLabel* name = level->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(name && name->styleSheet().contains(QStringLiteral("#e6e6e6")));
+    }
+
     // 아이템 상태 조건은 속성 2열 칸: 타락(+수정 가능), 삿된, 역병(콤보 하나), 강탈·결전(두 칸 합침)
     void stateRowsInPropGrid()
     {

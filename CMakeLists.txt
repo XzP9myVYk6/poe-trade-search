@@ -82,6 +82,7 @@ set(PTS_APP_SOURCES
     src/ui/ToggleLabel.h src/ui/ToggleLabel.cpp
     src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
     src/ui/HotkeyEdit.h src/ui/HotkeyEdit.cpp
+    src/ui/LineIcons.h src/ui/LineIcons.cpp
 )
 if(WIN32)
     list(APPEND PTS_APP_SOURCES src/platform/win/WinPlatform.cpp resources/app.rc)
@@ -149,6 +150,7 @@ if(PTS_BUILD_TESTS)
             src/ui/ToggleLabel.h src/ui/ToggleLabel.cpp
             src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
             src/ui/HotkeyEdit.h src/ui/HotkeyEdit.cpp
+            src/ui/LineIcons.h src/ui/LineIcons.cpp
             $<$<BOOL:${WIN32}>:src/platform/win/WinPlatform.cpp>
             $<$<NOT:$<BOOL:${WIN32}>>:src/platform/stub/StubPlatform.cpp>
         )

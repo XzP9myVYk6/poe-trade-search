@@ -241,7 +241,7 @@ PropRow::PropRow(QWidget* parent) : QWidget(parent)
     m_name = new QLabel(this); // FilterRow 의 종류 콤보 + 등급 열
     m_name->setFixedWidth(84 + 4 + 26); // MainPopup 이 2열 배치 때 보이는 줄 중 가장 긴 이름에 맞춰 다시 정함
     m_name->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
-    m_name->setStyleSheet(QStringLiteral("QLabel{color:#9a9a9a;}"));
+    m_name->setStyleSheet(QStringLiteral("QLabel{color:#e6e6e6;}")); // 속성 이름은 흰색 (값보다 먼저 읽힘)
     m_name->setCursor(Qt::PointingHandCursor);
     m_name->installEventFilter(this);
     lay->addWidget(m_name);
