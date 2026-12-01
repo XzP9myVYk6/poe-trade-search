@@ -68,9 +68,11 @@ public:
     void setThrottleListener(ThrottleFn fn) override { m_throttleListener = std::move(fn); }
 
     qint64 waitMs(Policy p) const;
+    RateLimiter::Status rateLimitStatus(Policy p) const;
 
 signals:
     void throttled(int waitSeconds);
+    void rateLimitChanged();
 
 private:
     struct Job {

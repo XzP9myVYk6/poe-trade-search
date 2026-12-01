@@ -104,6 +104,12 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.64 (미릴리즈)
+
+- 팝업 하단 왼쪽(`7/24 검색` 옆)에 거래소 검색 레이트 리밋 잔여 횟수(`요청 가능 4/5`, `요청 가능 1/15`, 제한 시 `요청 대기 N초`)와 3개 구간(10초·1분·5분) 상세 호버 툴팁을 추가했습니다 (사용자 요청). 팝업이 열려 있고 활성 사용량이 있을 때만 1초 주기로 실시간 회복을 갱신해 평상시 CPU 부담이 없습니다. [RateLimiter](../src/net/RateLimiter.cpp) · [TradeClient](../src/net/TradeClient.cpp) · [팝업](../src/ui/MainPopup.cpp) · [앱](../src/app/Application.cpp)
+
+**검증.** 경고 0건 Ninja 빌드, `ctest` 6개 스위트 전부 통과 (`test_ui` 신규 `rateLimiterStatusAndPopupDisplay` 포함).
+
 ### v0.0.63
 
 - 미감정 고유 아이템 시세를 고쳤습니다 (사용자 요청). 지금까지는 이름 없이 베이스 + 고유로만 검색해서 같은 베이스 고유가 전부 섞였습니다 (가죽 허리띠 12종, 헤드헌터 포함). 이제 거래소 `items.json`에서 같은 베이스 고유 후보를 뽑아(`unidentifiedUniqueCandidates`) 매물 표 자리에 그림 + 이름 그리드("어떤 아이템을 검색할까요?")로 보여 주고, 고를 때까지는 자동 조회·자동 재검색·새로고침을 막습니다. 고르면 이름 + 베이스 + `identified=false`(미확인 매물만)로 조회하고, `다시 고르기` 버튼으로 되돌릴 수 있습니다. 후보가 하나면 그리드 없이 바로 검색하고, 후보를 못 찾으면 예전처럼 베이스로 검색합니다(미확인 조건은 유지). [검색 조건](../src/core/SearchDefaults.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [팝업](../src/ui/MainPopup.cpp) · [앱](../src/app/Application.cpp)

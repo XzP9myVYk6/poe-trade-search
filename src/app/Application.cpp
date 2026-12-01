@@ -133,6 +133,9 @@ bool Application::start(QString* error)
     // ---- 팝업
     m_popup = new MainPopup(m_kw);
     wirePriceSession();
+    connect(m_client, &TradeClient::rateLimitChanged, this, &Application::refreshRateLimit);
+    m_rateTimer.setInterval(1000);
+    connect(&m_rateTimer, &QTimer::timeout, this, &Application::refreshRateLimit);
     PopupPresence::Hooks presenceHooks;
     presenceHooks.fitToAvailableHeight = [this](int h) { m_popup->fitToAvailableHeight(h); };
     presenceHooks.registerEsc = [this]() { return m_hotkeys->add(kEscId, 0, 0x1B); };
@@ -165,6 +168,7 @@ bool Application::start(QString* error)
     connect(m_popup, &MainPopup::copyPriceNoteRequested, this, &Application::copyPriceNote);
     connect(m_popup, &MainPopup::copyTextRequested, this, &Application::copyText);
     connect(m_popup, &MainPopup::popupHidden, this, [this]() {
+        m_rateTimer.stop();
         m_price->onPopupHidden();
         if (m_presence)
             m_presence->onPopupHidden();
@@ -579,6 +583,7 @@ void Application::showParsedItem(const ParsedItem& it)
         });
     }
     m_presence->show();
+    refreshRateLimit();
 
     if (m_cfg.autoPriceCheck)
         priceCheck();
@@ -591,6 +596,21 @@ void Application::reopenLast()
         return;
     }
     m_presence->show();
+    refreshRateLimit();
+}
+
+void Application::refreshRateLimit()
+{
+    if (!m_client || !m_popup)
+        return;
+    const RateLimiter::Status st = m_client->rateLimitStatus(TradeClient::Policy::Search);
+    m_popup->setRateLimitStatus(st);
+    if (m_popup->isVisible() && st.hasActivity()) {
+        if (!m_rateTimer.isActive())
+            m_rateTimer.start();
+    } else {
+        m_rateTimer.stop();
+    }
 }
 
 void Application::showPopupMessage(const QString& title, const QString& msg)

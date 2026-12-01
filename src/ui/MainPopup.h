@@ -5,6 +5,7 @@
 #include "core/ItemParser.h"
 #include "core/SearchDefaults.h"
 #include "net/PriceSession.h"
+#include "net/RateLimiter.h"
 
 #include <QHash>
 #include <QPoint>
@@ -81,6 +82,7 @@ public:
     void pricePageStatus(bool hasMore, int loaded, int total, const QString& status = {}, int exchangeCount = -1);
     void priceIdle(const QString& msg);
     void showCopyFeedback(const QString& msg, bool ok = true);
+    void setRateLimitStatus(const RateLimiter::Status& status);
     void clearPrices() { priceBusy(m_idleText); }
     void setSearchBusy(bool busy);
 
@@ -271,6 +273,7 @@ private:
     bool m_indexedAuto = true; // 등록일이 판매 방식을 따라가는 중
     QCheckBox* m_collapse;
     QLabel* m_priceCount;
+    QLabel* m_rateLimit = nullptr; // "요청 가능 4/5" / "요청 대기 7초" (호버 시 3구간 상세)
 
     QPushButton* m_search;
     QPushButton* m_copyEnglish;

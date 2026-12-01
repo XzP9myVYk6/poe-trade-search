@@ -89,6 +89,7 @@ private:
     Game activeHotkeyGame(bool found, Game detectedGame) const;
     bool syncPopupLeague();
     void resetPopupPrices();
+    void refreshRateLimit();
     void applyConfig();
     void saveConfig();
     void restart();
@@ -123,6 +124,7 @@ private:
 
     QTimer m_fgTimer;
     QTimer m_expectTimer;
+    QTimer m_rateTimer;
     enum class Expect { None, Search };
     Expect m_expect = Expect::None;
     bool m_paused = false;

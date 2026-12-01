@@ -582,9 +582,13 @@ void MainPopup::buildUi()
     m_refresh->setToolTip(QStringLiteral("새로고침: 지금 조건으로 시세를 다시 조회합니다"));
     m_refresh->setCursor(Qt::PointingHandCursor);
     connect(m_refresh, &QPushButton::clicked, this, &MainPopup::priceCheckRequested);
+    m_rateLimit = new QLabel(this);
+    m_rateLimit->setObjectName(QStringLiteral("rateLimitLabel"));
+    m_rateLimit->setVisible(false);
     {
         auto* pl = new QHBoxLayout;
         pl->addWidget(m_priceCount);
+        pl->addWidget(m_rateLimit);
         pl->addWidget(m_price, 1);
         // 거래소 버튼도 이 줄에 둠 (닫기 버튼 줄은 뺌: Esc 나 게임 화면 클릭으로 닫힘, 팝업 높이 절약)
         m_search = new QPushButton(QStringLiteral("거래소에서 찾기"), this);
@@ -2181,6 +2185,57 @@ void MainPopup::showCopyFeedback(const QString& msg, bool ok)
     m_price->setText(msg);
     m_copyFeedbackTimer.start(2500);
     QToolTip::showText(QCursor::pos(), msg, this, QRect(), 2000);
+}
+
+void MainPopup::setRateLimitStatus(const RateLimiter::Status& status)
+{
+    if (!m_rateLimit)
+        return;
+    if (status.buckets.isEmpty()) {
+        m_rateLimit->setVisible(false);
+        return;
+    }
+    auto fmtPeriod = [](int sec) {
+        if (sec >= 60 && sec % 60 == 0)
+            return QStringLiteral("%1분").arg(sec / 60);
+        if (sec > 60)
+            return QStringLiteral("%1분 %2초").arg(sec / 60).arg(sec % 60);
+        return QStringLiteral("%1초").arg(sec);
+    };
+    QString text;
+    QString color;
+    if (status.waitMs > 0) {
+        const int sec = static_cast<int>((status.waitMs + 999) / 1000);
+        text = QStringLiteral("요청 대기 %1초").arg(sec);
+        color = QStringLiteral("#e07a6f");
+    } else {
+        text = QStringLiteral("요청 가능 %1/%2").arg(status.remaining).arg(status.limit);
+        color = status.remaining <= 1 ? QStringLiteral("#d8a050") : QStringLiteral("#8e8e8e");
+    }
+    m_rateLimit->setText(text);
+    m_rateLimit->setStyleSheet(QStringLiteral("QLabel{color:%1; padding:0 4px;}").arg(color));
+
+    QStringList lines;
+    lines << QStringLiteral("거래소 검색 한도 (IP 기준)");
+    for (const RateLimiter::BucketStatus& b : status.buckets) {
+        QString line = QStringLiteral("• %1: %2/%3 사용 (%4회 남음)")
+                           .arg(fmtPeriod(b.period))
+                           .arg(b.used)
+                           .arg(b.max)
+                           .arg(b.remaining());
+        if (b.resetMs > 0) {
+            const int sec = static_cast<int>((b.resetMs + 999) / 1000);
+            line += QStringLiteral(" · %1 후 회복").arg(fmtPeriod(sec));
+        }
+        lines << line;
+    }
+    if (status.waitMs > 0) {
+        const int sec = static_cast<int>((status.waitMs + 999) / 1000);
+        lines << QStringLiteral("현재 요청 제한 대기: %1").arg(fmtPeriod(sec));
+    }
+    lines << QStringLiteral("※ 같은 IP의 브라우저 검색과 한도를 공유합니다");
+    m_rateLimit->setToolTip(lines.join(QLatin1Char('\n')));
+    m_rateLimit->setVisible(true);
 }
 
 void MainPopup::copyRowPriceNote(int row)

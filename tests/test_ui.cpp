@@ -86,6 +86,69 @@ private slots:
         QVERIFY(rl.waitMs(P, now) >= 59000);
     }
 
+    // 레이트 리밋 잔여 횟수 계산(3개 버킷 중 병목 선택·서버 집계 반영·만료 회복) 및 팝업 하단 표시/툴팁 검증
+    void rateLimiterStatusAndPopupDisplay()
+    {
+        RateLimiter rl;
+        constexpr auto P = RateLimiter::Policy::Search;
+        const qint64 t0 = 500000;
+
+        // 초기(미사용): 3구간 중 가장 짧은 10초 버킷 5/5 표시
+        auto s0 = rl.status(P, t0);
+        QCOMPARE(s0.buckets.size(), 3);
+        QCOMPARE(s0.remaining, 5);
+        QCOMPARE(s0.limit, 5);
+        QCOMPARE(s0.waitMs, 0);
+        QVERIFY(!s0.hasActivity());
+
+        // 1회 기록 -> 4/5 남음, 회복 타이머 ~10초
+        rl.record(P, t0);
+        auto s1 = rl.status(P, t0 + 1000);
+        QCOMPARE(s1.remaining, 4);
+        QCOMPARE(s1.limit, 5);
+        QVERIFY(s1.hasActivity());
+        QCOMPARE(s1.buckets[0].resetMs, 9000);
+
+        // 서버 헤더로 1분 버킷이 14/15 사용(브라우저 검색 포함) 보고 -> 10초(4/5)보다 1분(1/15)이 병목으로 선택
+        const QHash<QByteArray, QByteArray> hdr = {
+            {"X-Rate-Limit-Rules", "Ip"},
+            {"X-Rate-Limit-Ip", "5:10:60,15:60:300,30:300:1800"},
+            {"X-Rate-Limit-Ip-State", "1:10:0,14:60:0,20:300:0"},
+        };
+        rl.update(P, [&](const QByteArray& k) { return hdr.value(k); }, t0 + 1000);
+        auto s2 = rl.status(P, t0 + 2000);
+        QVERIFY(s2.synced);
+        QCOMPARE(s2.remaining, 1);
+        QCOMPARE(s2.limit, 15);
+        QCOMPARE(s2.period, 60);
+
+        // 팝업 표시 검증: 여유(회색) -> 경고(주황, <=1) -> 대기(붉은 주황)
+        MainPopup popup(m_kw);
+        auto* lbl = popup.findChild<QLabel*>(QStringLiteral("rateLimitLabel"));
+        QVERIFY(lbl != nullptr);
+
+        popup.setRateLimitStatus(s1);
+        QVERIFY(!lbl->isHidden());
+        QCOMPARE(lbl->text(), QStringLiteral("요청 가능 4/5"));
+        QVERIFY(lbl->styleSheet().contains(QStringLiteral("#8e8e8e")));
+        QVERIFY(lbl->toolTip().contains(QStringLiteral("10초: 1/5 사용 (4회 남음")));
+
+        popup.setRateLimitStatus(s2);
+        QCOMPARE(lbl->text(), QStringLiteral("요청 가능 1/15"));
+        QVERIFY(lbl->styleSheet().contains(QStringLiteral("#d8a050")));
+        QVERIFY(lbl->toolTip().contains(QStringLiteral("1분: 14/15 사용 (1회 남음")));
+        QVERIFY(lbl->toolTip().contains(QStringLiteral("5분: 20/30 사용 (10회 남음")));
+
+        // 차단 상태 -> "요청 대기 N초"
+        rl.block(P, t0 + 10000);
+        auto s3 = rl.status(P, t0 + 2500);
+        QCOMPARE(s3.remaining, 0);
+        QVERIFY(s3.waitMs > 7000);
+        popup.setRateLimitStatus(s3);
+        QCOMPARE(lbl->text(), QStringLiteral("요청 대기 8초"));
+        QVERIFY(lbl->styleSheet().contains(QStringLiteral("#e07a6f")));
+    }
+
     // #9: matchers.ndjson 이 없어도 matchers.tried 가 있으면 매 시작마다 stale 로 보지 않음
     void dataManagerMatchersTried()
     {

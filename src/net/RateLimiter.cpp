@@ -6,14 +6,74 @@
 
 namespace pts {
 
+bool RateLimiter::Status::hasActivity() const
+{
+    if (waitMs > 0)
+        return true;
+    for (const BucketStatus& b : buckets) {
+        if (b.used > 0)
+            return true;
+    }
+    return false;
+}
+
 RateLimiter::RateLimiter()
 {
     // 헤더 받기 전 기본값 (2026-11 실측값)
-    const QVector<Rule> search = {{5, 10}, {15, 60}, {30, 300}};
+    const QVector<Rule> search = {{5, 10, 0, 0}, {15, 60, 0, 0}, {30, 300, 0, 0}};
     st(Policy::Search).rules = search;
     st(Policy::Exchange).rules = search;
-    st(Policy::Fetch).rules = {{12, 4}, {16, 12}, {50, 300}};
-    st(Policy::Data).rules = {{5, 10}};
+    st(Policy::Fetch).rules = {{12, 4, 0, 0}, {16, 12, 0, 0}, {50, 300, 0, 0}};
+    st(Policy::Data).rules = {{5, 10, 0, 0}};
+}
+
+RateLimiter::Status RateLimiter::status(Policy p, qint64 now) const
+{
+    const State& s = st(p);
+    Status out;
+    out.waitMs = waitMs(p, now);
+    out.synced = s.synced;
+
+    int bestIdx = -1;
+    for (const Rule& r : s.rules) {
+        if (r.max <= 0 || r.period <= 0)
+            continue;
+        const qint64 window = static_cast<qint64>(r.period) * 1000;
+        int inWindow = 0;
+        qint64 oldestInWindow = 0;
+        int localSinceServer = 0;
+        for (qint64 t : s.times) {
+            if (now - t < window) {
+                if (inWindow == 0)
+                    oldestInWindow = t;
+                ++inWindow;
+                if (r.serverAt > 0 && t > r.serverAt)
+                    ++localSinceServer;
+            }
+        }
+        int used = inWindow;
+        if (r.serverAt > 0 && now - r.serverAt < window)
+            used = qMax(used, r.serverCur + localSinceServer);
+        qint64 resetMs = 0;
+        if (inWindow > 0)
+            resetMs = qMax<qint64>(0, oldestInWindow + window - now);
+        else if (used > 0 && r.serverAt > 0)
+            resetMs = qMax<qint64>(0, r.serverAt + window - now);
+
+        BucketStatus b{used, r.max, r.period, resetMs};
+        const int idx = out.buckets.size();
+        out.buckets.push_back(b);
+        if (bestIdx < 0 || b.remaining() < out.buckets[bestIdx].remaining() ||
+            (b.remaining() == out.buckets[bestIdx].remaining() && b.period < out.buckets[bestIdx].period)) {
+            bestIdx = idx;
+        }
+    }
+    if (bestIdx >= 0) {
+        out.remaining = out.waitMs > 0 ? 0 : out.buckets[bestIdx].remaining();
+        out.limit = out.buckets[bestIdx].max;
+        out.period = out.buckets[bestIdx].period;
+    }
+    return out;
 }
 
 qint64 RateLimiter::waitMs(Policy p, qint64 now) const
@@ -67,15 +127,16 @@ void RateLimiter::update(Policy p, const std::function<QByteArray(const QByteArr
             const QList<QByteArray> d = defs[i].split(':');
             if (d.size() < 2)
                 continue;
-            Rule r{d[0].toInt(), d[1].toInt()};
+            Rule r{d[0].toInt(), d[1].toInt(), 0, 0};
             if (r.max <= 0 || r.period <= 0)
                 continue;
-            rules.push_back(r);
             if (i < states.size()) {
                 const QList<QByteArray> x = states[i].split(':');
                 if (x.size() >= 3) {
                     const int cur = x[0].toInt();
                     const int restricted = x[2].toInt();
+                    r.serverCur = cur;
+                    r.serverAt = now;
                     if (restricted > 0) {
                         s.blockedUntil = qMax(s.blockedUntil, now + static_cast<qint64>(restricted) * 1000);
                     } else if (cur >= r.max) {
@@ -92,10 +153,13 @@ void RateLimiter::update(Policy p, const std::function<QByteArray(const QByteArr
                     }
                 }
             }
+            rules.push_back(r);
         }
     }
-    if (!rules.isEmpty())
+    if (!rules.isEmpty()) {
         s.rules = rules;
+        s.synced = true;
+    }
 }
 
 void RateLimiter::block(Policy p, qint64 untilMs)

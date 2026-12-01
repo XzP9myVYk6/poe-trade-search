@@ -59,6 +59,11 @@ qint64 TradeClient::waitMs(Policy p) const
     return m_limiter.waitMs(p, nowMs());
 }
 
+RateLimiter::Status TradeClient::rateLimitStatus(Policy p) const
+{
+    return m_limiter.status(p, nowMs());
+}
+
 void TradeClient::get(Policy p, const QUrl& url, RawCallback cb, quint64 token)
 {
     m_queue.enqueue({p, url, {}, false, {}, std::move(cb), {}, token});
@@ -143,6 +148,7 @@ void TradeClient::start(const Job& j)
         req.setRawHeader("If-Modified-Since", j.ifMatch.lastModified.toUtf8());
 
     m_limiter.record(j.policy, nowMs());
+    emit rateLimitChanged();
     m_runningJob = j;
     m_running = j.isPost ? m_nam->post(req, j.body) : m_nam->get(req);
     QNetworkReply* reply = m_running;
@@ -157,6 +163,7 @@ void TradeClient::start(const Job& j)
             const int retry = reply->rawHeader("Retry-After").toInt();
             m_limiter.block(job.policy, nowMs() + static_cast<qint64>(qMax(retry, 10)) * 1000);
         }
+        emit rateLimitChanged();
         HttpCacheHeaders respHeaders;
         respHeaders.etag = QString::fromLatin1(reply->rawHeader("ETag")).trimmed();
         respHeaders.lastModified = QString::fromLatin1(reply->rawHeader("Last-Modified")).trimmed();
