@@ -84,7 +84,7 @@ git tag v0.0.58
 git push origin v0.0.58
 ```
 
-Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각의 `.sha256` 파일이 올라갑니다.
+Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSearch-win64-v0.0.69.zip`과 각각의 `.sha256` 파일이 올라갑니다. v0.0.68 이하 앱의 자동 업데이트는 버전 없는 고정 이름(`PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`)만 찾기 때문에 같은 파일을 그 이름으로도 함께 올립니다. 업데이터는 태그 붙은 이름을 먼저 쓰고, 없으면 고정 이름을 씁니다.
 
 ### 앱 업데이트 동작
 
@@ -103,6 +103,11 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ## 에이전트 작업 이력
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
+
+### v0.0.69
+
+- 릴리즈 배포 파일 이름 뒤에 태그 버전을 붙임 (`PoeTradeSearch-Setup-<태그>.exe`, `PoeTradeSearch-win64-<태그>.zip` 및 각 `.sha256`). `v0.0.68` 이하 자동 업데이터 호환을 위해 버전 없는 고정 이름 파일도 함께 업로드하며, 업데이터(`Updater::parseRelease`)는 태그 붙은 파일 이름을 우선 사용하고 없을 때 고정 이름으로 fallback 함. [워크플로](../.github/workflows/build.yml) · [업데이터](../src/net/Updater.cpp)
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_updater`에 버전 파일 우선 선택·구버전 fallback·`.sha256` 짝 검증 테스트 추가). GitHub Actions 태그 릴리즈 업로드 및 Windows 자동 업데이트는 태그 푸시 후 확인 필요.
 
 ### v0.0.68
 

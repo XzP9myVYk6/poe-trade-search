@@ -33,8 +33,8 @@ Path of Exile 아이템 위에서 PoE1은 Alt+D, PoE2는 Alt+E(또는 Ctrl+C)를
 
 [Releases](https://github.com/XzP9myVYk6/poe-trade-search/releases)에서 받을 수 있습니다.
 
-- `PoeTradeSearch-Setup.exe`: 설치 파일 (권장). 관리자 권한 없이 설치됩니다.
-- `PoeTradeSearch-win64.zip`: 포터블 버전. 원하는 폴더에 압축을 풀고 `PoeTradeSearch.exe`를 실행하세요.
+- `PoeTradeSearch-Setup-<버전>.exe`: 설치 파일 (권장). 관리자 권한 없이 설치됩니다.
+- `PoeTradeSearch-win64-<버전>.zip`: 포터블 버전. 원하는 폴더에 압축을 풀고 `PoeTradeSearch.exe`를 실행하세요.
 
 처음 실행할 때 Windows SmartScreen 경고가 나타날 수 있습니다. 코드 서명이 되어 있지 않아서 나타나는 경고이며, "추가 정보 → 실행"을 누르면 됩니다.
 

@@ -7,14 +7,16 @@
 #include <QUrl>
 #include <functional>
 
+class QJsonObject;
 class QNetworkAccessManager;
 
 namespace pts {
 
 // GitHub Release 기반 자동 업데이트
 //   1) api.github.com/repos/<repo>/releases/latest 로 최신 태그 확인
-//   2) 설치판(설치 폴더에 unins000.exe): PoeTradeSearch-Setup.exe + .sha256
-//      포터블(zip)판: PoeTradeSearch-win64.zip + .sha256  -> 해시 검증
+//   2) 설치판(설치 폴더에 unins000.exe): PoeTradeSearch-Setup-<태그>.exe + .sha256
+//      포터블(zip)판: PoeTradeSearch-win64-<태그>.zip + .sha256  -> 해시 검증
+//      (태그 없는 옛 이름은 v0.0.68 이하 호환용 대체)
 //   3) PowerShell 스크립트를 띄우고 앱 종료 -> 스크립트가 앱 종료를 기다렸다가
 //      설치판: Setup.exe /VERYSILENT (설치 프로그램이 끝나고 앱을 다시 켬)
 //      포터블: 압축 풀어 실행 폴더에 덮어쓰고 다시 켬
@@ -56,6 +58,8 @@ public:
     // 배포 빌드 + Windows + 실행 폴더 쓰기 가능할 때만 스스로 교체
     static bool canSelfInstall(QString* why = nullptr);
     static Mode parseMode(const QString& mode);
+    // releases/latest 응답 -> Release (파일 + .sha256 짝이 다 있는 것만 채움)
+    static Release parseRelease(const QJsonObject& release);
 
     // newer == nullptr 이면 최신
     void check(std::function<void(const Release* newer, const QString& error)> cb);

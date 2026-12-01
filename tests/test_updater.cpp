@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/Updater.h"
 
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QTest>
 #include <QUrl>
 
@@ -17,6 +19,17 @@ Updater::Release makeRelease(const QString& tag)
     r.zipUrl = QStringLiteral("https://example.com/download/%1.zip").arg(tag);
     r.shaUrl = r.zipUrl + QStringLiteral(".sha256");
     return r;
+}
+
+QJsonObject releaseJson(const QString& tag, const QStringList& assetNames)
+{
+    QJsonArray assets;
+    for (const QString& name : assetNames)
+        assets.append(QJsonObject{{QStringLiteral("name"), name},
+                                  {QStringLiteral("browser_download_url"), QStringLiteral("https://dl/") + name}});
+    return QJsonObject{{QStringLiteral("tag_name"), tag},
+                       {QStringLiteral("html_url"), QStringLiteral("https://example.com/releases/") + tag},
+                       {QStringLiteral("assets"), assets}};
 }
 
 } // namespace
@@ -304,6 +317,35 @@ private slots:
         updater2.checkForUpdate(true);
         QCOMPARE(downloadCalls, 0);
         QCOMPARE(opened2, QVector<QUrl>{QUrl(rel.page)});
+    }
+    void parseReleasePrefersVersionedAssetNames()
+    {
+        // 새 릴리즈: 태그 붙은 파일 + v0.0.68 이하 호환용 고정 이름 파일 둘 다 올라감
+        const auto rel = Updater::parseRelease(releaseJson(
+            QStringLiteral("v0.0.69"),
+            {QStringLiteral("PoeTradeSearch-Setup-v0.0.69.exe"), QStringLiteral("PoeTradeSearch-Setup-v0.0.69.exe.sha256"),
+             QStringLiteral("PoeTradeSearch-win64-v0.0.69.zip"), QStringLiteral("PoeTradeSearch-win64-v0.0.69.zip.sha256"),
+             QStringLiteral("PoeTradeSearch-Setup.exe"), QStringLiteral("PoeTradeSearch-Setup.exe.sha256"),
+             QStringLiteral("PoeTradeSearch-win64.zip"), QStringLiteral("PoeTradeSearch-win64.zip.sha256")}));
+        QCOMPARE(rel.version, QStringLiteral("0.0.69"));
+        QCOMPARE(rel.setupUrl, QStringLiteral("https://dl/PoeTradeSearch-Setup-v0.0.69.exe"));
+        QCOMPARE(rel.setupShaUrl, QStringLiteral("https://dl/PoeTradeSearch-Setup-v0.0.69.exe.sha256"));
+        QCOMPARE(rel.zipUrl, QStringLiteral("https://dl/PoeTradeSearch-win64-v0.0.69.zip"));
+        QCOMPARE(rel.shaUrl, QStringLiteral("https://dl/PoeTradeSearch-win64-v0.0.69.zip.sha256"));
+    }
+
+    void parseReleaseFallsBackToLegacyNamesAndNeedsShaPair()
+    {
+        // 옛 릴리즈(고정 이름만) 도 읽힘. 다른 태그 파일은 무시, .sha256 없는 짝은 안 씀
+        const auto rel = Updater::parseRelease(releaseJson(
+            QStringLiteral("v0.0.68"),
+            {QStringLiteral("PoeTradeSearch-win64-v0.0.67.zip"), QStringLiteral("PoeTradeSearch-win64-v0.0.67.zip.sha256"),
+             QStringLiteral("PoeTradeSearch-win64.zip"), QStringLiteral("PoeTradeSearch-win64.zip.sha256"),
+             QStringLiteral("PoeTradeSearch-Setup-v0.0.68.exe")}));
+        QCOMPARE(rel.zipUrl, QStringLiteral("https://dl/PoeTradeSearch-win64.zip"));
+        QCOMPARE(rel.shaUrl, QStringLiteral("https://dl/PoeTradeSearch-win64.zip.sha256"));
+        QVERIFY(rel.setupUrl.isEmpty());
+        QVERIFY(rel.setupShaUrl.isEmpty());
     }
 };
 

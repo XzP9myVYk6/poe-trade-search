@@ -43,9 +43,11 @@ jobs:
           base=$(sed -n 's/^project(PoeTradeSearch VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             echo "release=ON" >> "$GITHUB_OUTPUT"
           else
             echo "version=${base}-ci.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+            echo "tag=v${base}-ci.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
             echo "release=OFF" >> "$GITHUB_OUTPUT"
           fi
 
@@ -79,10 +81,11 @@ jobs:
           if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $out/ }
           Copy-Item LICENSE, README.md, THIRD_PARTY_NOTICES.md $out/
           Copy-Item packaging/licenses/LGPL-3.0.txt $out/
-          Compress-Archive -Path "$out/*" -DestinationPath PoeTradeSearch-win64.zip -Force
-          $hash = (Get-FileHash PoeTradeSearch-win64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  PoeTradeSearch-win64.zip" | Out-File -Encoding ascii PoeTradeSearch-win64.zip.sha256
-          Get-Content PoeTradeSearch-win64.zip.sha256
+          $zip = "PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip"
+          Compress-Archive -Path "$out/*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Out-File -Encoding ascii "$zip.sha256"
+          Get-Content "$zip.sha256"
 
       - name: Installer
         shell: pwsh
@@ -97,24 +100,44 @@ jobs:
           $src = (Resolve-Path dist/PoeTradeSearch).Path
           & $iscc "/DAppVersion=$ver" "/DNumericVersion=$num" "/DSourceDir=$src" "/O$PWD" packaging/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC 실패: $LASTEXITCODE" }
-          $hash = (Get-FileHash PoeTradeSearch-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  PoeTradeSearch-Setup.exe" | Out-File -Encoding ascii PoeTradeSearch-Setup.exe.sha256
-          Get-Content PoeTradeSearch-Setup.exe.sha256
+          $setup = "PoeTradeSearch-Setup-${{ steps.ver.outputs.tag }}.exe"
+          Move-Item PoeTradeSearch-Setup.exe $setup -Force
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          "$hash  $setup" | Out-File -Encoding ascii "$setup.sha256"
+          Get-Content "$setup.sha256"
 
       - uses: actions/upload-artifact@v4
         with:
           name: PoeTradeSearch-win64-${{ steps.ver.outputs.version }}
           path: |
-            PoeTradeSearch-win64.zip
-            PoeTradeSearch-win64.zip.sha256
-            PoeTradeSearch-Setup.exe
-            PoeTradeSearch-Setup.exe.sha256
+            PoeTradeSearch-win64-*.zip
+            PoeTradeSearch-win64-*.zip.sha256
+            PoeTradeSearch-Setup-*.exe
+            PoeTradeSearch-Setup-*.exe.sha256
+
+      # v0.0.68 이하 앱 업데이터는 버전 없는 고정 이름만 찾음 -> 그 버전 사용자가 다 올라올 때까지 같이 올림
+      - name: Legacy asset names
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $pairs = @{ "PoeTradeSearch-win64-$tag.zip" = "PoeTradeSearch-win64.zip"; "PoeTradeSearch-Setup-$tag.exe" = "PoeTradeSearch-Setup.exe" }
+          foreach ($src in $pairs.Keys) {
+            $dst = $pairs[$src]
+            Copy-Item $src $dst -Force
+            $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+            "$hash  $dst" | Out-File -Encoding ascii "$dst.sha256"
+          }
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
+            PoeTradeSearch-Setup-${{ steps.ver.outputs.tag }}.exe
+            PoeTradeSearch-Setup-${{ steps.ver.outputs.tag }}.exe.sha256
+            PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip
+            PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip.sha256
             PoeTradeSearch-Setup.exe
             PoeTradeSearch-Setup.exe.sha256
             PoeTradeSearch-win64.zip

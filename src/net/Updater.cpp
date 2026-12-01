@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -219,6 +220,37 @@ void Updater::check(std::function<void(const Release*, const QString&)> cb)
     checkOverNetwork(std::move(finish));
 }
 
+Updater::Release Updater::parseRelease(const QJsonObject& o)
+{
+    Release rel;
+    rel.tag = o.value(QStringLiteral("tag_name")).toString();
+    rel.version = rel.tag.startsWith(QLatin1Char('v')) ? rel.tag.mid(1) : rel.tag;
+    rel.page = o.value(QStringLiteral("html_url")).toString();
+
+    // 릴리즈 파일 이름엔 태그가 붙음 (PoeTradeSearch-Setup-v0.0.69.exe).
+    // v0.0.68 이하 업데이터용으로 같이 올리는 고정 이름 파일은 태그 붙은 게 없을 때만 씀
+    const QString zipVersioned = QStringLiteral("PoeTradeSearch-win64-%1.zip").arg(rel.tag);
+    const QString setupVersioned = QStringLiteral("PoeTradeSearch-Setup-%1.exe").arg(rel.tag);
+    const QString sha = QStringLiteral(".sha256");
+    QHash<QString, QString> urls;
+    for (const auto& av : o.value(QStringLiteral("assets")).toArray()) {
+        const QJsonObject a = av.toObject();
+        urls.insert(a.value(QStringLiteral("name")).toString(), a.value(QStringLiteral("browser_download_url")).toString());
+    }
+    const auto pick = [&urls, &sha](const QString& preferred, const QString& legacy, QString* file, QString* hash) {
+        for (const QString& name : {preferred, legacy}) {
+            if (urls.contains(name) && urls.contains(name + sha)) {
+                *file = urls.value(name);
+                *hash = urls.value(name + sha);
+                return;
+            }
+        }
+    };
+    pick(zipVersioned, kZipName, &rel.zipUrl, &rel.shaUrl);
+    pick(setupVersioned, kSetupName, &rel.setupUrl, &rel.setupShaUrl);
+    return rel;
+}
+
 void Updater::checkOverNetwork(std::function<void(const Release*, const QString&)> cb)
 {
     const QUrl url(QStringLiteral("https://api.github.com/repos/%1/releases/latest").arg(m_repo));
@@ -235,23 +267,7 @@ void Updater::checkOverNetwork(std::function<void(const Release*, const QString&
             return;
         }
         const QJsonObject o = QJsonDocument::fromJson(r->readAll()).object();
-        Release rel;
-        rel.tag = o.value(QStringLiteral("tag_name")).toString();
-        rel.version = rel.tag.startsWith(QLatin1Char('v')) ? rel.tag.mid(1) : rel.tag;
-        rel.page = o.value(QStringLiteral("html_url")).toString();
-        for (const auto& av : o.value(QStringLiteral("assets")).toArray()) {
-            const QJsonObject a = av.toObject();
-            const QString name = a.value(QStringLiteral("name")).toString();
-            const QString assetUrl = a.value(QStringLiteral("browser_download_url")).toString();
-            if (name == kZipName)
-                rel.zipUrl = assetUrl;
-            else if (name == kZipName + QStringLiteral(".sha256"))
-                rel.shaUrl = assetUrl;
-            else if (name == kSetupName)
-                rel.setupUrl = assetUrl;
-            else if (name == kSetupName + QStringLiteral(".sha256"))
-                rel.setupShaUrl = assetUrl;
-        }
+        Release rel = parseRelease(o);
         if (o.value(QStringLiteral("draft")).toBool() || o.value(QStringLiteral("prerelease")).toBool() ||
             !isNewer(currentVersion(), rel.tag)) {
             cb(nullptr, QString());
