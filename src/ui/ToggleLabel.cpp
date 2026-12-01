@@ -36,6 +36,15 @@ void ToggleLabel::setCheckable(bool on)
     updateStyle();
 }
 
+void ToggleLabel::setStatic(bool on)
+{
+    m_static = on;
+    if (on)
+        m_checkable = false;
+    setCursor(m_checkable ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    updateStyle();
+}
+
 void ToggleLabel::setColor(const QColor& c)
 {
     m_color = c;
@@ -84,7 +93,7 @@ void ToggleLabel::updateStyle()
     const QColor base = m_color.isValid() ? m_color : palette().color(QPalette::WindowText);
     const bool on = m_checked && m_checkable;
     // 꺼진 쪽은 배경 쪽으로 45% 섞어서 흐리게 (색은 남김)
-    const QColor fg = on ? base : mix(base, bg, m_checkable ? 0.45 : 0.6);
+    const QColor fg = on || m_static ? base : mix(base, bg, m_checkable ? 0.45 : 0.6);
     const QString box = on ? QStringLiteral("background:rgba(255,255,255,24); border:1px solid rgba(255,255,255,60);")
                            : QStringLiteral("background:transparent; border:1px solid transparent;");
     const QString mark = m_marked ? QStringLiteral("border-left:3px solid #c8a04a;") : QString();

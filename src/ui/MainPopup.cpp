@@ -112,6 +112,9 @@ QString num(double v)
     return QString::number(v, 'f', 1).remove(QRegularExpression(QStringLiteral("\\.0$")));
 }
 
+// 타락 콤보의 "수정 가능" 항목 data (타락 아님 + 복제 아님, 제작 대상만)
+constexpr int kModifiableCorrupt = -1;
+
 QFrame* hline(QWidget* parent, const QString& color = QStringLiteral("#3a3a3a"))
 {
     auto* f = new QFrame(parent);
@@ -238,7 +241,7 @@ void MainPopup::buildUi()
     m_preset->setToolTip(QStringLiteral("기본: pseudo 우선 / 자동 체크\n"
                                         "정확: 원래 옵션, T1~T2 만 체크 (등급 모르면 일반 옵션 전부), 값 일치\n"
                                         "베이스: 옵션을 모두 끄고 아이템 레벨·영향 위주로 검색"));
-    m_range = new QComboBox(this); // 아래 결합/영향/타락 줄에 둠
+    m_range = new QComboBox(this); // 옵션 머리줄 "최소" 바로 왼쪽 (옵션 최소값을 정하는 콤보)
     m_range->setToolTip(kRangeTip);
     m_range->setSizeAdjustPolicy(QComboBox::AdjustToContents);
 
@@ -398,6 +401,40 @@ void MainPopup::buildUi()
             r->setEditsVisible(true, false);
             r->minEdit()->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[1-9][0-9]*")), r));
         }
+        // 아이템 상태 조건: [이름][상태 글자][콤보]. 콤보가 유일한 조작점이고 값 칸은 아이템 상태만 보여 줌
+        constexpr int kStateComboWidth = 2 * kFilterValueWidth + kFilterColumnSpacing; // 최소+최대 칸과 끝 맞춤
+        m_corrupt = new QComboBox(m_propRows);
+        // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오), kModifiableCorrupt = 수정 가능
+        m_corrupt->addItem(QStringLiteral("모두"), 0); // 거래소 사이트 표기
+        m_corrupt->addItem(QStringLiteral("예"), 1);
+        m_corrupt->addItem(QStringLiteral("아니오"), 2);
+        m_corrupt->addItem(QStringLiteral("한 번만"), 1 + 2 * 10);
+        m_corrupt->addItem(QStringLiteral("두 번"), 1 + 1 * 10);
+        m_corrupt->setItemData(3, QStringLiteral("두 번 타락 제외"), Qt::ToolTipRole);
+        m_corrupt->setItemData(4, QStringLiteral("두 번 타락만"), Qt::ToolTipRole);
+        m_corrupt->setToolTip(QStringLiteral("타락 조건. 수정 가능 = 타락·복제되지 않은 매물만 (제작 베이스 비교용)"));
+        m_corruptRow = addRow();
+        m_corruptRow->setExtra(m_corrupt, kStateComboWidth);
+        m_mutated = new QComboBox(m_propRows); // 이름은 게임별로 renderMisc 에서
+        m_mutated->addItem(QStringLiteral("모두"), 0);
+        m_mutated->addItem(QStringLiteral("예"), 1);
+        m_mutated->addItem(QStringLiteral("아니오"), 2);
+        m_mutatedRow = addRow();
+        m_mutatedRow->setExtra(m_mutated, kStateComboWidth);
+        // 역병 / 역병 침식은 한 지도에 같이 붙지 않음 (둘 다 켜면 매물 0건) -> 콤보 하나
+        m_blight = new QComboBox(m_propRows);
+        m_blight->addItem(QStringLiteral("모두"), 0);
+        m_blight->addItem(QStringLiteral("역병"), 1);
+        m_blight->addItem(QStringLiteral("역병 침식"), 2);
+        m_blightRow = addRow();
+        m_blightRow->setExtra(m_blight, kStateComboWidth);
+        m_alt = new QComboBox(m_propRows);
+        m_alt->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        m_alt->setMinimumContentsLength(18);
+        m_altRow = addRow();
+        m_altRow->setExtra(m_alt, 240);
+        for (PropRow* r : {m_corruptRow, m_mutatedRow, m_blightRow, m_altRow})
+            r->setStatus(QString(), QColor(0xc8, 0xc8, 0xc8));
     }
     m_rowsLayout->insertWidget(0, m_propRows);
     m_propSep = hline(m_rowsBox);
@@ -423,44 +460,12 @@ void MainPopup::buildUi()
     m_filterHeader->addWidget(m_info);
     m_filterHeader->addWidget(m_all);
     m_filterHeader->addStretch(1);
+    m_range->setParent(m_filterHeaderWidget);
+    m_filterHeader->addWidget(m_range);
     m_filterHeader->addWidget(m_minHeader);
     m_filterHeader->addWidget(m_maxHeader);
     m_rowsLayout->insertWidget(2, m_filterHeaderWidget);
 
-    // 속성 바로 아래에 품목 검색 조건을 묶음
-    m_miscBox = new QWidget(m_rowsBox);
-    m_miscBox->setObjectName(QStringLiteral("itemSearchOptions"));
-    m_special1 = new QCheckBox(QStringLiteral("역병"), m_miscBox);
-    m_special2 = new QCheckBox(QStringLiteral("역병 침식"), m_miscBox);
-    m_corrupt = new QComboBox(m_miscBox);
-    // data = 타락 + 두 번 타락*10 (각각 0 무관 / 1 예 / 2 아니오)
-    m_corrupt->addItem(QStringLiteral("타락: 모두"), 0); // 거래소 사이트 표기
-    m_corrupt->addItem(QStringLiteral("타락: 예"), 1);
-    m_corrupt->addItem(QStringLiteral("타락: 아니오"), 2);
-    m_corrupt->addItem(QStringLiteral("타락: 한 번만"), 1 + 2 * 10);
-    m_corrupt->addItem(QStringLiteral("타락: 두 번"), 1 + 1 * 10);
-    m_corrupt->setToolTip(QStringLiteral("한 번만 = 두 번 타락 제외 / 두 번 = 두 번 타락만"));
-    m_modifiable = new QCheckBox(QStringLiteral("수정 가능"), m_miscBox);
-    m_modifiable->setToolTip(QStringLiteral("타락·복제되지 않은 매물만 (제작 베이스 비교용). 켜면 타락 선택 대신 적용"));
-    m_mutated = new QComboBox(m_miscBox); // 이름은 게임별로 renderMisc 에서
-    m_mutated->addItem(QString(), 0);
-    m_mutated->addItem(QString(), 1);
-    m_mutated->addItem(QString(), 2);
-    m_alt = new QComboBox(m_miscBox);
-
-    auto* row2 = new QHBoxLayout(m_miscBox);
-    row2->setContentsMargins(0, 0, 0, 0);
-    row2->setSpacing(6);
-    // 체크는 왼쪽, 콤보는 오른쪽에 모아 둠
-    row2->addWidget(m_special1);
-    row2->addWidget(m_special2);
-    row2->addWidget(m_modifiable);
-    row2->addStretch(1);
-    row2->addWidget(m_range);
-    row2->addWidget(m_alt);
-    row2->addWidget(m_mutated);
-    row2->addWidget(m_corrupt);
-    m_rowsLayout->insertWidget(m_rowsLayout->indexOf(m_propSep), m_miscBox);
 
 
     root->addWidget(page1);
@@ -681,15 +686,11 @@ void MainPopup::buildUi()
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
-    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_alt, m_status, m_currency, m_indexed, m_listCount})
+    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_blight, m_alt, m_status, m_currency, m_indexed, m_listCount})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
-    for (QCheckBox* c : {m_special1, m_special2, m_collapse, m_modifiable})
-        connect(c, &QCheckBox::toggled, this, stale);
-    // 수정 가능은 타락 아님 + 복제 아님이라 켜져 있는 동안 타락 콤보 / 복제 줄은 잠금
-    connect(m_modifiable, &QCheckBox::toggled, this, [this](bool on) {
-        m_corrupt->setEnabled(!on);
-        m_mirrorRow->setEnabled(!on);
-    });
+    connect(m_collapse, &QCheckBox::toggled, this, stale);
+    // 수정 가능은 타락 아님 + 복제 아님이라 고르면 복제 줄 잠금, 상태 글자로 뜻을 보여 줌
+    connect(m_corrupt, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() { updateCorruptStatus(); });
     for (PropRow* r : {m_rarityRow, m_lvRow, m_qRow, m_sockRow, m_linkRow, m_mirrorRow, m_notFracRow, m_unidRow,
                        m_emptyPrefixRow, m_emptySuffixRow})
         connect(r, &PropRow::changed, this, stale);
@@ -1278,27 +1279,40 @@ void MainPopup::relayoutPropRows()
             ++row;
         }
     };
-    // 0번 줄: 희귀도 | 복제(없으면 분열 없음). 숫자 줄 짝은 1번 줄부터 깔끔하게 시작
-    PropRow* rowZeroRight = shown(m_mirrorRow)    ? m_mirrorRow
-                            : shown(m_notFracRow) ? m_notFracRow
-                            : shown(m_unidRow)    ? m_unidRow
-                                                  : nullptr;
-    if (shown(m_rarityRow))
+    // 상태 칸(켜고 끄는 줄 + 콤보 줄). 0번 줄 희귀도 옆 빈 자리를 먼저 채우고 나머지는 숫자 줄 뒤에.
+    // 타락은 맨 뒤라 숫자 줄 수가 홀수면 남는 칸에 들어감
+    PropRow* const stateRows[] = {m_mirrorRow, m_notFracRow, m_unidRow, m_mutatedRow, m_blightRow, m_corruptRow};
+    PropRow* rowZeroRight = nullptr;
+    if (shown(m_rarityRow)) {
         m_propGrid->addWidget(m_rarityRow, 0, 0);
-    if (rowZeroRight)
-        m_propGrid->addWidget(rowZeroRight, 0, 1);
-    if (shown(m_rarityRow) || rowZeroRight)
-        row = 1;
+        for (PropRow* r : stateRows) {
+            if (shown(r)) {
+                rowZeroRight = r;
+                break;
+            }
+        }
+        if (rowZeroRight)
+            m_propGrid->addWidget(rowZeroRight, 0, 1);
+        row = 1; // 숫자 줄 짝은 1번 줄부터 깔끔하게 시작
+    }
     for (PropRow* r : {m_lvRow, m_qRow, m_sockRow, m_linkRow})
         place(r);
     for (const PropWidgets& pw : m_props)
         place(pw.row);
-    for (PropRow* r : {m_mirrorRow, m_notFracRow, m_unidRow}) {
+    place(m_emptyPrefixRow);
+    place(m_emptySuffixRow);
+    for (PropRow* r : stateRows) {
         if (r != rowZeroRight)
             place(r);
     }
-    place(m_emptyPrefixRow);
-    place(m_emptySuffixRow);
+    // 강탈 가치 / 결전 보상: 문구가 길어서 두 칸을 합친 한 줄
+    if (shown(m_altRow)) {
+        if (col != 0) {
+            col = 0;
+            ++row;
+        }
+        m_propGrid->addWidget(m_altRow, row, 0, 1, 2);
+    }
 
     // 모든 보이는 줄의 이름 칸 폭을 같게 -> 양쪽 열 모두 값이 같은 X 에서 시작
     const QList<PropRow*> rows = m_propRows->findChildren<PropRow*>();
@@ -1318,11 +1332,10 @@ void MainPopup::fitRowsArea()
 {
     relayoutPropRows();
     const bool hasProperties = m_propGrid->count() > 0;
-    const bool hasItemFilters = !m_miscBox->isHidden();
     const bool hasOptions = !m_rows.isEmpty();
     const bool hasHeader = hasOptions || !m_info->text().isEmpty();
     m_propRows->setVisible(hasProperties);
-    m_propSep->setVisible((hasProperties || hasItemFilters) && hasHeader);
+    m_propSep->setVisible(hasProperties && hasHeader);
     if (!hasOptions)
         m_all->setVisible(false);
     m_minHeader->setVisible(hasOptions);
@@ -1333,9 +1346,10 @@ void MainPopup::fitRowsArea()
     const QMargins margins = layout()->contentsMargins();
     const int widthWithoutScrollbar = qMax(1, width() - margins.left() - margins.right());
     m_rowsLayout->invalidate();
-    const int contentHeight = m_rowsLayout->hasHeightForWidth()
-                                  ? m_rowsLayout->heightForWidth(widthWithoutScrollbar)
-                                  : m_rowsLayout->sizeHint().height();
+    const int fitted = m_rowsLayout->hasHeightForWidth() ? m_rowsLayout->heightForWidth(widthWithoutScrollbar)
+                                                          : m_rowsLayout->sizeHint().height();
+    // 스크롤 영역은 내용을 최소 높이 아래로 못 줄임. 최소 높이가 더 크면 그만큼 잡아야 스크롤바가 안 생김
+    const int contentHeight = qMax(fitted, m_rowsBox->minimumSizeHint().height());
     m_scroll->setVisible(contentHeight > 0);
     const int wanted = qMin(filterViewportCap(), contentHeight);
     m_scroll->setMinimumHeight(qMin(34, wanted));
@@ -1444,7 +1458,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     const ParsedItem& it = m_item;
     const TradeDb* db = m_gdb ? &(*m_gdb)[it.lang] : nullptr;
     const bool poe1 = it.game == Game::Poe1;
-    QSignalBlocker b4(m_special1), b5(m_special2), b6(m_corrupt), b6b(m_mutated), b6c(m_modifiable), b9(m_alt),
+    QSignalBlocker b6(m_corrupt), b6b(m_mutated), b6c(m_blight), b9(m_alt),
         b10(m_useName), b10b(m_useType), b11(m_rarity);
     const QColor propGray(0xc8, 0xc8, 0xc8), warn(0xe0, 0x66, 0x66);
 
@@ -1508,32 +1522,38 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_linkRow->setChecked(st.useSockets);
     m_linkRow->setValues(st.linksMin, st.linksMax, it.links);
 
-    // 역병 / 유린 (PoE1 지도만). 장비 결합은 헤더 결합 배지로만 켜고 끔
+    // 역병 / 역병 침식 (PoE1 지도만). 장비 결합은 헤더 결합 배지로만 켜고 끔
     const bool mapP1 = poe1 && it.isMap;
-    m_special1->setVisible(mapP1);
-    m_special1->setChecked(mapP1 && st.blighted);
-    m_special2->setVisible(mapP1);
-    m_special2->setChecked(st.blightRavaged);
+    m_blightRow->setLabel(QStringLiteral("역병"), QString());
+    m_blightRow->setStatus(it.blightRavaged ? QStringLiteral("역병 침식") : it.blighted ? QStringLiteral("역병") : QString(),
+                           propGray);
+    m_blightRow->setVisible(mapP1);
+    m_blight->setCurrentIndex(st.blightRavaged ? 2 : st.blighted ? 1 : 0);
 
+    // 타락: 제작 대상(장비/주얼/플라스크/지도)만 "수정 가능" 항목
     {
+        const bool craftable = it.isGear || it.isJewel || it.isFlask || it.isMap;
+        const int mi = m_corrupt->findData(kModifiableCorrupt);
+        if (craftable && mi < 0) {
+            m_corrupt->addItem(QStringLiteral("수정 가능"), kModifiableCorrupt);
+            m_corrupt->setItemData(m_corrupt->count() - 1, QStringLiteral("타락·복제되지 않은 매물만 (제작 베이스 비교용)"),
+                                   Qt::ToolTipRole);
+        } else if (!craftable && mi >= 0) {
+            m_corrupt->removeItem(mi);
+        }
         const int twice = st.corrupted == 1 ? st.twiceCorrupted : 0;
-        const int ci = m_corrupt->findData(st.corrupted + twice * 10);
+        const int ci = m_corrupt->findData(st.modifiable && craftable ? kModifiableCorrupt : st.corrupted + twice * 10);
         m_corrupt->setCurrentIndex(ci < 0 ? 0 : ci);
     }
-    setBold(m_corrupt, it.corrupted, QStringLiteral("#e06666"));
-    // 수정 가능: 제작 대상(장비/주얼/플라스크/지도)만, 기본 꺼짐
-    m_modifiable->setVisible(it.isGear || it.isJewel || it.isFlask || it.isMap);
-    m_modifiable->setChecked(st.modifiable);
-    m_corrupt->setEnabled(!st.modifiable);
-    m_mirrorRow->setEnabled(!st.modifiable);
+    m_corruptRow->setLabel(QStringLiteral("타락"), QString());
+    m_corruptRow->setVisible(!it.isCurrency && !it.isCard);
+    updateCorruptStatus();
 
     // 삿된(PoE1) / 함양된 바알 고유(PoE2): 같은 거래소 필터(mutated), 고유만
-    const QString mu = poe1 ? QStringLiteral("삿된") : QStringLiteral("함양된 바알");
-    m_mutated->setItemText(0, mu + QStringLiteral(": 모두"));
-    m_mutated->setItemText(1, mu + QStringLiteral(": 예"));
-    m_mutated->setItemText(2, mu + QStringLiteral(": 아니오"));
+    m_mutatedRow->setLabel(poe1 ? QStringLiteral("삿된") : QStringLiteral("함양된 바알"), QString());
+    m_mutatedRow->setStatus(it.foulborn ? QStringLiteral("삿된 고유") : QString(), warn);
+    m_mutatedRow->setVisible(it.rarityId == QStringLiteral("unique"));
     m_mutated->setCurrentIndex(qBound(0, st.mutated, 2));
-    m_mutated->setVisible(it.rarityId == QStringLiteral("unique"));
     setBold(m_mutated, it.foulborn, QStringLiteral("#e06666"));
 
     // 영향은 헤더 영향 배지로만 켜고 끔 (모두 끄면 영향 조건 없음 = 거래소 "모두")
@@ -1560,7 +1580,8 @@ void MainPopup::renderMisc(const ItemFilterState& st)
         const int ai = m_alt->findData(st.ultimatumReward);
         m_alt->setCurrentIndex(ai < 0 ? 0 : ai);
     }
-    m_alt->setVisible(m_alt->count() > 0);
+    m_altRow->setLabel(it.isHeist ? QStringLiteral("강탈 가치") : QStringLiteral("결전 보상"), QString());
+    m_altRow->setVisible(m_alt->count() > 0);
 
     // 방어도 / DPS / 지도 속성 줄 (값은 거래소 기준: 방어·물리 DPS 는 퀄리티 20%)
     {
@@ -1601,7 +1622,22 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     const int ri = m_rarity->findData(st.rarity.isEmpty() ? it.rarityFilter : st.rarity);
     if (ri >= 0)
         m_rarity->setCurrentIndex(ri);
-    m_miscBox->setVisible(!it.isCurrency && !it.isCard);
+}
+
+void MainPopup::updateCorruptStatus()
+{
+    const bool modifiable = m_corrupt->currentData().toInt() == kModifiableCorrupt;
+    const QColor gray(0x9a, 0x9a, 0x9a), warn(0xe0, 0x66, 0x66);
+    if (modifiable)
+        m_corruptRow->setStatus(QStringLiteral("타락·복제 아님"), gray);
+    else if (m_item.twiceCorrupted)
+        m_corruptRow->setStatus(QStringLiteral("두 번 타락"), warn);
+    else if (m_item.corrupted)
+        m_corruptRow->setStatus(QStringLiteral("타락됨"), warn);
+    else
+        m_corruptRow->setStatus(QString(), gray);
+    setBold(m_corrupt, m_item.corrupted, QStringLiteral("#e06666"));
+    m_mirrorRow->setEnabled(!modifiable); // 수정 가능은 복제 아님까지 포함
 }
 
 ParsedItem MainPopup::collectItem() const
@@ -1632,10 +1668,11 @@ ItemFilterState MainPopup::collectState() const
     s.linksMax = linkOn ? toOpt(m_lMax) : std::nullopt;
     {
         const int v = m_corrupt->currentData().toInt();
-        s.corrupted = v % 10;
-        s.twiceCorrupted = v / 10;
+        // 수정 가능 = 타락 아님 (+ 복제 아님은 쿼리에서)
+        s.corrupted = v == kModifiableCorrupt ? 2 : v % 10;
+        s.twiceCorrupted = v == kModifiableCorrupt ? 0 : v / 10;
     }
-    s.mutated = m_mutated->isHidden() ? 0 : m_mutated->currentIndex();
+    s.mutated = m_mutatedRow->isHidden() ? 0 : m_mutated->currentIndex();
     s.rarity = !m_rarityRow->isHidden() && m_rarityRow->isChecked() ? m_rarity->currentData().toString() : QString();
     if (!m_mirrorRow->isHidden())
         s.mirrored = m_mirrorRow->isChecked() ? 1 : 0;
@@ -1646,7 +1683,7 @@ ItemFilterState MainPopup::collectState() const
     s.fractured = m_item.fractured && m_fracturedChecked;
     s.emptyPrefixes = {!m_emptyPrefixRow->isHidden() && m_emptyPrefixRow->isChecked(), m_emptyPrefixRow->minValue()};
     s.emptySuffixes = {!m_emptySuffixRow->isHidden() && m_emptySuffixRow->isChecked(), m_emptySuffixRow->minValue()};
-    s.modifiable = !m_modifiable->isHidden() && m_modifiable->isChecked();
+    s.modifiable = m_corrupt->currentData().toInt() == kModifiableCorrupt;
     s.byCategory = false;
     s.exact = static_cast<Preset>(m_preset->currentData().toInt()) == Preset::Exact;
     for (PropFilterState& p : s.props) {
@@ -1663,8 +1700,8 @@ ItemFilterState MainPopup::collectState() const
     s.influences = m_selectedInfluences;
     const bool mapP1 = m_item.game == Game::Poe1 && m_item.isMap;
     s.synthesised = m_item.game == Game::Poe1 && m_item.synthesised && m_synthesisedChecked; // 헤더 결합 배지
-    s.blighted = mapP1 && m_special1->isChecked();
-    s.blightRavaged = mapP1 && m_special2->isChecked();
+    s.blighted = mapP1 && m_blight->currentIndex() == 1;
+    s.blightRavaged = mapP1 && m_blight->currentIndex() == 2;
     if (m_item.isHeist)
         s.heistObjective = m_alt->currentData().toString();
     if (m_item.isUltimatum) {

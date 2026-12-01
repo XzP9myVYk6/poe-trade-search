@@ -12,6 +12,7 @@
 #include "ui/UiChoices.h"
 
 #include <QCheckBox>
+#include <array>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
@@ -43,6 +44,24 @@ class TestAppFixes : public QObject {
 
 private:
     Keywords m_kw;
+
+    static PropRow* propRowNamed(const QWidget& popup, const QString& name)
+    {
+        for (PropRow* r : popup.findChildren<PropRow*>()) {
+            QLabel* label = r->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly);
+            if (label && label->text() == name && !r->isHidden())
+                return r;
+        }
+        return nullptr;
+    }
+    static QString propRowStatus(PropRow* r)
+    {
+        for (QLabel* l : r->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (l->inherits("pts::ToggleLabel"))
+                return l->text();
+        }
+        return {};
+    }
 
 private slots:
     void initTestCase()
@@ -743,16 +762,17 @@ private slots:
         it.rawType = it.type;
         it.isGear = true;
         popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
-        bool corrupt = false, mutated = false;
         for (QComboBox* c : popup.findChildren<QComboBox*>()) {
-            for (int k = 0; k < c->count(); ++k) {
+            for (int k = 0; k < c->count(); ++k)
                 QVERIFY2(!c->itemText(k).contains(QStringLiteral("무관")), qPrintable(c->itemText(k)));
-                corrupt |= c->itemText(k) == QStringLiteral("타락: 모두");
-                mutated |= c->itemText(k) == QStringLiteral("삿된: 모두");
-            }
         }
-        QVERIFY(corrupt);
-        QVERIFY(mutated);
+        // 타락 / 삿된은 속성 칸 이름이 붙어서 콤보는 "모두"만
+        for (const char* name : {"타락", "삿된"}) {
+            PropRow* row = propRowNamed(popup, QString::fromUtf8(name));
+            QVERIFY2(row, name);
+            auto* combo = row->findChild<QComboBox*>();
+            QVERIFY2(combo && combo->itemText(0) == QStringLiteral("모두"), name);
+        }
     }
 
     // 속성 줄 2열: 보이는 줄만 짝 지어 배치, 이름 폭이 같아 값이 같은 X 에서 시작, 옵션 머리줄은 구분선 아래
@@ -792,8 +812,8 @@ private slots:
             if (r->isVisible())
                 shown << r;
         }
-        // 희귀도 | 분열 없음, 레벨 | 퀄리티, 홈 | 링크, 방어도 | 에너지 보호막
-        QCOMPARE(shown.size(), 8);
+        // 희귀도 | 분열 없음, 레벨 | 퀄리티, 홈 | 링크, 방어도 | 에너지 보호막, 타락
+        QCOMPARE(shown.size(), 9);
         QWidget* propBox = shown.first()->parentWidget();
         auto* grid = qobject_cast<QGridLayout*>(propBox->layout());
         QVERIFY(grid);
@@ -807,7 +827,7 @@ private slots:
             rows = qMax(rows, row + 1);
             lefts << r->x();
         }
-        QCOMPARE(rows, 4);
+        QCOMPARE(rows, 5);
         QCOMPARE(lefts.size(), 2); // 두 열
         // 모든 줄 이름 칸 폭이 같음 -> 값(ToggleLabel) 시작 X 가 열 안에서 같음
         QSet<int> labelW, valueX;
@@ -844,18 +864,24 @@ private slots:
         QVERIFY2(bottomGap >= 0 && bottomGap <= vl->spacing(),
                  qPrintable(QStringLiteral("blank option area: %1 px").arg(bottomGap)));
         QCOMPARE(vl->indexOf(propBox), 0);
-        auto* filters = rowsBox->findChild<QWidget*>(QStringLiteral("itemSearchOptions"));
-        QVERIFY(filters && filters->isVisible());
-        QCOMPARE(vl->indexOf(filters), 1);
-        QVERIFY(filters->findChild<QCheckBox*>());
-        QVERIFY(filters->y() >= propBox->y() + propBox->height());
-        QCOMPARE(vl->indexOf(header), 3);
-        QVERIFY(vl->itemAt(2)->widget()->isVisible()); // 구분선
-        QVERIFY(header->y() > vl->itemAt(2)->widget()->y());
-        QVERIFY(qobject_cast<FilterRow*>(vl->itemAt(4)->widget()));
-        // 속성 영역 높이: 4줄 높이만큼 (8줄 세로 나열보다 훨씬 낮음)
+        QVERIFY(!rowsBox->findChild<QWidget*>(QStringLiteral("itemSearchOptions"))); // 따로 있던 조건 줄은 없어짐
+        QCOMPARE(vl->indexOf(header), 2);
+        QVERIFY(vl->itemAt(1)->widget()->isVisible()); // 구분선
+        QVERIFY(header->y() > vl->itemAt(1)->widget()->y());
+        QVERIFY(qobject_cast<FilterRow*>(vl->itemAt(3)->widget()));
+        // 범위 콤보는 옵션 머리줄의 "최소" 바로 왼쪽
+        QComboBox* range = header->findChild<QComboBox*>();
+        QVERIFY(range && range->isVisible());
+        QCOMPARE(range->itemText(0), QStringLiteral("일치"));
+        QLabel* minHeader = nullptr;
+        for (QLabel* l : header->findChildren<QLabel*>()) {
+            if (l->text() == QStringLiteral("최소"))
+                minHeader = l;
+        }
+        QVERIFY(minHeader && range->geometry().right() < minHeader->x());
+        // 속성 영역 높이: 5줄 높이만큼 (9줄 세로 나열보다 훨씬 낮음)
         const int rowH = shown.first()->sizeHint().height();
-        QVERIFY2(propBox->height() <= 4 * rowH + 3 * grid->verticalSpacing() + 4,
+        QVERIFY2(propBox->height() <= 5 * rowH + 4 * grid->verticalSpacing() + 4,
                  qPrintable(QStringLiteral("prop height %1 row %2").arg(propBox->height()).arg(rowH)));
     }
 
@@ -1273,6 +1299,211 @@ private slots:
         popup.showItem(plain, &gdb, cfg, Lang::Ko);
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
         QCOMPARE(popup.findChildren<QFrame*>(QStringLiteral("modGroupSep")).size(), 0);
+    }
+
+    // 옵션 영역은 내용의 최소 높이까지 잡음: 화면이 넉넉하면 체크된 옵션이 많아도 스크롤바 없음
+    void optionAreaNoScrollbarWhenRoomy()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.type = it.rawType = QStringLiteral("암살자의 미트");
+        it.itemLevel = 84;
+        it.fractured = true;
+        const QStringList colors = {QStringLiteral("implicit"), QStringLiteral("implicit"), QStringLiteral("fractured"),
+                                    QString(), QStringLiteral("crafted"), QString(), QString(), QString()};
+        for (int i = 0; i < colors.size(); ++i) {
+            ParsedMod m;
+            // 긴 문구: 최소 폭에선 두 줄이라 최소 높이가 실제 폭 높이보다 큼 (예전엔 그 차이만큼 스크롤바가 생김)
+            m.raw = m.text = m.shown = i == 0 ? QStringLiteral("플레이어가 유발한 동결이 1.2미터 내의 다른 적에게 확산")
+                                              : QStringLiteral("옵션 %1 생명력 최대치 +%2").arg(i).arg(100 + i);
+            m.cands.push_back({0, QStringLiteral("explicit"), QStringLiteral("명시"), QStringLiteral("explicit.stat_%1").arg(i), QJsonValue()});
+            m.value = m.min = 100 + i;
+            m.checked = i % 2 == 0;
+            m.color = colors[i];
+            it.mods.push_back(m);
+        }
+        popup.showItem(it, &gdb, Config::defaults(), Lang::Ko);
+        popup.fitToAvailableHeight(1040);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        QTest::qWait(50);
+        QScrollArea* scroll = nullptr;
+        for (QScrollArea* a : popup.findChildren<QScrollArea*>()) {
+            if (a->maximumHeight() < QWIDGETSIZE_MAX && a->isVisible() && a->widget()->findChild<FilterRow*>())
+                scroll = a;
+        }
+        QVERIFY(scroll);
+        QVERIFY2(scroll->verticalScrollBar()->maximum() == 0,
+                 qPrintable(QStringLiteral("viewport %1 content %2").arg(scroll->viewport()->height()).arg(scroll->widget()->height())));
+    }
+
+    // 아이템 상태 조건은 속성 2열 칸: 타락(+수정 가능), 삿된, 역병(콤보 하나), 강탈·결전(두 칸 합침)
+    void stateRowsInPropGrid()
+    {
+        GameDb gdb;
+        Config cfg = Config::defaults();
+        auto gridPos = [](PropRow* r) {
+            auto* grid = qobject_cast<QGridLayout*>(r->parentWidget()->layout());
+            int row = -1, col = -1, rs = 0, cs = 0;
+            if (grid && grid->indexOf(r) >= 0)
+                grid->getItemPosition(grid->indexOf(r), &row, &col, &rs, &cs);
+            return std::array<int, 3>{row, col, cs};
+        };
+        auto corruptCombo = [](PropRow* r) { return r->findChild<QComboBox*>(); };
+
+        // 1) 분열 희귀 장화: 희귀도 옆 빈 칸에 타락, 4줄. 따로 있던 체크박스 줄 없음
+        ParsedItem boots;
+        boots.game = Game::Poe1;
+        boots.lang = Lang::Ko;
+        boots.isGear = true;
+        boots.rarityId = QStringLiteral("rare");
+        boots.rarityText = QStringLiteral("희귀");
+        boots.rarityFilter = QStringLiteral("nonunique");
+        boots.type = boots.rawType = QStringLiteral("암살자의 장화");
+        boots.fractured = true;
+        boots.itemLevel = 84;
+        boots.quality = 24;
+        boots.sockets = 4;
+        boots.links = 4;
+        boots.corruptDefault = 2;
+        boots.props = {{QStringLiteral("ev"), 250, false}, {QStringLiteral("es"), 63, false}};
+        MainPopup popup(m_kw);
+        popup.showItem(boots, &gdb, cfg, Lang::Ko);
+        popup.fitToAvailableHeight(1040);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+        PropRow* corrupt = propRowNamed(popup, QStringLiteral("타락"));
+        QVERIFY(corrupt);
+        QCOMPARE(gridPos(corrupt)[0], 0);
+        QCOMPARE(gridPos(corrupt)[1], 1);
+        int maxRow = 0;
+        for (PropRow* r : popup.findChildren<PropRow*>()) {
+            if (!r->isHidden())
+                maxRow = qMax(maxRow, gridPos(r)[0]);
+        }
+        QCOMPARE(maxRow, 3); // 희귀도|타락, 레벨|퀄리티, 홈|링크, 회피|에너지 보호막
+        for (QCheckBox* c : popup.findChildren<QCheckBox*>()) {
+            QVERIFY2(c->isHidden() || (c->text() != QStringLiteral("수정 가능") && !c->text().startsWith(QStringLiteral("역병"))),
+                     qPrintable(c->text()));
+        }
+        QComboBox* cc = corruptCombo(corrupt);
+        QCOMPARE(cc->currentText(), QStringLiteral("아니오"));
+        QVERIFY(propRowStatus(corrupt).isEmpty()); // 안 타락한 아이템은 상태 글자 없음
+        // 수정 가능 = 타락 아님 + 복제 아님
+        const int mi = cc->findText(QStringLiteral("수정 가능"));
+        QVERIFY(mi >= 0);
+        cc->setCurrentIndex(mi);
+        QCOMPARE(propRowStatus(corrupt), QStringLiteral("타락·복제 아님"));
+        SearchSnapshot snap = popup.searchSnapshot();
+        QVERIFY(snap.state.modifiable);
+        QCOMPARE(snap.state.corrupted, 2);
+        RequestContext ctx;
+        ctx.server = Lang::Ko;
+        const QJsonObject misc = buildTradeQuery(snap.item, snap.state, m_kw, nullptr, ctx).query.value(QStringLiteral("query"))
+                                     .toObject().value(QStringLiteral("filters")).toObject().value(QStringLiteral("misc_filters"))
+                                     .toObject().value(QStringLiteral("filters")).toObject();
+        QCOMPARE(misc.value(QStringLiteral("corrupted")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+        QCOMPARE(misc.value(QStringLiteral("mirrored")).toObject().value(QStringLiteral("option")).toString(), QStringLiteral("false"));
+
+        // 2) 타락·복제된 희귀: 상태 글자 빨강, 수정 가능 고르면 복제 줄 잠금
+        ParsedItem mirrored = boots;
+        mirrored.fractured = false;
+        mirrored.mirrored = true;
+        mirrored.corrupted = true;
+        mirrored.corruptDefault = 1;
+        popup.showItem(mirrored, &gdb, cfg, Lang::Ko);
+        corrupt = propRowNamed(popup, QStringLiteral("타락"));
+        PropRow* mirrorRow = propRowNamed(popup, QStringLiteral("복제"));
+        QVERIFY(corrupt && mirrorRow);
+        QCOMPARE(propRowStatus(corrupt), QStringLiteral("타락됨"));
+        QVERIFY(mirrorRow->isEnabled());
+        cc = corruptCombo(corrupt);
+        cc->setCurrentIndex(cc->findText(QStringLiteral("수정 가능")));
+        QVERIFY(!mirrorRow->isEnabled());
+        cc->setCurrentIndex(cc->findText(QStringLiteral("모두")));
+        QVERIFY(mirrorRow->isEnabled());
+        QCOMPARE(popup.searchSnapshot().state.corrupted, 0);
+        QVERIFY(!popup.searchSnapshot().state.modifiable);
+
+        // 3) 두 번 타락 젬: 희귀도 줄 없음 -> 빈 칸 없이 레벨|퀄리티 다음 줄, 수정 가능 항목 없음
+        ParsedItem gem;
+        gem.game = Game::Poe1;
+        gem.lang = Lang::Ko;
+        gem.isGem = true;
+        gem.rarityId = QStringLiteral("gem");
+        gem.rarityText = QStringLiteral("젬");
+        gem.type = gem.rawType = QStringLiteral("분노");
+        gem.level = 21;
+        gem.quality = 20;
+        gem.corrupted = gem.twiceCorrupted = true;
+        gem.corruptDefault = 1;
+        gem.twiceCorruptDefault = 1;
+        popup.showItem(gem, &gdb, cfg, Lang::Ko);
+        corrupt = propRowNamed(popup, QStringLiteral("타락"));
+        QVERIFY(corrupt);
+        QCOMPARE(propRowStatus(corrupt), QStringLiteral("두 번 타락"));
+        QCOMPARE(gridPos(corrupt)[0], 1);
+        QCOMPARE(gridPos(corrupt)[1], 0);
+        QVERIFY(corruptCombo(corrupt)->findText(QStringLiteral("수정 가능")) < 0);
+        QCOMPARE(corruptCombo(corrupt)->currentText(), QStringLiteral("두 번"));
+
+        // 4) PoE1 역병 지도: 역병 콤보 하나 (두 조건이 같이 켜지지 않음)
+        ParsedItem map;
+        map.game = Game::Poe1;
+        map.lang = Lang::Ko;
+        map.isMap = true;
+        map.rarityId = QStringLiteral("rare");
+        map.rarityText = QStringLiteral("희귀");
+        map.type = map.rawType = QStringLiteral("지도");
+        map.mapTier = 16;
+        map.blighted = true;
+        popup.showItem(map, &gdb, cfg, Lang::Ko);
+        PropRow* blight = propRowNamed(popup, QStringLiteral("역병"));
+        QVERIFY(blight);
+        QComboBox* bc = blight->findChild<QComboBox*>();
+        QCOMPARE(bc->count(), 3);
+        QCOMPARE(bc->currentText(), QStringLiteral("역병"));
+        QVERIFY(popup.searchSnapshot().state.blighted);
+        bc->setCurrentIndex(2);
+        QVERIFY(popup.searchSnapshot().state.blightRavaged);
+        QVERIFY(!popup.searchSnapshot().state.blighted);
+        QVERIFY(corruptCombo(propRowNamed(popup, QStringLiteral("타락")))->findText(QStringLiteral("수정 가능")) >= 0);
+
+        // 5) 삿된 고유: 삿된 칸 + 상태 글자
+        ParsedItem unique = boots;
+        unique.fractured = false;
+        unique.rarityId = QStringLiteral("unique");
+        unique.rarityText = QStringLiteral("고유");
+        unique.rarityFilter = QStringLiteral("unique");
+        unique.name = QStringLiteral("삿된 장화");
+        unique.foulborn = true;
+        unique.mutatedDefault = 1;
+        popup.showItem(unique, &gdb, cfg, Lang::Ko);
+        PropRow* mutated = propRowNamed(popup, QStringLiteral("삿된"));
+        QVERIFY(mutated);
+        QCOMPARE(propRowStatus(mutated), QStringLiteral("삿된 고유"));
+        QCOMPARE(popup.searchSnapshot().state.mutated, 1);
+
+        // 6) 결전 보상: 두 칸을 합친 한 줄
+        ParsedItem ultimatum;
+        ultimatum.game = Game::Poe1;
+        ultimatum.lang = Lang::Ko;
+        ultimatum.isUltimatum = true;
+        ultimatum.rarityId = QStringLiteral("normal");
+        ultimatum.rarityText = QStringLiteral("일반");
+        ultimatum.type = ultimatum.rawType = QStringLiteral("결전 새김글");
+        ultimatum.itemLevel = 80;
+        popup.showItem(ultimatum, &gdb, cfg, Lang::Ko);
+        PropRow* alt = propRowNamed(popup, QStringLiteral("결전 보상"));
+        QVERIFY(alt);
+        QCOMPARE(gridPos(alt)[2], 2);
+        QCOMPARE(gridPos(alt)[1], 0);
     }
 
     // 미감정 고유: 후보를 고를 때까지 매물 표 대신 후보 그리드, 고르면 이름 + 미확인 매물로 조회

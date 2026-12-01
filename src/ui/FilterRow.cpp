@@ -319,13 +319,21 @@ void PropRow::setColor(const QColor& c)
     m_text->setColor(c);
 }
 
-void PropRow::setExtra(QWidget* w)
+void PropRow::setExtra(QWidget* w, int minWidth)
 {
     m_min->hide();
     m_max->hide();
     w->setParent(this);
-    w->setFixedWidth(qMax(128, w->sizeHint().width())); // 긴 항목("고유 (반짝이 버전)")도 안 잘리게
+    w->setFixedWidth(qMax(minWidth, w->sizeHint().width())); // 긴 항목("고유 (반짝이 버전)")도 안 잘리게
     static_cast<QHBoxLayout*>(layout())->insertWidget(layout()->count() - 2, w); // 최소/최대 자리
+}
+
+void PropRow::setStatus(const QString& text, const QColor& color)
+{
+    m_text->setStatic(true);
+    m_name->setCursor(Qt::ArrowCursor);
+    m_text->setColor(color);
+    m_text->setText(text);
 }
 
 void PropRow::setEditsVisible(bool min, bool max)

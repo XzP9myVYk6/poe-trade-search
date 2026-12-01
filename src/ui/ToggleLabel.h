@@ -20,6 +20,8 @@ public:
     void setColor(const QColor& c); // 글씨 색 (켜짐 기준)
     void setMarked(bool on);        // 왼쪽 강조선 (자동 체크 기억 표시 등)
     void setItalic(bool on);
+    // 상태 글자: 누를 수 없고 흐리게도 안 함 (타락됨 같은 아이템 상태 표시)
+    void setStatic(bool on);
     // 줄바꿈 라벨도 최소 높이는 한 줄 (실제 높이는 heightForWidth 로) -> 목록 아래 빈 공간 안 생김
     QSize minimumSizeHint() const override;
 
@@ -37,6 +39,7 @@ private:
     bool m_checkable = true;
     bool m_marked = false;
     bool m_italic = false;
+    bool m_static = false;
     QColor m_color;
 };
 

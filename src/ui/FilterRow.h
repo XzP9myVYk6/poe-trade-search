@@ -66,7 +66,10 @@ public:
     bool isChecked() const;
     void setCheckable(bool on);
     void setColor(const QColor& c);
-    void setExtra(QWidget* w); // 최소/최대 대신 (레어도 콤보 등)
+    // 최소/최대 대신 (레어도·타락 콤보 등). minWidth 88 = 최소+최대 칸 폭이라 오른쪽 끝이 숫자 줄과 맞음
+    void setExtra(QWidget* w, int minWidth = 128);
+    // 값 칸을 누를 수 없는 상태 글자로 (타락됨 / 두 번 타락 / 삿된 고유 ...). 빈 글자면 칸만 남김
+    void setStatus(const QString& text, const QColor& color);
     void setEditsVisible(bool min, bool max);
     void setValues(const OptDouble& mn, const OptDouble& mx, double rowValue);
     OptDouble minValue() const;

@@ -244,7 +244,6 @@ private:
     QLabel* m_detail;
 
 
-    QWidget* m_miscBox;
     QLineEdit* m_lvMin;
     QLineEdit* m_lvMax;
     QLineEdit* m_qMin;
@@ -253,13 +252,17 @@ private:
     QLineEdit* m_sMax;
     QLineEdit* m_lMin;
     QLineEdit* m_lMax;
-    QCheckBox* m_special1;
-    QCheckBox* m_special2;
-    QComboBox* m_corrupt;
-    QCheckBox* m_modifiable; // 수정 가능 (타락·복제 아님)
-    QComboBox* m_mutated;
+    // 아이템 상태 조건: 속성 2열 칸 + 콤보 (값 칸은 누를 수 없는 상태 글자)
+    QComboBox* m_corrupt; // 모두 / 예 / 아니오 / 한 번만 / 두 번 / 수정 가능(제작 대상만)
+    QComboBox* m_mutated; // 삿된(PoE1) / 함양된 바알(PoE2): 모두 / 예 / 아니오
+    QComboBox* m_blight;  // PoE1 지도: 모두 / 역병 / 역병 침식
+    QComboBox* m_alt;     // 강탈 가치 / 결전 보상
+    PropRow* m_corruptRow;
+    PropRow* m_mutatedRow;
+    PropRow* m_blightRow;
+    PropRow* m_altRow; // 문구가 길어서 2열 합침
+    void updateCorruptStatus(); // 타락 줄 상태 글자 + 수정 가능이면 복제 줄 잠금
     QVector<int> m_selectedInfluences; // 헤더 영향 배지로 켠 영향 (Keywords::influences() 인덱스, 아이템 순서)
-    QComboBox* m_alt;
 
     QTabBar* m_priceTabs;
     QWidget* m_settlementPanel;
