@@ -45,6 +45,12 @@ void ToggleLabel::setStatic(bool on)
     updateStyle();
 }
 
+void ToggleLabel::setOffDim(double t)
+{
+    m_offDim = t;
+    updateStyle();
+}
+
 void ToggleLabel::setColor(const QColor& c)
 {
     m_color = c;
@@ -106,7 +112,7 @@ void ToggleLabel::updateStyle()
     const bool enabled = isEnabled();
     const bool on = m_checked && m_checkable && enabled;
     // 꺼진 쪽은 배경 쪽으로 45% 섞어서 흐리게 (색은 남김)
-    const QColor fg = on || (m_static && enabled) ? base : mix(base, bg, m_checkable && enabled ? 0.45 : 0.6);
+    const QColor fg = on || (m_static && enabled) ? base : mix(base, bg, m_checkable && enabled ? m_offDim : 0.6);
     const QString box = on ? QStringLiteral("background:rgba(255,255,255,24); border:1px solid rgba(255,255,255,60);")
                            : QStringLiteral("background:transparent; border:1px solid transparent;");
     const QString mark = m_marked ? QStringLiteral("border-left:3px solid #c8a04a;") : QString();

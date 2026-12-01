@@ -253,6 +253,8 @@ PropRow::PropRow(QWidget* parent) : QWidget(parent)
         m_text->setFont(f);
     }
     m_text->setToolTip(QStringLiteral("누르면 검색에 넣거나 뺍니다"));
+    // 속성 값은 검색에 안 넣어도 읽혀야 함 (켜짐은 상자로 구분). 옵션 줄보다 덜 흐리게
+    m_text->setOffDim(0.1);
     lay->addWidget(m_text);
     lay->addStretch(1);
     m_min = new FilterValueEdit(this);

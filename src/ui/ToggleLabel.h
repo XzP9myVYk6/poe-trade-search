@@ -22,6 +22,8 @@ public:
     void setItalic(bool on);
     // 상태 글자: 누를 수 없고 흐리게도 안 함 (타락됨 같은 아이템 상태 표시)
     void setStatic(bool on);
+    // 꺼진 글자를 배경 쪽으로 섞는 비율 (기본 0.45). 속성 값처럼 꺼져 있어도 읽혀야 하는 글자는 낮게
+    void setOffDim(double t);
     // 줄바꿈 라벨도 최소 높이는 한 줄 (실제 높이는 heightForWidth 로) -> 목록 아래 빈 공간 안 생김
     QSize minimumSizeHint() const override;
 
@@ -42,6 +44,7 @@ private:
     bool m_italic = false;
     bool m_static = false;
     QColor m_bg; // 흐리게 섞을 배경 (잠기기 전 색)
+    double m_offDim = 0.45;
     QColor m_color;
 };
 
