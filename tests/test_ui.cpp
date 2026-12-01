@@ -18,6 +18,7 @@
 #include <QDir>
 #include <QFile>
 #include <QGridLayout>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -171,6 +172,61 @@ private slots:
         };
         rl.update(P, [&](const QByteArray& k) { return hdrRestricted.value(k); }, now);
         QVERIFY(rl.waitMs(P, now) >= 59000);
+    }
+
+    void priceFooterKeptOnSameTextBaseline()
+    {
+        MainPopup popup(m_kw);
+        QPalette palette = popup.palette();
+        palette.setColor(QPalette::Window, Qt::black);
+        palette.setColor(QPalette::WindowText, Qt::white);
+        palette.setColor(QPalette::Text, Qt::white);
+        popup.setPalette(palette);
+        const QString digits = QStringLiteral("8888");
+        const QString summary = digits + QStringLiteral(" 카오스");
+        popup.priceDone(summary, digits);
+        popup.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&popup));
+
+        QLabel* count = nullptr;
+        QLabel* price = nullptr;
+        for (QLabel* label : popup.findChildren<QLabel*>()) {
+            if (label->isVisible() && label->text() == digits)
+                count = label;
+            if (label->isVisible() && label->text() == summary)
+                price = label;
+        }
+        QVERIFY(count && price);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QImage icon(20, 20, QImage::Format_RGB32);
+        icon.fill(QColor(160, 100, 20)); // 흰 글자 픽셀만 찾을 때 제외하는 아이콘
+        const QString path = dir.filePath(QStringLiteral("chaos.png"));
+        QVERIFY(icon.save(path));
+        popup.setUnitIcon(QStringLiteral("카오스"), path);
+        QVERIFY(price->text().contains(QStringLiteral("<img")));
+        QCoreApplication::processEvents();
+
+        const QImage image = popup.grab().toImage();
+        auto topInk = [&popup, &image](QLabel* label) {
+            const QRect area(label->mapTo(&popup, QPoint()), label->size());
+            const qreal scale = image.devicePixelRatio();
+            for (int y = qRound(area.top() * scale); y < qRound((area.bottom() + 1) * scale); ++y) {
+                for (int x = qRound(area.left() * scale); x < qRound((area.right() + 1) * scale); ++x) {
+                    const QColor pixel = image.pixelColor(x, y);
+                    if (pixel.red() > 180 && pixel.green() > 180 && pixel.blue() > 180)
+                        return y;
+                }
+            }
+            return -1;
+        };
+        const int countTop = topInk(count);
+        const int priceTop = topInk(price);
+        QVERIFY(countTop >= 0 && priceTop >= 0);
+        const int delta = qAbs(countTop - priceTop);
+        QVERIFY2(delta <= qCeil(popup.devicePixelRatioF()),
+                 qPrintable(QStringLiteral("Footer text shifted by %1 pixels").arg(delta)));
     }
 
     // 레이트 리밋 잔여 횟수 계산(3개 버킷 중 병목 선택·서버 집계 반영·만료 회복) 및 팝업 하단 표시/툴팁 검증

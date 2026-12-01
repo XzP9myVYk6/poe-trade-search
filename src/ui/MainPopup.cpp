@@ -11,6 +11,7 @@
 #include "ui/ToggleLabel.h"
 #include "ui/UiChoices.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -50,6 +51,9 @@
 #include <QScrollBar>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QTextBlock>
+#include <QTextDocument>
+#include <QTextLayout>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -91,6 +95,61 @@ public:
         return hint;
     }
 };
+
+class PriceSummaryLabel : public QLabel {
+public:
+    using QLabel::QLabel;
+
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        if (textFormat() != Qt::RichText) {
+            QLabel::paintEvent(event);
+            return;
+        }
+
+        if (m_html != text() || m_document.defaultFont() != font()) {
+            m_html = text();
+            m_document.documentLayout()->setPaintDevice(this);
+            m_document.setDocumentMargin(0);
+            m_document.setDefaultFont(font());
+            m_document.setHtml(m_html);
+        }
+        auto* layout = m_document.documentLayout();
+        const QSizeF size = layout->documentSize();
+        const QTextLayout* textLayout = m_document.firstBlock().layout();
+        const QTextLine line = textLayout->lineAt(0);
+        if (!line.isValid()) {
+            QLabel::paintEvent(event);
+            return;
+        }
+
+        // 아이콘이 줄 높이를 늘려도 글자는 옆의 일반 라벨과 같은 기준선에 둠
+        const QRect area = contentsRect();
+        const QFontMetricsF metrics(font(), this);
+        const qreal baseline = area.top() + (area.height() - metrics.height()) / 2 + metrics.ascent();
+        const qreal richBaseline = textLayout->position().y() + line.y() + line.ascent();
+        QPainter painter(this);
+        painter.setClipRect(QRect(area.left(), 0, area.width(), height()));
+        painter.translate(area.right() + 1 - size.width(), qRound(baseline - richBaseline));
+        QAbstractTextDocumentLayout::PaintContext context;
+        context.palette = palette();
+        context.palette.setColor(QPalette::Text, palette().color(foregroundRole()));
+        layout->draw(&painter, context);
+    }
+
+private:
+    QTextDocument m_document;
+    QString m_html;
+};
+
+void setPriceLabelColor(QLabel* label, const QColor& color)
+{
+    QPalette palette;
+    if (color.isValid())
+        palette.setColor(QPalette::WindowText, color);
+    label->setPalette(palette);
+}
 
 QLineEdit* numEdit(QWidget* parent, int w = 34)
 {
@@ -649,9 +708,10 @@ void MainPopup::buildUi()
     root->addWidget(m_pickBox);
 
     // 시세 줄
-    m_price = new QLabel(this); // 화폐 아이콘 넣으려고 버튼 대신 라벨 (누르면 시세 조회)
+    m_price = new PriceSummaryLabel(this); // 누르면 시세 조회 또는 가격 노트 복사
     m_price->setCursor(Qt::PointingHandCursor);
     m_price->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_price->setContentsMargins(4, 2, 4, 2);
     m_price->setMinimumHeight(26);
     m_price->setToolTip(QStringLiteral("누르면 시세를 다시 조회합니다"));
     m_price->installEventFilter(this);
@@ -2054,8 +2114,7 @@ void MainPopup::setPriceText(const QString& plain, const QString& color)
                                            : QString());
     m_priceText = plain;
     m_priceColor = color;
-    m_price->setStyleSheet(QStringLiteral("QLabel{padding:2px 4px; %1}")
-                               .arg(color.isEmpty() ? QString() : QStringLiteral("color:%1;").arg(color)));
+    setPriceLabelColor(m_price, QColor(color));
     const QString html = withUnitIcons(plain);
     m_price->setTextFormat(html.isEmpty() ? Qt::PlainText : Qt::RichText);
     m_price->setText(html.isEmpty() ? plain : html);
@@ -2408,8 +2467,7 @@ void MainPopup::copyWarrantEnglish()
 
 void MainPopup::showCopyFeedback(const QString& msg, bool ok)
 {
-    m_price->setStyleSheet(ok ? QStringLiteral("QLabel{padding:2px 4px; color:#6fd08c;}")
-                              : QStringLiteral("QLabel{padding:2px 4px; color:#e07a6f;}"));
+    setPriceLabelColor(m_price, ok ? QColor(0x6f, 0xd0, 0x8c) : QColor(0xe0, 0x7a, 0x6f));
     m_price->setTextFormat(Qt::PlainText);
     m_price->setText(msg);
     m_copyFeedbackTimer.start(2500);
