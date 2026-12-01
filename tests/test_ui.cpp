@@ -15,6 +15,7 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QDir>
+#include <QFile>
 #include <QGridLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -31,6 +32,7 @@
 #include <QTemporaryDir>
 #include <QLineEdit>
 #include <QTableWidget>
+#include <QTabBar>
 #include <QWheelEvent>
 #include <QtTest>
 
@@ -48,6 +50,72 @@ private slots:
         Q_INIT_RESOURCE(resources);
         QString err;
         QVERIFY2(m_kw.load(QStringLiteral(":/data/parser.json"), &err), qPrintable(err));
+    }
+
+    void currencyExchangeTabSwitchAndFallback()
+    {
+        Config cfg = Config::defaults();
+        GameDb db;
+        MainPopup popup(m_kw);
+        ParsedItem item;
+        item.game = Game::Poe1;
+        item.rarityId = QStringLiteral("currency");
+        item.type = QStringLiteral("군단 실낱");
+        item.exchangeId = QStringLiteral("legion-thread");
+        popup.showItem(item, &db, cfg, Lang::Ko);
+        popup.show();
+
+        auto* tabs = popup.findChild<QTabBar*>(QStringLiteral("priceSources"));
+        auto* price = popup.findChild<QLabel*>(QStringLiteral("settlementPrice"));
+        auto* details = popup.findChild<QLabel*>(QStringLiteral("settlementDetails"));
+        auto* notice = popup.findChild<QLabel*>(QStringLiteral("settlementNotice"));
+        auto* filters = popup.findChild<QWidget*>(QStringLiteral("itemFilters"));
+        auto* web = popup.findChild<QTableWidget*>();
+        QVERIFY(tabs && price && details && notice && filters && web);
+        QVERIFY(tabs->isVisible());
+        QVERIFY(popup.showingSettlement());
+        QVERIFY(!web->isVisible());
+        QVERIFY(!filters->isVisible());
+        popup.settlementLoading();
+        QVERIFY(popup.settlementPending());
+        popup.settlementDone(CurrencyExchange::Quote{2.4, 1280, QDateTime::currentDateTimeUtc(), false});
+        QVERIFY(!popup.settlementPending());
+        QCOMPARE(price->text(), QStringLiteral("개당 약 2.4 카오스"));
+        QVERIFY(details->isVisible());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString icon = dir.filePath(QStringLiteral("chaos.png"));
+        QVERIFY(QFile::copy(QStringLiteral(":/icons/app.png"), icon));
+        popup.setUnitIcon(QStringLiteral("카오스"), icon);
+        QVERIFY(price->text().contains(QStringLiteral("<img")));
+        QCOMPARE(price->accessibleName(), QStringLiteral("개당 약 2.4 카오스"));
+
+        QSignalSpy requests(&popup, &MainPopup::priceCheckRequested);
+        tabs->setCurrentIndex(1);
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(web->isVisible());
+        QVERIFY(filters->isVisible());
+        QVERIFY(!price->isVisible());
+        tabs->setCurrentIndex(0);
+        popup.settlementDone(std::nullopt);
+        QVERIFY(popup.showingSettlement()); // 수동으로 연 탭은 실패 이유를 그대로 표시
+        popup.clearPrices();
+        popup.settlementDone(std::nullopt);
+        QCOMPARE(tabs->currentIndex(), 1);
+        QVERIFY(web->isVisible());
+        QVERIFY(notice->isVisible());
+
+        cfg.exchangeSearch = false;
+        QVERIFY(popup.syncConfig(cfg, Lang::Ko));
+        popup.clearPrices();
+        QVERIFY(!tabs->isVisible());
+        QVERIFY(web->isVisible());
+        cfg.exchangeSearch = true;
+        item.exchangeId.clear();
+        popup.showItem(item, &db, cfg, Lang::Ko);
+        QVERIFY(!tabs->isVisible());
+        QVERIFY(web->isVisible());
     }
 
     // #1: 한도 도달 시 로컬 기록이 충분하면 가장 오래된 요청 만료까지만, 부족하면 전체 주기, restricted>0 면 제재 시간
@@ -767,11 +835,24 @@ private slots:
         QCOMPARE(header->parentWidget(), rowsBox);
         auto* vl = qobject_cast<QVBoxLayout*>(rowsBox->layout());
         QVERIFY(vl);
+        const QList<FilterRow*> options = rowsBox->findChildren<FilterRow*>(QString(), Qt::FindDirectChildrenOnly);
+        QCOMPARE(options.size(), 3);
+        auto* scroll = qobject_cast<QScrollArea*>(rowsBox->parentWidget()->parentWidget());
+        QVERIFY(scroll);
+        const int lastOptionBottom = options.last()->mapTo(scroll->viewport(), QPoint(0, options.last()->height())).y();
+        const int bottomGap = scroll->viewport()->height() - lastOptionBottom;
+        QVERIFY2(bottomGap >= 0 && bottomGap <= vl->spacing(),
+                 qPrintable(QStringLiteral("blank option area: %1 px").arg(bottomGap)));
         QCOMPARE(vl->indexOf(propBox), 0);
-        QCOMPARE(vl->indexOf(header), 2);
-        QVERIFY(vl->itemAt(1)->widget()->isVisible()); // 구분선
-        QVERIFY(header->y() > vl->itemAt(1)->widget()->y());
-        QCOMPARE(qobject_cast<FilterRow*>(vl->itemAt(3)->widget()) != nullptr, true);
+        auto* filters = rowsBox->findChild<QWidget*>(QStringLiteral("itemSearchOptions"));
+        QVERIFY(filters && filters->isVisible());
+        QCOMPARE(vl->indexOf(filters), 1);
+        QVERIFY(filters->findChild<QCheckBox*>());
+        QVERIFY(filters->y() >= propBox->y() + propBox->height());
+        QCOMPARE(vl->indexOf(header), 3);
+        QVERIFY(vl->itemAt(2)->widget()->isVisible()); // 구분선
+        QVERIFY(header->y() > vl->itemAt(2)->widget()->y());
+        QVERIFY(qobject_cast<FilterRow*>(vl->itemAt(4)->widget()));
         // 속성 영역 높이: 4줄 높이만큼 (8줄 세로 나열보다 훨씬 낮음)
         const int rowH = shown.first()->sizeHint().height();
         QVERIFY2(propBox->height() <= 4 * rowH + 3 * grid->verticalSpacing() + 4,

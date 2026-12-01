@@ -46,6 +46,7 @@ add_library(pts_core STATIC
     src/net/TradePort.h
     src/net/TradeClient.h src/net/TradeClient.cpp
     src/net/PriceSession.h src/net/PriceSession.cpp
+    src/net/CurrencyExchange.h src/net/CurrencyExchange.cpp
     src/net/DataManager.h src/net/DataManager.cpp
     src/net/IconCache.h src/net/IconCache.cpp
     src/net/Updater.h src/net/Updater.cpp

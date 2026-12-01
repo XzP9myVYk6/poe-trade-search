@@ -5,6 +5,7 @@
 #include "core/PriceSummary.h"
 #include "core/QueryBuilder.h"
 #include "core/SearchDefaults.h"
+#include "net/CurrencyExchange.h"
 #include "net/DataManager.h"
 #include "net/Endpoints.h"
 #include "net/IconCache.h"
@@ -61,6 +62,8 @@ Application::~Application()
         m_hotkeys->clear();
     if (m_popup)
         m_popup->disconnect(this);
+    if (m_exchange)
+        m_exchange->disconnect(this);
     delete m_popup;
     delete m_menu;
 }
@@ -100,6 +103,7 @@ bool Application::start(QString* error)
     }
 
     m_client = new TradeClient(this);
+    m_exchange = new CurrencyExchange(this);
     m_data = new DataManager(m_dataDir, m_client, this);
     m_icons = new IconCache(QDir(m_dataDir).filePath(QStringLiteral("cache/icons")), this);
     Updater::Hooks updateHooks;
@@ -133,6 +137,10 @@ bool Application::start(QString* error)
     // ---- 팝업
     m_popup = new MainPopup(m_kw);
     wirePriceSession();
+    connect(m_exchange, &CurrencyExchange::finished, this, [this](Game game) {
+        if (m_popup->settlementPending() && m_popup->showingSettlement() && m_popup->parsedItem().game == game)
+            checkSettlement();
+    });
     connect(m_client, &TradeClient::rateLimitChanged, this, &Application::refreshRateLimit);
     m_rateTimer.setInterval(1000);
     connect(&m_rateTimer, &QTimer::timeout, this, &Application::refreshRateLimit);
@@ -154,7 +162,8 @@ bool Application::start(QString* error)
     connect(m_popup, &MainPopup::priceCheckRequested, this, &Application::priceCheck);
     connect(m_popup, &MainPopup::moreListingsRequested, this, &Application::loadMoreListings);
     connect(m_popup, &MainPopup::priceFiltersChanged, this,
-            [this]() { m_price->onFiltersChanged(m_cfg.autoPriceRefresh, m_popup->isVisible()); });
+            [this]() { m_price->onFiltersChanged(m_cfg.autoPriceRefresh,
+                                                m_popup->isVisible() && !m_popup->showingSettlement()); });
     connect(m_popup, &MainPopup::settingsRequested, this, &Application::openSettings);
     connect(m_popup, &MainPopup::leagueRequested, this, [this](Game game, const QString& league) {
         if (m_cfg.leagueFor(game) == league)
@@ -597,6 +606,8 @@ void Application::reopenLast()
     }
     m_presence->show();
     refreshRateLimit();
+    if (m_cfg.autoPriceCheck && m_popup->showingSettlement())
+        checkSettlement();
 }
 
 void Application::refreshRateLimit()
@@ -761,6 +772,10 @@ void Application::priceCheck()
     m_price->stopRefresh();
     if (!m_popup->hasItem() || m_popup->awaitingUniquePick()) // 미감정 고유는 후보를 고른 뒤에 조회
         return;
+    if (m_popup->showingSettlement()) {
+        checkSettlement();
+        return;
+    }
     const Game g = m_popup->parsedItem().game;
     const PriceSession::Target target{g, m_popup->server(), m_cfg.leagueFor(g)};
     loadCurrencyIcons(g, target.server, {QStringLiteral("chaos"), QStringLiteral("divine"), QStringLiteral("exalted"),
@@ -782,6 +797,18 @@ void Application::priceCheck()
             r.exchangeId = r.item.exchangeId;
         return r;
     });
+}
+
+void Application::checkSettlement()
+{
+    const ParsedItem& item = m_popup->parsedItem();
+    const auto status = m_exchange->ensureLatest(item.game);
+    if (status == CurrencyExchange::Status::Loading) {
+        m_popup->settlementLoading();
+        return;
+    }
+    m_popup->settlementDone(m_exchange->quote(item.game, m_cfg.leagueFor(item.game), item.exchangeId),
+                            status == CurrencyExchange::Status::Unavailable);
 }
 
 void Application::loadMoreListings()

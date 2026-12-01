@@ -2,6 +2,7 @@
 <RCC version="1.0">
     <qresource prefix="/data">
         <file>parser.json</file>
+        <file>exchange-ids.json</file>
     </qresource>
     <qresource prefix="/icons">
         <file alias="app.png">app.png</file>

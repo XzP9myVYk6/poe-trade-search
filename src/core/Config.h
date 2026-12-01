@@ -50,7 +50,7 @@ struct Config {
     int dataMaxAgeDays = 0; // 0 = 매 실행 시 304 조건부 확인 (30분 쿨다운), 1+ = N일마다 확인
     bool autoPriceCheck = true;  // 창 뜰 때 바로 시세 조회 (원본: search_auto_delay > 0)
     bool autoPriceRefresh = true; // 조건을 바꾸면 시세 재조회
-    bool exchangeSearch = true; // 일괄 교환되는 아이템(화폐·조각 등)은 교환 매물도 함께 조회
+    bool exchangeSearch = true; // 화폐거래소 체결 기준가와 웹 일괄 교환 매물
     QString popupPosition = QStringLiteral("center"); // 창 위치: center(화면 가운데) / cursor(커서 근처) / last(마지막 위치)
     std::optional<QPoint> popupPos;                   // 사용자가 끌어다 놓은 팝업 위치 (재시작 후에도 기억)
     bool closeOnOutsideClick = true; // 팝업 바깥(게임 화면)을 누르면 닫음

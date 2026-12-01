@@ -23,6 +23,7 @@ class QMenu;
 
 namespace pts {
 
+class CurrencyExchange;
 class DataManager;
 class HotkeyManager;
 class IconCache;
@@ -57,6 +58,7 @@ private:
     void reopenLast(); // 실수로 닫았을 때
     void openTrade();
     void priceCheck();
+    void checkSettlement();
     void loadMoreListings();
     void wirePriceSession();
     void copyPriceNote(const QString& note);
@@ -107,6 +109,7 @@ private:
     CheckedStore m_checked;
 
     TradeClient* m_client = nullptr;
+    CurrencyExchange* m_exchange = nullptr;
     DataManager* m_data = nullptr;
     IconCache* m_icons = nullptr;
     Updater* m_updater = nullptr;

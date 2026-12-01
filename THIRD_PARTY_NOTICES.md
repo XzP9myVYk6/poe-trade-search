@@ -29,6 +29,10 @@ Poe Trade Search는 [GPL-3.0](LICENSE) 자유 소프트웨어입니다. 이 문�
 - **Exiled Exchange 2** (Kvan7) - MIT. PoE2 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/Kvan7/Exiled-Exchange-2>
 - **거래소 데이터와 아이콘** - Grinding Gear Games, 카카오게임즈의 거래소 API와 이미지 서버에서 받습니다. 저작권은 각 회사에 있습니다.
 
+## 화폐거래소
+
+- **화폐거래소 체결 집계와 품목 ID** - [GGG 공식 API](https://www.pathofexile.com/developer/docs/reference#currency-exchange). 내장 ID 매핑은 거래소 정적 데이터와 [RePoE의 기본 아이템 데이터](https://repoe-fork.github.io/)를 대조해 생성. 원본 게임 데이터는 Grinding Gear Games 소유. [RePoE 라이선스](https://github.com/repoe-fork/repoe/blob/master/LICENSE.md)
+
 ## 아이콘
 
 - 설정 창의 GitHub 아이콘은 GitHub의 [Octicons](https://github.com/primer/octicons) `mark-github`(MIT)를 그린 것입니다. GitHub 로고는 GitHub, Inc.의 상표입니다.

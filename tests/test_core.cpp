@@ -13,6 +13,7 @@
 #include "core/PriceSummary.h"
 #include "core/QueryBuilder.h"
 #include "core/TextUtil.h"
+#include "net/CurrencyExchange.h"
 #include "net/DataManager.h"
 #include "net/Endpoints.h"
 #include "net/RateLimiter.h"
@@ -26,6 +27,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QTemporaryDir>
+#include <QTimeZone>
 #include <QUrlQuery>
 #include <QtTest>
 #include <limits>
@@ -126,6 +128,45 @@ private slots:
     }
 
     // ---------------- 데이터 없이 도는 테스트
+    void currencyExchangeQuotes()
+    {
+        const auto hour = QDateTime::fromSecsSinceEpoch(3600, QTimeZone::utc());
+        const QString thread = QStringLiteral("Metadata/Items/Threads/ThreadLegion");
+        const QString chaos = QStringLiteral("Metadata/Items/Currency/CurrencyRerollRare");
+        const QString divine = QStringLiteral("Metadata/Items/Currency/CurrencyModValues");
+        const QString covens = QStringLiteral("Covens");
+        const QString legion = QStringLiteral("legion-thread");
+        auto market = [](const QString& league, QJsonObject volume) {
+            return QJsonObject{{QStringLiteral("league"), league}, {QStringLiteral("volume_traded"), volume}};
+        };
+        const QJsonArray markets{
+            market(covens, {{thread, 8}, {chaos, 0}}),
+            market(covens, {{thread, 20}, {divine, 2}}),
+            market(covens, {{divine, 3}, {chaos, 375}}),
+            market(QStringLiteral("Standard"), {{thread, 4}, {chaos, 9}}),
+        };
+        const auto snapshot = CurrencyExchange::Snapshot::parse(
+            hour, QJsonDocument(QJsonObject{{QStringLiteral("next_change_id"), 7200},
+                                          {QStringLiteral("markets"), markets}}).toJson());
+        QVERIFY(snapshot);
+        const auto converted = snapshot->quote(Game::Poe1, covens, legion);
+        QVERIFY(converted);
+        QCOMPARE(converted->chaos, 12.5);
+        QCOMPARE(converted->volume, 20);
+        QVERIFY(converted->converted);
+        QCOMPARE(converted->hour, hour);
+
+        const auto direct = snapshot->quote(Game::Poe1, QStringLiteral("Standard"), legion);
+        QVERIFY(direct);
+        QCOMPARE(direct->chaos, 2.25);
+        QVERIFY(!direct->converted);
+        QVERIFY(!snapshot->quote(Game::Poe1, QStringLiteral("Hardcore"), legion));
+        QVERIFY(!snapshot->quote(Game::Poe2, covens, legion));
+        QVERIFY(CurrencyExchange::supports(Game::Poe2, QStringLiteral("divine")));
+        QVERIFY(!CurrencyExchange::Snapshot::parse(hour, R"({"next_change_id":3600,"markets":[]})"));
+        QVERIFY(!CurrencyExchange::Snapshot::parse(hour, R"({"next_change_id":7200,"markets":{}})"));
+    }
+
     void filterWheelSteps()
     {
         QCOMPARE(filterValueStep(26.0, 40.0, 1, false), 27.0);

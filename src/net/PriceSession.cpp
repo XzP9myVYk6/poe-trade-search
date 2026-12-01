@@ -359,7 +359,7 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
         if (!error.isEmpty())
             out.summary = QStringLiteral("일반 검색 실패");
         else
-            out.summary = all.total == 0 ? QStringLiteral("해당 물품의 거래가 없습니다") : QStringLiteral("가격이 붙은 매물이 없습니다");
+            out.summary = all.total == 0 ? QStringLiteral("웹 매물이 없습니다") : QStringLiteral("가격이 붙은 매물이 없습니다");
     } else {
         const Estimate e = estimatePrice(all.listings, run.rates);
         if (e.ok) {

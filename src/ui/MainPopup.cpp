@@ -39,6 +39,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPixmap>
@@ -46,6 +47,7 @@
 #include <QRegularExpressionValidator>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QTabBar>
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -306,8 +308,11 @@ void MainPopup::buildUi()
 
     // ---- 본문 (옵션 / 교환 / 기타 필터)
     auto* page1 = new QWidget(this);
+    page1->setObjectName(QStringLiteral("itemFilters"));
+    m_itemFilters = page1;
     auto* p1 = new QVBoxLayout(page1);
     p1->setContentsMargins(0, 2, 0, 2);
+    p1->setSpacing(3);
 
     auto* scroll = new FilterScrollArea(page1);
     m_scroll = scroll;
@@ -421,14 +426,10 @@ void MainPopup::buildUi()
     m_filterHeader->addWidget(m_minHeader);
     m_filterHeader->addWidget(m_maxHeader);
     m_rowsLayout->insertWidget(2, m_filterHeaderWidget);
-    // 순서: 속성 줄(0) / 구분선(1) / 옵션 머리줄(2) / 옵션 줄(3..) / 설명 / 늘림
 
-    // 역병 / 영향 / 강탈·결전 / 삿된 / 타락
-    m_miscBox = new QWidget(page1);
-    auto* g = new QGridLayout(m_miscBox);
-    g->setContentsMargins(0, 0, 0, 0);
-    g->setHorizontalSpacing(6);
-    g->setVerticalSpacing(3);
+    // 속성 바로 아래에 품목 검색 조건을 묶음
+    m_miscBox = new QWidget(m_rowsBox);
+    m_miscBox->setObjectName(QStringLiteral("itemSearchOptions"));
     m_special1 = new QCheckBox(QStringLiteral("역병"), m_miscBox);
     m_special2 = new QCheckBox(QStringLiteral("역병 침식"), m_miscBox);
     m_corrupt = new QComboBox(m_miscBox);
@@ -447,7 +448,9 @@ void MainPopup::buildUi()
     m_mutated->addItem(QString(), 2);
     m_alt = new QComboBox(m_miscBox);
 
-    auto* row2 = new QHBoxLayout;
+    auto* row2 = new QHBoxLayout(m_miscBox);
+    row2->setContentsMargins(0, 0, 0, 0);
+    row2->setSpacing(6);
     // 체크는 왼쪽, 콤보는 오른쪽에 모아 둠
     row2->addWidget(m_special1);
     row2->addWidget(m_special2);
@@ -457,13 +460,57 @@ void MainPopup::buildUi()
     row2->addWidget(m_alt);
     row2->addWidget(m_mutated);
     row2->addWidget(m_corrupt);
-    g->addLayout(row2, 0, 0, 1, 3);
-    p1->addWidget(m_miscBox);
+    m_rowsLayout->insertWidget(m_rowsLayout->indexOf(m_propSep), m_miscBox);
 
 
     root->addWidget(page1);
 
-    // 매물 목록 (항상 보임)
+    m_priceTabs = new QTabBar(this);
+    m_priceTabs->setObjectName(QStringLiteral("priceSources"));
+    m_priceTabs->setAccessibleName(QStringLiteral("시세 출처"));
+    m_priceTabs->setExpanding(false);
+    m_priceTabs->addTab(QStringLiteral("화폐거래소 체결"));
+    m_priceTabs->addTab(QStringLiteral("웹 매물"));
+    m_priceTabs->hide();
+    root->addWidget(m_priceTabs);
+    connect(m_priceTabs, &QTabBar::currentChanged, this, [this]() {
+        m_defaultSettlement = false;
+        updatePriceView();
+        if (showingSettlement() || !m_webLookupStarted || m_priceStale)
+            emit priceCheckRequested();
+    });
+
+    auto* settlementPanel = new QFrame(this);
+    settlementPanel->setFrameShape(QFrame::StyledPanel);
+    m_settlementPanel = settlementPanel;
+    auto* settlement = new QVBoxLayout(settlementPanel);
+    settlement->setContentsMargins(10, 8, 10, 8);
+    auto* quoteLine = new QHBoxLayout;
+    m_settlementPrice = new QLabel(settlementPanel);
+    m_settlementPrice->setObjectName(QStringLiteral("settlementPrice"));
+    QFont quoteFont = m_settlementPrice->font();
+    quoteFont.setBold(true);
+    quoteFont.setPointSizeF(quoteFont.pointSizeF() + 2);
+    m_settlementPrice->setFont(quoteFont);
+    quoteLine->addWidget(m_settlementPrice, 1);
+    auto* settlementRefresh = new QPushButton(style()->standardIcon(QStyle::SP_BrowserReload), QString(), settlementPanel);
+    settlementRefresh->setToolTip(QStringLiteral("최근 체결 집계를 확인합니다"));
+    settlementRefresh->setAccessibleName(QStringLiteral("체결 집계 확인"));
+    connect(settlementRefresh, &QPushButton::clicked, this, &MainPopup::priceCheckRequested);
+    quoteLine->addWidget(settlementRefresh);
+    settlement->addLayout(quoteLine);
+    m_settlementDetails = new QLabel(settlementPanel);
+    m_settlementDetails->setObjectName(QStringLiteral("settlementDetails"));
+    m_settlementDetails->setWordWrap(true);
+    settlement->addWidget(m_settlementDetails);
+    m_settlementPanel->hide();
+    root->addWidget(m_settlementPanel);
+    m_settlementNotice = new QLabel(this);
+    m_settlementNotice->setObjectName(QStringLiteral("settlementNotice"));
+    m_settlementNotice->hide();
+    root->addWidget(m_settlementNotice);
+
+    // 웹 매물 목록
     m_prices = new QTableWidget(this);
     m_prices->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_prices->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -485,7 +532,8 @@ void MainPopup::buildUi()
     connect(m_prices, &QWidget::customContextMenuRequested, this, &MainPopup::showPriceContextMenu);
     auto* listingScrollBar = m_prices->verticalScrollBar();
     connect(listingScrollBar, &QScrollBar::valueChanged, this, [this, listingScrollBar](int value) {
-        if (m_priceMoreAvailable && value == listingScrollBar->maximum() && value > listingScrollBar->minimum())
+        if (!showingSettlement() && m_priceMoreAvailable && value == listingScrollBar->maximum() &&
+            value > listingScrollBar->minimum())
             emit moreListingsRequested();
     });
     {
@@ -496,7 +544,9 @@ void MainPopup::buildUi()
     m_priceCount = new QLabel(this);
 
     // 거래 조건 줄. 거래소 사이트 순서: 화폐 / 판매 방식 / 등록 기간
-    auto* pr = new QHBoxLayout;
+    m_webPriceControls = new QWidget(this);
+    auto* pr = new QHBoxLayout(m_webPriceControls);
+    pr->setContentsMargins(0, 0, 0, 0);
     m_currency = new QComboBox(this); // 게임별 목록은 setItem 에서 채움
     m_currency->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     m_currency->setToolTip(QStringLiteral("가격 화폐 (등가물 = 모든 화폐. 색채의 오브 같은 화폐로 올린 매물을 제외하려면 기준 화폐 또는 신성한 오브를 고르세요)"));
@@ -524,7 +574,7 @@ void MainPopup::buildUi()
         m_listCount->addItem(QStringLiteral("%1개").arg(n), n);
     m_listCount->setToolTip(QStringLiteral("첫 조회 매물 수. 목록 끝에서 더 불러올 수 있습니다"));
     pr->addWidget(m_listCount);
-    root->addLayout(pr);
+    root->addWidget(m_webPriceControls);
     root->addWidget(m_prices, 1);
 
     // 미감정 고유 후보: 고를 때까지 매물 표 대신 보임
@@ -586,7 +636,9 @@ void MainPopup::buildUi()
     m_rateLimit->setObjectName(QStringLiteral("rateLimitLabel"));
     m_rateLimit->setVisible(false);
     {
-        auto* pl = new QHBoxLayout;
+        m_webPriceFooter = new QWidget(this);
+        auto* pl = new QHBoxLayout(m_webPriceFooter);
+        pl->setContentsMargins(0, 0, 0, 0);
         pl->addWidget(m_priceCount);
         pl->addWidget(m_rateLimit);
         pl->addWidget(m_price, 1);
@@ -613,7 +665,7 @@ void MainPopup::buildUi()
         pl->addWidget(m_repick);
         pl->addWidget(m_copyEnglish);
         pl->addWidget(m_search);
-        root->addLayout(pl);
+        root->addWidget(m_webPriceFooter);
     }
 
     setMinimumWidth(660);
@@ -770,11 +822,11 @@ void MainPopup::showItem(const ParsedItem& parsed, const GameDb* gdb, const Conf
 
 bool MainPopup::syncConfig(const Config& cfg, Lang server)
 {
+    bool changed = m_cfg.exchangeSearch != cfg.exchangeSearch;
     m_cfg = cfg;
     m_cfgRange = cfg.searchStatRange;
     if (!m_hasItem)
         return false;
-    bool changed = false;
     if (m_serverLang != server) {
         m_serverLang = server;
         changed = true;
@@ -946,6 +998,7 @@ void MainPopup::showItemImpl(const ParsedItem& parsed, const GameDb* gdb, Lang s
 
     applyPresetAndRender();
     buildUniquePick();
+    resetPriceSource();
     updateUniquePickView();
     adjustSize();
 }
@@ -1044,8 +1097,23 @@ void MainPopup::updateUniquePickView()
         priceIdle(QStringLiteral("고유를 고르면 시세를 조회합니다"));
     }
     m_pickBox->setVisible(pending);
-    m_prices->setVisible(!pending);
     m_repick->setVisible(!pending && m_uniqueCands.size() > 1);
+    updatePriceView();
+}
+
+void MainPopup::updatePriceView()
+{
+    const bool settlement = showingSettlement();
+    const bool restoringFilters = !settlement && m_itemFilters->isHidden();
+    m_priceTabs->setVisible(m_hasSettlement && !m_uniquePending);
+    m_settlementPanel->setVisible(settlement);
+    m_settlementNotice->setVisible(m_hasSettlement && !settlement && !m_settlementNotice->text().isEmpty());
+    m_itemFilters->setVisible(!settlement);
+    m_webPriceControls->setVisible(!settlement);
+    m_prices->setVisible(!settlement && !m_uniquePending);
+    m_webPriceFooter->setVisible(!settlement);
+    if (restoringFilters && m_hasItem)
+        fitRowsArea();
     if (isVisible())
         scheduleRefit();
 }
@@ -1248,54 +1316,28 @@ void MainPopup::relayoutPropRows()
 
 void MainPopup::fitRowsArea()
 {
-    // 속성 줄 (2열) / 구분선 / 옵션 머리줄
     relayoutPropRows();
-    int propCount = 0;
-    int propHeight = 0;
-    int gridRows = 0;
-    for (int r = 0; r < m_propGrid->rowCount(); ++r) {
-        int rowH = 0;
-        for (int c = 0; c < m_propGrid->columnCount(); ++c) {
-            QLayoutItem* item = m_propGrid->itemAtPosition(r, c);
-            if (!item || !item->widget())
-                continue;
-            ++propCount;
-            rowH = qMax(rowH, item->widget()->sizeHint().height());
-        }
-        if (rowH > 0) {
-            propHeight += rowH;
-            ++gridRows;
-        }
-    }
-    propHeight += qMax(0, gridRows - 1) * m_propGrid->verticalSpacing();
-    const bool hasInfo = !m_info->text().isEmpty();
-    m_propRows->setVisible(propCount > 0);
-    m_propSep->setVisible(propCount > 0 && (!m_rows.isEmpty() || hasInfo));
-    if (m_rows.isEmpty())
+    const bool hasProperties = m_propGrid->count() > 0;
+    const bool hasItemFilters = !m_miscBox->isHidden();
+    const bool hasOptions = !m_rows.isEmpty();
+    const bool hasHeader = hasOptions || !m_info->text().isEmpty();
+    m_propRows->setVisible(hasProperties);
+    m_propSep->setVisible((hasProperties || hasItemFilters) && hasHeader);
+    if (!hasOptions)
         m_all->setVisible(false);
-    m_minHeader->setVisible(!m_rows.isEmpty());
-    m_maxHeader->setVisible(!m_rows.isEmpty());
-    m_filterHeaderWidget->setVisible(!m_rows.isEmpty() || hasInfo);
+    m_minHeader->setVisible(hasOptions);
+    m_maxHeader->setVisible(hasOptions);
+    m_filterHeaderWidget->setVisible(hasHeader);
 
-    // 옵션 영역은 내용만큼만 (빈 공간은 매물 목록에). 너무 많으면 스크롤
-    const int w = qMax(m_scroll->viewport()->width(), 600);
-    int h = 0;
-    for (int i = 0; i < m_rowsLayout->count(); ++i) {
-        QWidget* x = m_rowsLayout->itemAt(i)->widget();
-        // 떠 있는 창에 새로 넣은 줄은 Qt 가 다음 이벤트 때 보여 줘서 지금은 isHidden() 임 -> 명시적으로 숨긴 것만 뺌
-        // (안 그러면 젬 다음에 지도를 띄울 때 옵션 영역이 2줄 높이로 눌림)
-        if (!x || (x->isHidden() && x->testAttribute(Qt::WA_WState_ExplicitShowHide)))
-            continue;
-        // 레이아웃은 최소 높이 아래로 못 줄이므로 heightForWidth 가 더 작아도 최소 높이를 씀 (안 그러면 늘 스크롤바)
-        const int rowHeight = x == m_propRows ? propHeight
-                            : qMax(x->minimumHeight(),
-                                   qMax(x->hasHeightForWidth() ? x->heightForWidth(w) : x->sizeHint().height(),
-                                        x->minimumSizeHint().height()));
-        h += rowHeight + m_rowsLayout->spacing();
-    }
-    const bool hasRows = h > 0;
-    m_scroll->setVisible(hasRows);
-    const int wanted = qMin(filterViewportCap(), h + 6);
+    // 스크롤바가 없을 때의 폭에서 줄바꿈과 행 사이 간격을 포함한 내용 높이를 구함
+    const QMargins margins = layout()->contentsMargins();
+    const int widthWithoutScrollbar = qMax(1, width() - margins.left() - margins.right());
+    m_rowsLayout->invalidate();
+    const int contentHeight = m_rowsLayout->hasHeightForWidth()
+                                  ? m_rowsLayout->heightForWidth(widthWithoutScrollbar)
+                                  : m_rowsLayout->sizeHint().height();
+    m_scroll->setVisible(contentHeight > 0);
+    const int wanted = qMin(filterViewportCap(), contentHeight);
     m_scroll->setMinimumHeight(qMin(34, wanted));
     m_scroll->setMaximumHeight(wanted);
     // 떠 있을 때 옵션 줄이 바뀌면(프리셋/범위/히스토리 등) 창 높이도 다시 맞춤
@@ -1366,6 +1408,7 @@ void MainPopup::renderRows()
             QFrame* sep = hline(m_rowsBox, QStringLiteral("#2c2c2c"));
             sep->setObjectName(QStringLiteral("modGroupSep"));
             m_rowsLayout->insertWidget(m_rowsLayout->count() - 2, sep);
+            sep->show();
             m_rowSeps.push_back(sep);
         }
         prevGroup = grp;
@@ -1387,6 +1430,8 @@ void MainPopup::renderRows()
             markStale();
         });
         m_rowsLayout->insertWidget(m_rowsLayout->count() - 2, r);
+        // 삽입 직후 높이를 재므로 레이아웃의 지연 표시를 기다리지 않음
+        r->show();
         m_rows.push_back(r);
     }
     QSignalBlocker b(m_all);
@@ -1661,8 +1706,87 @@ void MainPopup::setIcon(const QString& imagePath)
         scheduleRefit();
 }
 
+void MainPopup::resetPriceSource()
+{
+    const QSignalBlocker block(m_priceTabs);
+    m_hasSettlement = m_cfg.exchangeSearch && CurrencyExchange::supports(m_parsed.game, m_parsed.exchangeId);
+    m_defaultSettlement = m_hasSettlement;
+    m_settlementPending = false;
+    m_priceTabs->setCurrentIndex(m_hasSettlement ? 0 : 1);
+    m_settlementText = QStringLiteral("최근 체결 집계를 확인하려면 새로고침을 누르세요");
+    renderSettlementPrice();
+    m_settlementDetails->hide();
+    m_settlementNotice->clear();
+    updatePriceView();
+}
+
+bool MainPopup::showingSettlement() const
+{
+    return m_hasSettlement && !m_uniquePending && m_priceTabs->currentIndex() == 0;
+}
+
+void MainPopup::settlementLoading()
+{
+    m_settlementPending = true;
+    m_settlementText = QStringLiteral("화폐거래소 체결 집계를 확인하고 있습니다");
+    renderSettlementPrice();
+    m_settlementDetails->hide();
+}
+
+void MainPopup::settlementDone(const std::optional<CurrencyExchange::Quote>& quote, bool unavailable)
+{
+    m_settlementPending = false;
+    if (!quote) {
+        m_settlementText = unavailable ? QStringLiteral("체결 집계를 불러오지 못했습니다")
+                                       : QStringLiteral("최근 체결 기준가가 없습니다");
+        renderSettlementPrice();
+        m_settlementDetails->hide();
+        m_settlementNotice->setText(m_settlementText);
+        if (m_defaultSettlement && showingSettlement() && isVisible())
+            m_priceTabs->setCurrentIndex(1);
+        else
+            updatePriceView();
+        return;
+    }
+
+    const QString unit = shortCurrencyName(QStringLiteral("chaos"));
+    m_settlementText = quote->chaos < 0.001
+                           ? QStringLiteral("개당 0.001 %1 미만").arg(unit)
+                           : QStringLiteral("개당 약 %1 %2").arg(PriceSummary::formatAmount(quote->chaos), unit);
+    renderSettlementPrice();
+    const QDateTime start = quote->hour.toLocalTime();
+    const QDateTime end = quote->hour.addSecs(3600).toLocalTime();
+    const QString range = start.date() == end.date() ? end.toString(QStringLiteral("HH:mm"))
+                                                    : end.toString(QStringLiteral("M/d HH:mm"));
+    m_settlementDetails->setText(QStringLiteral("%1~%2 체결 집계 · 거래량 %3개")
+                                     .arg(start.toString(QStringLiteral("M/d HH:mm")), range,
+                                          QLocale().toString(quote->volume)) +
+                                 (quote->converted ? QStringLiteral(" · 카오스 환산") : QString()));
+    m_settlementDetails->show();
+    m_settlementNotice->clear();
+    if (isVisible())
+        scheduleRefit();
+}
+
+void MainPopup::renderSettlementPrice()
+{
+    const QString html = withUnitIcons(m_settlementText);
+    m_settlementPrice->setTextFormat(html.isEmpty() ? Qt::PlainText : Qt::RichText);
+    m_settlementPrice->setText(html.isEmpty() ? m_settlementText : html);
+    m_settlementPrice->setAccessibleName(m_settlementText);
+    m_settlementPrice->setToolTip(html.isEmpty() ? QString() : m_settlementText);
+}
+
+void MainPopup::clearPrices()
+{
+    priceBusy(m_idleText);
+    m_webLookupStarted = false;
+    resetPriceSource();
+}
+
 void MainPopup::priceBusy(const QString& msg)
 {
+    m_webLookupStarted = true;
     m_priceMoreAvailable = false;
     m_priceStale = false;
     m_estimateAmount = 0;
@@ -2119,6 +2243,7 @@ void MainPopup::setUnitIcon(const QString& unitName, const QString& path)
         }
     }
     setPriceText(m_priceText, m_priceColor);
+    renderSettlementPrice();
     if (m_prices->rowCount() > 0)
         fitPriceColumns();
 }
@@ -2158,6 +2283,7 @@ void MainPopup::pricePageStatus(bool hasMore, int loaded, int total, const QStri
 
 void MainPopup::priceIdle(const QString& msg)
 {
+    m_webLookupStarted = false;
     m_priceStale = false;
     m_estimateAmount = 0;
     m_estimateCurrency.clear();

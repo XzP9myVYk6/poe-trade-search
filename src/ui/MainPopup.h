@@ -4,6 +4,7 @@
 #include "core/Config.h"
 #include "core/ItemParser.h"
 #include "core/SearchDefaults.h"
+#include "net/CurrencyExchange.h"
 #include "net/PriceSession.h"
 #include "net/RateLimiter.h"
 
@@ -22,6 +23,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QScrollArea;
+class QTabBar;
 class QTableWidgetItem;
 class QTableWidget;
 class QToolButton;
@@ -71,6 +73,10 @@ public:
     void repickUnique();        // 다시 후보 그리드로
 
     // 시세 표시
+    bool showingSettlement() const;
+    bool settlementPending() const { return m_settlementPending; }
+    void settlementLoading();
+    void settlementDone(const std::optional<CurrencyExchange::Quote>& quote, bool unavailable = false);
     void priceBusy(const QString& msg);   // 새 조회 시작 (표 비움)
     void priceStatus(const QString& msg); // 진행 문구만 바꿈
     void priceColumns(const PriceColumns& cols = {});
@@ -83,7 +89,7 @@ public:
     void priceIdle(const QString& msg);
     void showCopyFeedback(const QString& msg, bool ok = true);
     void setRateLimitStatus(const RateLimiter::Status& status);
-    void clearPrices() { priceBusy(m_idleText); }
+    void clearPrices();
     void setSearchBusy(bool busy);
 
     void setLeagueTitle(const QString& league);
@@ -123,6 +129,9 @@ private:
     void renderNameHeader();
     void buildUniquePick();
     void updateUniquePickView();
+    void resetPriceSource();
+    void updatePriceView();
+    void renderSettlementPrice();
 
     void buildUi();
     void clearRows();
@@ -252,6 +261,19 @@ private:
     QVector<int> m_selectedInfluences; // 헤더 영향 배지로 켠 영향 (Keywords::influences() 인덱스, 아이템 순서)
     QComboBox* m_alt;
 
+    QTabBar* m_priceTabs;
+    QWidget* m_settlementPanel;
+    QLabel* m_settlementPrice;
+    QLabel* m_settlementDetails;
+    QLabel* m_settlementNotice;
+    QWidget* m_itemFilters;
+    QWidget* m_webPriceControls;
+    QWidget* m_webPriceFooter;
+    QString m_settlementText;
+    bool m_hasSettlement = false;
+    bool m_defaultSettlement = false;
+    bool m_settlementPending = false;
+    bool m_webLookupStarted = false;
     QLabel* m_price; // 추정가 줄 (누르면 시세 조회)
     QPushButton* m_refresh = nullptr; // 다시 검색
     int m_lastPriceCol = -1;
