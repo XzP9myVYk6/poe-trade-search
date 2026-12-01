@@ -107,6 +107,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ### v0.0.66 (미릴리즈)
 
 - 팝업에 `WA_AlwaysShowToolTips`를 켬 (사용자 요청: `요청 가능 5/5`에 마우스를 올려도 설명이 안 뜸). 팝업은 게임 포커스를 안 뺏는 비활성 창인데 Qt 는 비활성 창에서 툴팁을 띄우지 않음. 툴팁 문구는 5/5일 때도 들어가 있었고, 4/5 이하에서 보였던 건 콤보·입력칸을 눌러 창이 활성화된 뒤였던 것으로 봄. 팝업의 다른 툴팁(속성 칸, 버튼 등)도 같이 보이게 됨. [팝업](../src/ui/MainPopup.cpp)
+- README 스크린샷 3장(`docs/images/search-popup.png`, `settings-basic.png`, `settings-shortcuts.png`)을 지금 화면으로 다시 만듦 (사용자 요청). 생성기 `tools/readme_shots.cpp`(`-DPTS_BUILD_TOOLS=ON`)를 저장소에 둬서 다음에도 같은 화면을 뽑을 수 있음: `QT_QPA_PLATFORM=offscreen build/readme_shots --data <PTS_TEST_DATA> --item tests/fixtures/poe1_ko_rare_gloves_eldritch_fractured.txt --out docs/images --item-icon <장갑 그림 URL>`. 매물은 가짜이고 판매자 계정 번호는 실제 계정(`#4자리`)에 있을 수 없는 5자리. 추정가·환산·경과 시간은 앱과 같은 함수로 계산. [생성기](../tools/readme_shots.cpp)
 - 속성 이름(아이템 희귀도·아이템 레벨·홈·에너지 보호막·분열·타락 등)을 회색(`#9a9a9a`)에서 흰색(`#e6e6e6`)으로 (사용자 요청). [속성 칸](../src/ui/FilterRow.cpp)
 - 팝업 버튼 정리 (사용자 요청): 오른쪽 위 `설정` 글자 버튼을 톱니바퀴 아이콘 버튼으로(툴팁·접근성 이름 `설정`), 새로고침 버튼은 OS 기본 아이콘(Windows 에선 파랑) 대신 흰색 원호 화살표, `거래소에서 찾기` 굵은 글씨 제거. Svg 모듈 없이 QPainter 로 그린 16px 아이콘(1x/2x/3x). [아이콘](../src/ui/LineIcons.cpp) · [팝업](../src/ui/MainPopup.cpp)
 - 꺼진 속성 값(아이템 레벨·홈·회피 등) 글자를 덜 흐리게 (사용자 요청). 꺼진 글자를 배경 쪽으로 45% 섞던 것을 속성 값만 10%로 낮춰 `#6e6e6e` → `#b4b4b4`. 이름(`#9a9a9a`)보다 값이 밝아 게임 툴팁처럼 읽히고, 켜짐은 지금처럼 테두리 상자로 구분. 옵션 줄은 그대로. [속성 칸](../src/ui/FilterRow.cpp) · [ToggleLabel](../src/ui/ToggleLabel.cpp)

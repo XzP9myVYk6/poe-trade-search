@@ -106,6 +106,23 @@ option(PTS_BUILD_TOOLS "Build maintenance tools (make_icon)" OFF)
 if(PTS_BUILD_TOOLS)
     add_executable(make_icon tools/make_icon.cpp)
     target_link_libraries(make_icon PRIVATE Qt6::Gui)
+
+    # README 스크린샷 생성기 (오프스크린, 가짜 매물). 사용법은 tools/readme_shots.cpp 머리말
+    add_executable(readme_shots
+        tools/readme_shots.cpp
+        src/ui/MainPopup.h src/ui/MainPopup.cpp
+        src/ui/FilterRow.h src/ui/FilterRow.cpp
+        src/ui/ToggleLabel.h src/ui/ToggleLabel.cpp
+        src/ui/SettingsDialog.h src/ui/SettingsDialog.cpp
+        src/ui/HotkeyEdit.h src/ui/HotkeyEdit.cpp
+        src/ui/LineIcons.h src/ui/LineIcons.cpp
+        $<$<BOOL:${WIN32}>:src/platform/win/WinPlatform.cpp>
+        $<$<NOT:$<BOOL:${WIN32}>>:src/platform/stub/StubPlatform.cpp>
+    )
+    target_link_libraries(readme_shots PRIVATE pts_core Qt6::Widgets)
+    if(WIN32)
+        target_link_libraries(readme_shots PRIVATE user32 advapi32 shell32)
+    endif()
 endif()
 
 # ---- 테스트
