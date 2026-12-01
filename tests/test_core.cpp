@@ -1556,6 +1556,40 @@ not json
         QVERIFY(!UniqueArtDb().load(tmp.filePath(QStringLiteral("missing.ndjson"))));
     }
 
+    // 분할됨: 분할 안 된 아이템은 시즌 리그에서 분할 매물 제외(자동), 분할된 아이템은 화면 콤보(기본 예)
+    void splitItemFilter()
+    {
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::En;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.type = QStringLiteral("Assassin's Mitts");
+        RequestContext ctx;
+        ctx.server = Lang::En;
+        ctx.league = QStringLiteral("Covens");
+        auto split = [&](const ParsedItem& item, const ItemFilterState& st) {
+            return searchFilters(buildTradeQuery(item, st, kw, nullptr, ctx).query.value(QStringLiteral("query")).toObject(),
+                                 "misc_filters")
+                .value(QStringLiteral("split")).toObject().value(QStringLiteral("option")).toString();
+        };
+        // 분할 안 된 아이템: 칸 없음(-1), 분할 매물 제외
+        QCOMPARE(defaultFilterState(it).split, -1);
+        QCOMPARE(split(it, defaultFilterState(it)), QStringLiteral("false"));
+        // 분할된 아이템: 기본 예 -> 분할 매물만
+        it.split = true;
+        ItemFilterState st = defaultFilterState(it);
+        QCOMPARE(st.split, 1);
+        QCOMPARE(split(it, st), QStringLiteral("true"));
+        st.split = 0; // 모두: 조건 없음
+        QVERIFY(split(it, st).isEmpty());
+        st.split = 2; // 아니오: 분할 안 된 매물만
+        QCOMPARE(split(it, st), QStringLiteral("false"));
+        // 영구 리그도 분할된 아이템은 화면 선택을 따름
+        ctx.league = QStringLiteral("Standard");
+        QCOMPARE(split(it, defaultFilterState(it)), QStringLiteral("true"));
+    }
+
     // 미감정 고유가 아니면 후보도 미확인 필터도 없음
     void unidentifiedNonUniqueDefaults()
     {

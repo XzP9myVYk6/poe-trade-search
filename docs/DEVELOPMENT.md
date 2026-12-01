@@ -107,6 +107,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 ### v0.0.66 (미릴리즈)
 
 - 팝업에 `WA_AlwaysShowToolTips`를 켬 (사용자 요청: `요청 가능 5/5`에 마우스를 올려도 설명이 안 뜸). 팝업은 게임 포커스를 안 뺏는 비활성 창인데 Qt 는 비활성 창에서 툴팁을 띄우지 않음. 툴팁 문구는 5/5일 때도 들어가 있었고, 4/5 이하에서 보였던 건 콤보·입력칸을 눌러 창이 활성화된 뒤였던 것으로 봄. 팝업의 다른 툴팁(속성 칸, 버튼 등)도 같이 보이게 됨. [팝업](../src/ui/MainPopup.cpp)
+- 분할된(Split) 아이템에 `분할` 상태 칸 추가 (사용자 요청, 거래소 사이트처럼 `모두 / 예 / 아니오` 콤보, 기본 예). 지금까지는 분할된 아이템을 분할 조건 없이 검색해 분할 안 된(비싼) 매물이 섞였음. 분할 안 된 아이템은 예전처럼 칸 없이 시즌 리그 비고유 장비에서 분할 매물을 뺌. 칸 순서는 복제 다음이라 보통 희귀도 옆 빈 칸에 들어감. [검색 조건](../src/core/SearchDefaults.cpp) · [쿼리](../src/core/QueryBuilder.cpp) · [팝업](../src/ui/MainPopup.cpp)
 - README 스크린샷 3장(`docs/images/search-popup.png`, `settings-basic.png`, `settings-shortcuts.png`)을 지금 화면으로 다시 만듦 (사용자 요청). 생성기 `tools/readme_shots.cpp`(`-DPTS_BUILD_TOOLS=ON`)를 저장소에 둬서 다음에도 같은 화면을 뽑을 수 있음: `QT_QPA_PLATFORM=offscreen build/readme_shots --data <PTS_TEST_DATA> --item tests/fixtures/poe1_ko_rare_gloves_eldritch_fractured.txt --out docs/images --item-icon <장갑 그림 URL>`. 매물은 가짜이고 판매자 계정 번호는 실제 계정(`#4자리`)에 있을 수 없는 5자리. 추정가·환산·경과 시간은 앱과 같은 함수로 계산. [생성기](../tools/readme_shots.cpp)
 - 속성 이름(아이템 희귀도·아이템 레벨·홈·에너지 보호막·분열·타락 등)을 회색(`#9a9a9a`)에서 흰색(`#e6e6e6`)으로 (사용자 요청). [속성 칸](../src/ui/FilterRow.cpp)
 - 팝업 버튼 정리 (사용자 요청): 오른쪽 위 `설정` 글자 버튼을 톱니바퀴 아이콘 버튼으로(툴팁·접근성 이름 `설정`), 새로고침 버튼은 OS 기본 아이콘(Windows 에선 파랑) 대신 흰색 원호 화살표, `거래소에서 찾기` 굵은 글씨 제거. Svg 모듈 없이 QPainter 로 그린 16px 아이콘(1x/2x/3x). [아이콘](../src/ui/LineIcons.cpp) · [팝업](../src/ui/MainPopup.cpp)
@@ -114,7 +115,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 - 속성 칸과 옵션 머리줄 사이 구분선 위아래에 4px 여백 (사용자 요청, 선이 입력칸·머리줄에 붙어 보였음). [팝업](../src/ui/MainPopup.cpp)
 - Windows 실기에서 화면이 남는데도 옵션 영역에 스크롤바가 생기던 문제. 옵션 영역 높이는 배치 전 추정값이라 Windows 글꼴·화면 배율에 따라 몇 px 모자랄 수 있음 → 창 높이를 맞춘 뒤 실제로 넘친 만큼을 화면에 남은 높이 안에서 더 줌(감싼 레이아웃 캐시를 바로 갱신해야 실제로 늘어남). 화면 높이가 모자라면 스크롤 유지. [팝업](../src/ui/MainPopup.cpp)
 
-**검증.** Linux 빌드 및 `ctest` 6개 스위트 통과 (`test_ui` 26/26: 신규 `popupButtonsAndPropertyLabels`, `optionAreaGrowsWhenEstimateFallsShort` — 배치 뒤 옵션 줄 글꼴을 키워 추정 부족을 흉내 냄, 보정을 끈 코드에서 36px 넘쳐 실패 확인). 사용자 장화(`tests/fixtures/poe1_ko_rare_boots_eldritch_fractured.txt`) 오프스크린 렌더링으로 구분선 여백 확인.
+**검증.** Linux 빌드 및 `ctest` 6개 스위트 통과 (`test_core` 신규 `splitItemFilter`, `test_ui` 26/26: 신규 `popupButtonsAndPropertyLabels`, `optionAreaGrowsWhenEstimateFallsShort` — 배치 뒤 옵션 줄 글꼴을 키워 추정 부족을 흉내 냄, 보정을 끈 코드에서 36px 넘쳐 실패 확인). 사용자 장화(`tests/fixtures/poe1_ko_rare_boots_eldritch_fractured.txt`) 오프스크린 렌더링으로 구분선 여백 확인.
 
 **남은 확인.** Windows 실기에서 같은 장화로 스크롤바가 사라지는지, 게임이 앞에 있는 상태(팝업 비활성)에서 `요청 가능 5/5` 툴팁이 뜨는지.
 

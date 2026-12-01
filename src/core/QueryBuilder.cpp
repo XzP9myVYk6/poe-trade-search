@@ -403,7 +403,9 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
     const bool permanent = ctx.league.contains(QStringLiteral("Standard"), Qt::CaseInsensitive) ||
                            ctx.league.compare(QStringLiteral("Hardcore"), Qt::CaseInsensitive) == 0 ||
                            ctx.league.compare(QStringLiteral("Ruthless"), Qt::CaseInsensitive) == 0;
-    if (gear && nonUnique && it.game == Game::Poe1 && !it.split && (!permanent || st.exact))
+    if (st.split >= 0)
+        yesNo(QStringLiteral("split"), st.split); // 분할된 아이템: 화면 콤보 (0 모두면 조건 없음)
+    else if (gear && nonUnique && it.game == Game::Poe1 && !it.split && (!permanent || st.exact))
         fs.add(QStringLiteral("split"), option(QStringLiteral("false")));
     if (it.game == Game::Poe1 && !it.foil && st.rarity == QStringLiteral("unique"))
         fs.add(QStringLiteral("foil_variation"), option(QStringLiteral("none")));

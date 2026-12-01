@@ -1557,6 +1557,23 @@ private slots:
         QCOMPARE(popup.searchSnapshot().state.corrupted, 0);
         QVERIFY(!popup.searchSnapshot().state.modifiable);
 
+        // 2-1) 분할된 희귀: 희귀도 옆에 분할 칸(기본 예), 분할 안 된 아이템엔 칸 없음
+        QVERIFY(!propRowNamed(popup, QStringLiteral("분할")));
+        ParsedItem split = boots;
+        split.fractured = false;
+        split.split = true;
+        popup.showItem(split, &gdb, cfg, Lang::Ko);
+        PropRow* splitRow = propRowNamed(popup, QStringLiteral("분할"));
+        QVERIFY(splitRow);
+        QCOMPARE(gridPos(splitRow)[0], 0);
+        QCOMPARE(gridPos(splitRow)[1], 1);
+        QCOMPARE(propRowStatus(splitRow), QStringLiteral("분할됨"));
+        QComboBox* sc = splitRow->findChild<QComboBox*>();
+        QCOMPARE(sc->currentText(), QStringLiteral("예"));
+        QCOMPARE(popup.searchSnapshot().state.split, 1);
+        sc->setCurrentIndex(0);
+        QCOMPARE(popup.searchSnapshot().state.split, 0);
+
         // 3) 두 번 타락 젬: 희귀도 줄 없음 -> 빈 칸 없이 레벨|퀄리티 다음 줄, 수정 가능 항목 없음
         ParsedItem gem;
         gem.game = Game::Poe1;

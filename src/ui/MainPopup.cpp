@@ -439,12 +439,20 @@ void MainPopup::buildUi()
         m_blight->addItem(QStringLiteral("역병 침식"), 2);
         m_blightRow = addRow();
         m_blightRow->setExtra(m_blight, kStateComboWidth);
+        // 분할됨: 분할된 아이템일 때만 보임 (분할 안 된 아이템은 칸 없이 분할 매물 제외)
+        m_split = new QComboBox(m_propRows);
+        m_split->addItem(QStringLiteral("모두"), 0);
+        m_split->addItem(QStringLiteral("예"), 1);
+        m_split->addItem(QStringLiteral("아니오"), 2);
+        m_split->setToolTip(QStringLiteral("예 = 분할된 매물만 / 아니오 = 분할 안 된 매물만"));
+        m_splitRow = addRow();
+        m_splitRow->setExtra(m_split, kStateComboWidth);
         m_alt = new QComboBox(m_propRows);
         m_alt->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         m_alt->setMinimumContentsLength(18);
         m_altRow = addRow();
         m_altRow->setExtra(m_alt, 240);
-        for (PropRow* r : {m_corruptRow, m_mutatedRow, m_blightRow, m_altRow})
+        for (PropRow* r : {m_corruptRow, m_mutatedRow, m_blightRow, m_splitRow, m_altRow})
             r->setStatus(QString(), QColor(0xc8, 0xc8, 0xc8));
     }
     m_rowsLayout->insertWidget(0, m_propRows);
@@ -703,7 +711,8 @@ void MainPopup::buildUi()
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
-    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_blight, m_alt, m_status, m_currency, m_indexed, m_listCount})
+    for (QComboBox* c : {m_rarity, m_corrupt, m_mutated, m_blight, m_split, m_alt, m_status, m_currency, m_indexed,
+                         m_listCount})
         connect(c, qOverload<int>(&QComboBox::currentIndexChanged), this, stale);
     connect(m_collapse, &QCheckBox::toggled, this, stale);
     // 수정 가능은 타락 아님 + 복제 아님이라 고르면 복제 줄 잠금, 상태 글자로 뜻을 보여 줌
@@ -1314,8 +1323,9 @@ void MainPopup::relayoutPropRows()
         }
     };
     // 상태 칸(켜고 끄는 줄 + 콤보 줄). 0번 줄 희귀도 옆 빈 자리를 먼저 채우고 나머지는 숫자 줄 뒤에.
+    // 복제 → 분할 → 분열 없음 → 미확인 → 삿된 → 역병 → 타락 순
     // 타락은 맨 뒤라 숫자 줄 수가 홀수면 남는 칸에 들어감
-    PropRow* const stateRows[] = {m_mirrorRow, m_notFracRow, m_unidRow, m_mutatedRow, m_blightRow, m_corruptRow};
+    PropRow* const stateRows[] = {m_mirrorRow, m_splitRow, m_notFracRow, m_unidRow, m_mutatedRow, m_blightRow, m_corruptRow};
     PropRow* rowZeroRight = nullptr;
     if (shown(m_rarityRow)) {
         m_propGrid->addWidget(m_rarityRow, 0, 0);
@@ -1492,7 +1502,7 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     const ParsedItem& it = m_item;
     const TradeDb* db = m_gdb ? &(*m_gdb)[it.lang] : nullptr;
     const bool poe1 = it.game == Game::Poe1;
-    QSignalBlocker b6(m_corrupt), b6b(m_mutated), b6c(m_blight), b9(m_alt),
+    QSignalBlocker b6(m_corrupt), b6b(m_mutated), b6c(m_blight), b6d(m_split), b9(m_alt),
         b10(m_useName), b10b(m_useType), b11(m_rarity);
     const QColor propGray(0xc8, 0xc8, 0xc8), warn(0xe0, 0x66, 0x66);
 
@@ -1504,6 +1514,11 @@ void MainPopup::renderMisc(const ItemFilterState& st)
     m_mirrorRow->setLabel(QStringLiteral("복제"), QStringLiteral("복제된 아이템만"));
     m_mirrorRow->setVisible(it.mirrored);
     m_mirrorRow->setChecked(st.mirrored == 1);
+    // 분할됨 줄 (분할된 아이템만, 기본 예). 분할 안 된 아이템은 칸 없이 쿼리에서 분할 매물 제외
+    m_splitRow->setLabel(QStringLiteral("분할"), QString());
+    m_splitRow->setStatus(QStringLiteral("분할됨"), propGray);
+    m_splitRow->setVisible(it.split);
+    m_split->setCurrentIndex(st.split >= 0 ? qBound(0, st.split, 2) : 1);
     // 분열 속성 없음 줄 (분열 안 된 고유 제외 장비만)
     m_notFracRow->setLabel(QStringLiteral("분열"), QStringLiteral("분열 속성 없음"));
     m_notFracRow->setVisible((it.isGear || it.isJewel) && it.rarityId != QStringLiteral("unique") && !it.fractured);
@@ -1712,6 +1727,7 @@ ItemFilterState MainPopup::collectState() const
         s.mirrored = m_mirrorRow->isChecked() ? 1 : 0;
     s.notFractured = !m_notFracRow->isHidden() && m_notFracRow->isChecked();
     s.unidentified = !m_unidRow->isHidden() && m_unidRow->isChecked();
+    s.split = m_splitRow->isHidden() ? -1 : m_split->currentIndex(); // 0 모두 / 1 예 / 2 아니오
     s.searing = m_item.game == Game::Poe1 && m_item.searing && m_searingChecked;
     s.tangled = m_item.game == Game::Poe1 && m_item.tangled && m_tangledChecked;
     s.fractured = m_item.fractured && m_fracturedChecked;
