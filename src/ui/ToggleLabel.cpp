@@ -71,6 +71,13 @@ QSize ToggleLabel::minimumSizeHint() const
     return s;
 }
 
+void ToggleLabel::changeEvent(QEvent* e)
+{
+    QLabel::changeEvent(e);
+    if (e->type() == QEvent::EnabledChange)
+        updateStyle();
+}
+
 void ToggleLabel::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::RightButton) {
@@ -89,11 +96,17 @@ void ToggleLabel::mousePressEvent(QMouseEvent* e)
 
 void ToggleLabel::updateStyle()
 {
-    const QColor bg = palette().color(QPalette::Window);
+    // 섞을 배경: 잠긴 동안(비활성 그룹)은 팔레트 배경이 흰색이라 흐리게 하려다 오히려 밝아짐
+    // -> 쓸 수 있을 때 읽어 둔 배경을 씀. 잠기지 않은 줄의 색은 예전과 같음
+    if (isEnabled() || !m_bg.isValid())
+        m_bg = palette().color(QPalette::Window);
+    const QColor bg = m_bg;
     const QColor base = m_color.isValid() ? m_color : palette().color(QPalette::WindowText);
-    const bool on = m_checked && m_checkable;
+    // 잠긴 줄(수정 가능일 때 복제 줄 등)은 켜져 있어도 검색에 안 들어가므로 켜진 상자를 안 보여 줌
+    const bool enabled = isEnabled();
+    const bool on = m_checked && m_checkable && enabled;
     // 꺼진 쪽은 배경 쪽으로 45% 섞어서 흐리게 (색은 남김)
-    const QColor fg = on || m_static ? base : mix(base, bg, m_checkable ? 0.45 : 0.6);
+    const QColor fg = on || (m_static && enabled) ? base : mix(base, bg, m_checkable && enabled ? 0.45 : 0.6);
     const QString box = on ? QStringLiteral("background:rgba(255,255,255,24); border:1px solid rgba(255,255,255,60);")
                            : QStringLiteral("background:transparent; border:1px solid transparent;");
     const QString mark = m_marked ? QStringLiteral("border-left:3px solid #c8a04a;") : QString();

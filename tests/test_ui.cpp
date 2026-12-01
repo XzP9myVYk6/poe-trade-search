@@ -1423,11 +1423,21 @@ private slots:
         QVERIFY(corrupt && mirrorRow);
         QCOMPARE(propRowStatus(corrupt), QStringLiteral("타락됨"));
         QVERIFY(mirrorRow->isEnabled());
+        QLabel* mirrorChip = nullptr;
+        for (QLabel* l : mirrorRow->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (l->inherits("pts::ToggleLabel"))
+                mirrorChip = l;
+        }
+        QVERIFY(mirrorChip);
+        const QString onBox = QStringLiteral("rgba(255,255,255,24)"); // 켜진 상자
+        QVERIFY(mirrorChip->styleSheet().contains(onBox)); // 복제된 아이템이라 기본 켬
         cc = corruptCombo(corrupt);
         cc->setCurrentIndex(cc->findText(QStringLiteral("수정 가능")));
         QVERIFY(!mirrorRow->isEnabled());
+        QVERIFY2(!mirrorChip->styleSheet().contains(onBox), "locked mirror row still looks on");
         cc->setCurrentIndex(cc->findText(QStringLiteral("모두")));
         QVERIFY(mirrorRow->isEnabled());
+        QVERIFY(mirrorChip->styleSheet().contains(onBox));
         QCOMPARE(popup.searchSnapshot().state.corrupted, 0);
         QVERIFY(!popup.searchSnapshot().state.modifiable);
 

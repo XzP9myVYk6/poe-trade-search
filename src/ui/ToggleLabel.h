@@ -31,6 +31,7 @@ signals:
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;
+    void changeEvent(QEvent* e) override; // 잠기면(부모 줄 비활성) 켜진 상자 대신 흐리게
 
 private:
     void updateStyle();
@@ -40,6 +41,7 @@ private:
     bool m_marked = false;
     bool m_italic = false;
     bool m_static = false;
+    QColor m_bg; // 흐리게 섞을 배경 (잠기기 전 색)
     QColor m_color;
 };
 
