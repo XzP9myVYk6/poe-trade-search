@@ -176,8 +176,10 @@ void MainPopup::applyRarityColor(const ParsedItem& it)
 {
     // 밝은 테마에서도 노랑/회색이 보이게 배경은 게임처럼 어둡게 고정. 체크 끈 쪽은 흐리게
     const QColor c = rarityColor(it);
+    // 타락된 아이템은 테두리를 빨강으로 (희귀도는 이름 색으로 그대로 보임)
+    const QColor border = it.corrupted ? QColor(0xe0, 0x66, 0x66).darker(130) : c.darker(220);
     m_header->setStyleSheet(QStringLiteral("QFrame#itemHeader { background:#151311; border:1px solid %1; border-radius:3px; }")
-                                .arg(c.darker(220).name()));
+                                .arg(border.name()));
     m_name->setStyleSheet(QStringLiteral("QLabel{color:%1; background:transparent; padding:1px 5px;}").arg(c.name()));
     m_useName->setColor(c);
     m_useType->setColor(c);

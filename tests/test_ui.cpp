@@ -1394,6 +1394,8 @@ private slots:
         }
         QComboBox* cc = corruptCombo(corrupt);
         QCOMPARE(cc->currentText(), QStringLiteral("아니오"));
+        QVERIFY(!popup.findChild<QFrame*>(QStringLiteral("itemHeader"))->styleSheet().contains(
+            QColor(0xe0, 0x66, 0x66).darker(130).name())); // 안 타락한 아이템은 희귀도 색 테두리
         QVERIFY(propRowStatus(corrupt).isEmpty()); // 안 타락한 아이템은 상태 글자 없음
         // 수정 가능 = 타락 아님 + 복제 아님
         const int mi = cc->findText(QStringLiteral("수정 가능"));
@@ -1458,6 +1460,10 @@ private slots:
         corrupt = propRowNamed(popup, QStringLiteral("타락"));
         QVERIFY(corrupt);
         QCOMPARE(propRowStatus(corrupt), QStringLiteral("두 번 타락"));
+        // 타락된 아이템은 이름 띠 테두리가 빨강 (희귀도 색은 이름 글자에 남음)
+        const QString redBorder = QColor(0xe0, 0x66, 0x66).darker(130).name();
+        auto* header = popup.findChild<QFrame*>(QStringLiteral("itemHeader"));
+        QVERIFY(header && header->styleSheet().contains(redBorder));
         QCOMPARE(gridPos(corrupt)[0], 1);
         QCOMPARE(gridPos(corrupt)[1], 0);
         QVERIFY(corruptCombo(corrupt)->findText(QStringLiteral("수정 가능")) < 0);
