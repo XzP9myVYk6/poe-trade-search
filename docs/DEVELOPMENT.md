@@ -104,7 +104,7 @@ Release에는 `PoeTradeSearch-Setup.exe`, `PoeTradeSearch-win64.zip`과 각각�
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
-### v0.0.64 (미릴리즈)
+### v0.0.64
 
 - 팝업 하단 왼쪽(`7/24 검색` 옆)에 거래소 검색 레이트 리밋 잔여 횟수(`요청 가능 4/5`, `요청 가능 1/15`, 제한 시 `요청 대기 N초`)와 3개 구간(10초·1분·5분) 상세 호버 툴팁을 추가했습니다 (사용자 요청). 팝업이 열려 있고 활성 사용량이 있을 때만 1초 주기로 실시간 회복을 갱신해 평상시 CPU 부담이 없습니다. [RateLimiter](../src/net/RateLimiter.cpp) · [TradeClient](../src/net/TradeClient.cpp) · [팝업](../src/ui/MainPopup.cpp) · [앱](../src/app/Application.cpp)
 
