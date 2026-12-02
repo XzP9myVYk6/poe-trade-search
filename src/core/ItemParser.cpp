@@ -1146,9 +1146,11 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
         it.rarityFilter = it.foil && it.game == Game::Poe1 ? QStringLiteral("uniquefoil") : QStringLiteral("unique");
         it.checkAllUnique = opt.autoCheckUnique;
         if (it.checkAllUnique) {
+            // 이중 인격처럼 수치는 고정이지만 어떤 옵션이 붙는지가 랜덤인 고유는 고정 롤도 변종 구분에 필요
+            const bool randomFixed = m_kw.isKw(QStringLiteral("random_fixed_uniques"), it.lang, it.name);
             for (auto& m : it.mods) {
                 // 고급 설명에서 범위가 없는 수치 = 고정 롤 -> 모든 매물이 같으니 검색에서 뺌
-                const bool fixedRoll = it.advanced && m.value && !m.rollLo && !m.optionStat;
+                const bool fixedRoll = it.advanced && m.value && !m.rollLo && !m.optionStat && !randomFixed;
                 if (!m.lockedOff && m.color.isEmpty() && !fixedRoll)
                     m.checked = true;
             }
@@ -1173,6 +1175,8 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
         else if (m.statKey == QStringLiteral("stat_2677401098"))
             qualityAffectsDefences = false;
     }
+    it.q20Physical = qualityFactor != 1 && qualityAffectsPhysical;
+    it.q20Defences = qualityFactor != 1 && qualityAffectsDefences;
 
     // ---- DPS
     if (it.isWeapon && !it.unidentified) {
@@ -1323,6 +1327,12 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
                 } else {
                     m.min = v;
                 }
+            } else if (m.statKey == QStringLiteral("stat_1085446536") && m.value) { // 목소리: 아무것도 부여하지 않는 소형 패시브 수 (1/3/5/7 정확 max)
+                const int v = static_cast<int>(std::lround(*m.value));
+                m.checked = true;
+                m.rangeLocked = true;
+                m.min.reset();
+                m.max = v;
             } else if (m.statKey == QStringLiteral("stat_4079888060")) { // 추가 패시브 중 주얼 홈 수
                 m.checked = false;
             }

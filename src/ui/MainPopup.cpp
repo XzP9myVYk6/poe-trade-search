@@ -19,6 +19,7 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QCursor>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGridLayout>
@@ -255,6 +256,10 @@ MainPopup::MainPopup(const Keywords& kw, QWidget* parent) : QWidget(parent), m_k
     // 게임 포커스를 안 뺏는 비활성 창이라도 툴팁은 보여 줌 (Qt 기본은 활성 창에서만 툴팁)
     setAttribute(Qt::WA_AlwaysShowToolTips, true);
     setWindowTitle(QStringLiteral("Poe Trade Search"));
+    m_baseFont = font();
+    m_baseFontPt = m_baseFont.pointSizeF() > 0 ? m_baseFont.pointSizeF() : QFontInfo(m_baseFont).pointSizeF();
+    if (m_baseFontPt <= 0)
+        m_baseFontPt = 9.0;
     buildUi();
 }
 
@@ -679,6 +684,14 @@ void MainPopup::buildUi()
     m_listCount->setToolTip(QStringLiteral("첫 조회 매물 수. 목록 끝에서 더 불러올 수 있습니다"));
     pr->addWidget(m_listCount);
     root->addWidget(m_webPriceControls);
+    m_fallbackNotice = new QLabel(this);
+    m_fallbackNotice->setObjectName(QStringLiteral("fallbackNotice"));
+    m_fallbackNotice->setWordWrap(true);
+    m_fallbackNotice->setStyleSheet(QStringLiteral(
+        "QLabel#fallbackNotice{background:rgba(210,137,30,0.16); color:#f0c060; "
+        "border:1px solid rgba(210,137,30,0.45); border-radius:3px; padding:3px 8px;}"));
+    m_fallbackNotice->hide();
+    root->addWidget(m_fallbackNotice);
     root->addWidget(m_prices, 1);
 
     // 미감정 고유 후보: 고를 때까지 매물 표 대신 보임
@@ -918,14 +931,52 @@ int MainPopup::rangePct() const
 void MainPopup::showItem(const ParsedItem& parsed, const GameDb* gdb, const Config& cfg, Lang server)
 {
     m_cfg = cfg;
+    applyAppearance(cfg);
     showItemImpl(parsed, gdb, server);
+}
+
+void MainPopup::applyAppearance(const Config& cfg)
+{
+    setWindowOpacity(qBound(50, cfg.popupOpacity, 100) / 100.0);
+    const int scale = qBound(80, cfg.popupFontScale, 150);
+    if (scale == m_fontScale)
+        return;
+    m_fontScale = scale;
+    QFont base = m_baseFont;
+    base.setPointSizeF(m_baseFontPt * scale / 100.0);
+    setFont(base);
+
+    QFont headerFont = base;
+    headerFont.setBold(true);
+    headerFont.setPointSizeF(base.pointSizeF() + 2.0 * scale / 100.0);
+    for (QWidget* w : std::initializer_list<QWidget*>{m_useName, m_name, m_useType, m_settlementPrice})
+        w->setFont(headerFont);
+
+    const int lineH = QFontMetrics(base).height();
+    m_prices->verticalHeader()->setDefaultSectionSize(qMax(22, lineH + 8));
+    m_price->setMinimumHeight(qMax(26, lineH + 10));
+    const int sh = m_league->sizeHint().height();
+    m_settings->setFixedSize(sh + 4, sh);
+    setMinimumWidth(qBound(580, qRound(660.0 * scale / 100.0), 960));
+
+    if (m_hasItem) {
+        relayoutPropRows();
+        fitRowsArea();
+        setPriceText(m_priceText, m_priceColor);
+        renderSettlementPrice();
+        if (m_prices->rowCount() > 0)
+            fitPriceColumns();
+        if (isVisible())
+            scheduleRefit();
+    }
 }
 
 bool MainPopup::syncConfig(const Config& cfg, Lang server)
 {
-    bool changed = m_cfg.exchangeSearch != cfg.exchangeSearch;
+    bool changed = m_cfg.exchangeSearch != cfg.exchangeSearch || m_cfg.fallbackDirectTrade != cfg.fallbackDirectTrade;
     m_cfg = cfg;
     m_cfgRange = cfg.searchStatRange;
+    applyAppearance(cfg);
     if (!m_hasItem)
         return false;
     if (m_serverLang != server) {
@@ -1211,6 +1262,8 @@ void MainPopup::updatePriceView()
     m_settlementNotice->setVisible(m_hasSettlement && !settlement && !m_settlementNotice->text().isEmpty());
     m_itemFilters->setVisible(!settlement);
     m_webPriceControls->setVisible(!settlement);
+    if (m_fallbackNotice)
+        m_fallbackNotice->setVisible(m_fallbackActive && !settlement && !m_uniquePending);
     m_prices->setVisible(!settlement && !m_uniquePending);
     m_webPriceFooter->setVisible(!settlement);
     if (restoringFilters && m_hasItem)
@@ -1730,7 +1783,8 @@ void MainPopup::renderMisc(const ItemFilterState& st)
                 val = QString::number(v, 'f', 1);
             else
                 val = QString::number(qRound(v));
-            const bool atQ20 = q20.contains(pw.key) && it.quality < 20;
+            const bool physKey = pw.key == QStringLiteral("dps") || pw.key == QStringLiteral("pdps");
+            const bool atQ20 = q20.contains(pw.key) && (physKey ? it.q20Physical : it.q20Defences);
             pw.row->setLabel(pw.label, val + (atQ20 ? QStringLiteral(" (퀄 20)") : QString()));
             pw.row->setToolTip(q20.contains(pw.key) ? QStringLiteral("거래소는 퀄리티 20% 기준 값으로 검색합니다")
                                                     : QStringLiteral("누르면 검색에 넣거나 뺍니다"));
@@ -1845,7 +1899,8 @@ Lang MainPopup::server() const
 SearchSnapshot MainPopup::searchSnapshot() const
 {
     return {collectItem(), collectState(), server(), tradeStatus(), m_indexed->currentData().toString(),
-            priceCurrency(), toOpt(m_priceMin), m_collapse->isChecked(), m_listCount->currentData().toInt()};
+            priceCurrency(), toOpt(m_priceMin), m_collapse->isChecked(), m_listCount->currentData().toInt(),
+            m_indexedAuto};
 }
 
 QString MainPopup::tradeStatus() const
@@ -1954,6 +2009,7 @@ void MainPopup::priceBusy(const QString& msg)
     m_priceStale = false;
     m_estimateAmount = 0;
     m_estimateCurrency.clear();
+    setFallbackNotice(false);
     m_prices->setRowCount(0);
     m_lastRowKey.clear();
     m_priceCount->clear();
@@ -2089,8 +2145,10 @@ QString MainPopup::withUnitIcons(const QString& plain) const
         const QRegularExpression re(QStringLiteral("(\\d) %1(?=\\s|$|\\))").arg(QRegularExpression::escape(name.toHtmlEscaped())));
         if (!re.match(html).hasMatch())
             continue;
-        const QString img = QStringLiteral("\\1 <img src=\"%1\" width=\"20\" height=\"20\" align=\"middle\">")
-                                .arg(QUrl::fromLocalFile(m_unitIcons.value(name)).toString());
+        const int iconPx = qRound(20.0 * m_fontScale / 100.0);
+        const QString img = QStringLiteral("\\1 <img src=\"%1\" width=\"%2\" height=\"%2\" align=\"middle\">")
+                                .arg(QUrl::fromLocalFile(m_unitIcons.value(name)).toString())
+                                .arg(iconPx);
         html.replace(re, img);
         replaced = true;
     }
@@ -2410,12 +2468,32 @@ void MainPopup::setUnitIcon(const QString& unitName, const QString& path)
         fitPriceColumns();
 }
 
+void MainPopup::setFallbackNotice(bool active, bool empty)
+{
+    const bool wasVisible = m_fallbackNotice && m_fallbackNotice->isVisible();
+    m_fallbackActive = active;
+    if (!m_fallbackNotice)
+        return;
+    if (active) {
+        m_fallbackNotice->setText(
+            empty ? QStringLiteral("즉시 구입 매물이 없어 직접 거래(귓속말)까지 확인했으나 매물이 없습니다.")
+                  : QStringLiteral("즉시 구입 매물이 없어 직접 거래(귓속말) 매물까지 포함해 표시 중입니다."));
+    } else {
+        m_fallbackNotice->clear();
+    }
+    const bool show = active && !showingSettlement() && !m_uniquePending;
+    m_fallbackNotice->setVisible(show);
+    if (show != wasVisible && isVisible())
+        scheduleRefit();
+}
+
 void MainPopup::priceDone(const QString& summary, const QString& count, const QString& tooltip,
-                          double noteAmount, const QString& noteCurrency)
+                          double noteAmount, const QString& noteCurrency, bool fellBack, int total)
 {
     m_priceStale = false;
     m_estimateAmount = noteAmount;
     m_estimateCurrency = noteCurrency;
+    setFallbackNotice(fellBack, total == 0);
     setPriceText(summary);
     const QString note = PriceSummary::priceNote(m_estimateAmount, m_estimateCurrency);
     if (!note.isEmpty()) {
@@ -2431,12 +2509,15 @@ void MainPopup::priceDone(const QString& summary, const QString& count, const QS
     m_prices->scrollToTop();
 }
 
-void MainPopup::pricePageStatus(bool hasMore, int loaded, int total, const QString& status, int exchangeCount)
+void MainPopup::pricePageStatus(bool hasMore, int loaded, int total, const QString& status, int exchangeCount,
+                                bool fellBack)
 {
     m_priceMoreAvailable = hasMore;
     QString count = QStringLiteral("%1/%2 검색").arg(loaded).arg(total);
     if (exchangeCount >= 0)
         count += QStringLiteral(" · 교환 %1건").arg(exchangeCount);
+    if (fellBack)
+        count += QStringLiteral(" · 직접 거래 포함");
     m_priceCount->setText(status.isEmpty() ? count : count + QStringLiteral(" · ") + status);
     m_priceCount->setToolTip(hasMore ? QStringLiteral("목록 맨 아래에서 더 불러오기") : QString());
     if (m_prices->rowCount() > 0)
@@ -2449,6 +2530,7 @@ void MainPopup::priceIdle(const QString& msg)
     m_priceStale = false;
     m_estimateAmount = 0;
     m_estimateCurrency.clear();
+    setFallbackNotice(false);
     m_price->setToolTip(QStringLiteral("누르면 시세를 다시 조회합니다"));
     setPriceText(msg);
 }

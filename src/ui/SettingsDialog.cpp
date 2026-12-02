@@ -76,6 +76,10 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
         m_status->addItem(sc.first, sc.second);
     m_status->setCurrentIndex(qMax(0, m_status->findData(cfg.tradeStatus)));
     f->addRow(QStringLiteral("판매 방식:"), m_status);
+    m_fallbackDirectTrade = new QCheckBox(QStringLiteral("즉시 구입 매물이 없으면 직접 거래 매물까지 자동으로 다시 찾기"), basic);
+    m_fallbackDirectTrade->setToolTip(QStringLiteral("판매 방식이 '즉시 구입만'일 때 매물이 0건이면 즉시 구입 + 직접 거래로 1회 자동 재조회하고 안내를 표시합니다"));
+    m_fallbackDirectTrade->setChecked(cfg.fallbackDirectTrade);
+    f->addRow(m_fallbackDirectTrade);
 
     // 가격 화폐: 등가물이면 색채 같은 잡화폐로 올린 매물까지 다 나옴
     auto currencyBox = [&](Game g, const QString& cur) {
@@ -147,6 +151,20 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     m_popupPos->addItem(QStringLiteral("마지막 위치"), QStringLiteral("last"));
     m_popupPos->setCurrentIndex(qMax(0, m_popupPos->findData(cfg.popupPosition)));
     f->addRow(QStringLiteral("창 위치:"), m_popupPos);
+    m_popupFontScale = new QSpinBox(basic);
+    m_popupFontScale->setRange(80, 150);
+    m_popupFontScale->setSingleStep(5);
+    m_popupFontScale->setSuffix(QStringLiteral("%"));
+    m_popupFontScale->setValue(qBound(80, cfg.popupFontScale, 150));
+    m_popupFontScale->setToolTip(QStringLiteral("팝업 글자 크기 비율입니다 (QHD/4K 환경에서 크게 볼 때 조절, 기본 100%)"));
+    f->addRow(QStringLiteral("글자 크기:"), m_popupFontScale);
+    m_popupOpacity = new QSpinBox(basic);
+    m_popupOpacity->setRange(50, 100);
+    m_popupOpacity->setSingleStep(5);
+    m_popupOpacity->setSuffix(QStringLiteral("%"));
+    m_popupOpacity->setValue(qBound(50, cfg.popupOpacity, 100));
+    m_popupOpacity->setToolTip(QStringLiteral("팝업 창 불투명도입니다 (100% = 불투명)"));
+    f->addRow(QStringLiteral("창 투명도:"), m_popupOpacity);
     m_clipWatch = new QCheckBox(QStringLiteral("게임에서 Ctrl+C 로 복사해도 창 띄우기 ({Run} 단축키와 별개)"), basic);
     m_clipWatch->setChecked(cfg.clipboardWatch);
     f->addRow(m_clipWatch);
@@ -397,6 +415,7 @@ Config SettingsDialog::result() const
     c.leaguePoe2 = m_league2->currentText().trimmed();
     c.serverType = m_server->currentIndex();
     c.tradeStatus = m_status->currentData().toString();
+    c.fallbackDirectTrade = m_fallbackDirectTrade->isChecked();
     c.priceCurrency = m_currency1->currentData().toString();
     c.priceCurrencyPoe2 = m_currency2->currentData().toString();
     c.searchBeforeDay = m_beforeDay->currentData().toInt();
@@ -408,6 +427,8 @@ Config SettingsDialog::result() const
     c.autoPriceRefresh = m_autoPriceRefresh->isChecked();
     c.exchangeSearch = m_exchangeSearch->isChecked();
     c.popupPosition = m_popupPos->currentData().toString();
+    c.popupFontScale = m_popupFontScale->value();
+    c.popupOpacity = m_popupOpacity->value();
     c.closeOnOutsideClick = m_outsideClose->isChecked();
     c.clipboardWatch = m_clipWatch->isChecked();
     c.runAsAdmin = m_runAsAdmin->isChecked();

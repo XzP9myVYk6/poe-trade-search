@@ -121,6 +121,8 @@ struct ParsedItem {
 
     bool hasDps = false;
     double pdps = 0, edps = 0, cdps = 0;
+    // 물리 DPS / 방어 속성을 퀄리티 20% 기준으로 환산했는지 (PoE2 수정 불가 장비나 퀄리티 변환 인챈트면 false)
+    bool q20Physical = false, q20Defences = false;
     int emptyPrefixes = -1, emptySuffixes = -1; // -1 = 개수를 모르거나 제작 대상 아님
 
     QVector<ItemProp> props;  // 방어도/회피/에너지 보호막/DPS ... (있는 것만)

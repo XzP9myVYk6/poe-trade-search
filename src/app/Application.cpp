@@ -136,6 +136,7 @@ bool Application::start(QString* error)
 
     // ---- 팝업
     m_popup = new MainPopup(m_kw);
+    m_popup->applyAppearance(m_cfg);
     wirePriceSession();
     connect(m_exchange, &CurrencyExchange::finished, this, [this](Game game) {
         if (m_popup->settlementPending() && m_popup->showingSettlement() && m_popup->parsedItem().game == game)
@@ -672,8 +673,13 @@ void Application::openTrade()
         return;
     }
 
-    const TradeQuery req = buildTradeQuery(it, snapshot.state, m_kw, &m_dbs[gi(g)],
-                                          snapshot.requestContext(league, true));
+    RequestContext tradeCtx = snapshot.requestContext(league, true);
+    if (m_popup->usingFallbackDirectTrade() && snapshot.tradeStatus == QStringLiteral("securable")) {
+        tradeCtx.status = QStringLiteral("available");
+        if (snapshot.indexedAuto)
+            tradeCtx.indexed = QueryBuilder::indexedDefault(m_cfg.searchBeforeDay, tradeCtx.status);
+    }
+    const TradeQuery req = buildTradeQuery(it, snapshot.state, m_kw, &m_dbs[gi(g)], tradeCtx);
     if (!req.warning.isEmpty())
         notify(req.warning, QSystemTrayIcon::Warning);
     const QJsonObject& q = req.query;
@@ -759,10 +765,10 @@ void Application::wirePriceSession()
     connect(m_price, &PriceSession::columns, m_popup, [this](const PriceColumns& c) { m_popup->priceColumns(c); });
     connect(m_price, &PriceSession::row, m_popup, &MainPopup::priceAddRow);
     connect(m_price, &PriceSession::done, m_popup, [this](const PriceOutcome& o) {
-        m_popup->priceDone(o.summary, o.count, o.tooltip, o.note.amount, o.note.currency);
+        m_popup->priceDone(o.summary, o.count, o.tooltip, o.note.amount, o.note.currency, o.fellBack, o.total);
     });
     connect(m_price, &PriceSession::pageStatus, m_popup, [this](const PricePageStatus& p) {
-        m_popup->pricePageStatus(p.hasMore, p.loaded, p.total, p.message, p.exchangeCount);
+        m_popup->pricePageStatus(p.hasMore, p.loaded, p.total, p.message, p.exchangeCount, p.fellBack);
     });
     connect(m_price, &PriceSession::currenciesNeeded, this,
             [this](Game g, Lang l, const QStringList& ids) { loadCurrencyIcons(g, l, ids); });
@@ -793,6 +799,13 @@ void Application::priceCheck()
         PriceSession::Request r;
         r.item = snapshot.item;
         r.query = req.query;
+        if (m_cfg.fallbackDirectTrade && snapshot.tradeStatus == QStringLiteral("securable")) {
+            RequestContext fbCtx = snapshot.requestContext(target.league, false);
+            fbCtx.status = QStringLiteral("available");
+            if (snapshot.indexedAuto)
+                fbCtx.indexed = QueryBuilder::indexedDefault(m_cfg.searchBeforeDay, fbCtx.status);
+            r.fallbackQuery = buildTradeQuery(snapshot.item, snapshot.state, m_kw, &m_dbs[gi(game)], fbCtx).query;
+        }
         r.lang = req.server;
         r.count = snapshot.listCount;
         if (m_cfg.exchangeSearch)
@@ -979,6 +992,8 @@ void Application::applyConfig()
         const platform::GameWindow w = platform::foregroundGame();
         registerHotkeys(activeHotkeyGame(w.found, w.game));
     }
+    if (m_popup && !m_popup->hasItem())
+        m_popup->applyAppearance(m_cfg);
     const bool syncedCfg = m_popup && m_popup->hasItem()
                                ? m_popup->syncConfig(m_cfg, serverFor(m_popup->parsedItem().lang))
                                : false;

@@ -670,6 +670,75 @@ private slots:
         port.fetches.last().done(chaosListings(10), QString()); // 취소된 응답 무시
         QCOMPARE(rec.pages.last().loaded, 20);
     }
+
+    // 10. 즉시 구입 0건 시 fallbackQuery(직접 거래 포함)로 1회 자동 재조회 + 안내 플래그/페이지 상태 유지
+    void fallbackToDirectTradeWhenInstantBuyEmpty()
+    {
+        FakePort port;
+        PriceSession s(&port, nullptr, clock());
+        Recorder rec(s);
+        primeRates(s, port);
+
+        auto reqWithFallback = [](const QString& tag) {
+            return [tag]() -> std::optional<PriceSession::Request> {
+                PriceSession::Request r;
+                r.item.game = Game::Poe1;
+                r.item.isGear = true;
+                r.lang = Lang::Ko;
+                r.query = QJsonObject{{QStringLiteral("status"), QStringLiteral("securable")}, {QStringLiteral("q"), tag}};
+                r.fallbackQuery =
+                    QJsonObject{{QStringLiteral("status"), QStringLiteral("available")}, {QStringLiteral("q"), tag}};
+                r.count = 20;
+                return r;
+            };
+        };
+
+        // Case 1: 1차 0건 -> 2차(직접 거래 포함) 매물 있음
+        s.startLookup(kTarget, reqWithFallback(QStringLiteral("item1")));
+        QCOMPARE(port.prices.size(), 1);
+        QCOMPARE(port.prices[0].query.value(QStringLiteral("status")).toString(), QStringLiteral("securable"));
+        answerPrice(port.prices[0], {}, 0, 0);
+
+        QVERIFY(s.lookupActive());
+        QCOMPARE(rec.done.size(), 0);
+        QCOMPARE(port.prices.size(), 2);
+        QCOMPARE(port.prices[1].query.value(QStringLiteral("status")).toString(), QStringLiteral("available"));
+        QVERIFY(rec.status.last().contains(QStringLiteral("직접 거래 포함")));
+
+        answerPrice(port.prices[1], chaosListings(10), 40, 20);
+        QVERIFY(!s.lookupActive());
+        QCOMPARE(rec.done.size(), 1);
+        QVERIFY(rec.done[0].fellBack);
+        QCOMPARE(rec.done[0].total, 40);
+        QVERIFY(rec.done[0].count.contains(QStringLiteral("직접 거래 포함")));
+        QVERIFY(!rec.pages.isEmpty());
+        QVERIFY(rec.pages.last().fellBack);
+
+        // 추가 조회(loadMore) 후에도 fellBack 상태 유지
+        s.loadMore();
+        port.fetches.last().done(chaosListings(10, 10), QString());
+        QVERIFY(rec.pages.last().fellBack);
+
+        // Case 2: 1차에 매물이 있으면 fallback 실행 안 함
+        s.startLookup(kTarget, reqWithFallback(QStringLiteral("item2")));
+        QCOMPARE(port.prices.size(), 3);
+        answerPrice(port.prices[2], chaosListings(5), 5, 5);
+        QCOMPARE(port.prices.size(), 3);
+        QCOMPARE(rec.done.size(), 2);
+        QVERIFY(!rec.done[1].fellBack);
+        QVERIFY(!rec.done[1].count.contains(QStringLiteral("직접 거래 포함")));
+
+        // Case 3: 1차·2차 둘 다 0건 -> fellBack=true, total=0, 직접 거래 포함 안내 문구
+        s.startLookup(kTarget, reqWithFallback(QStringLiteral("item3")));
+        QCOMPARE(port.prices.size(), 4);
+        answerPrice(port.prices[3], {}, 0, 0);
+        QCOMPARE(port.prices.size(), 5);
+        answerPrice(port.prices[4], {}, 0, 0);
+        QCOMPARE(rec.done.size(), 3);
+        QVERIFY(rec.done[2].fellBack);
+        QCOMPARE(rec.done[2].total, 0);
+        QCOMPARE(rec.done[2].summary, QStringLiteral("웹 매물이 없습니다 (직접 거래 포함)"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPriceSession)

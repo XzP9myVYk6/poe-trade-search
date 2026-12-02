@@ -87,6 +87,7 @@ struct SearchSnapshot {
     OptDouble priceMin;
     bool collapse = false;
     int listCount = 0;
+    bool indexedAuto = false;
 
     RequestContext requestContext(const QString& league, bool forBrowser) const;
 };

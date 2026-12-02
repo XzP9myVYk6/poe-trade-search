@@ -2780,6 +2780,86 @@ not json
         }
     }
 
+    void poe1ExceptionUniques()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        auto option = [](const ParsedMod* m) { return m && m->current() ? m->current()->option.toInt() : -1; };
+
+        // 고정 수치지만 어떤 옵션이 붙는지 랜덤 -> 고정 롤도 전부 켬
+        auto split = parse(QStringLiteral("poe1_ko_unique_split_personality.txt"), Game::Poe1);
+        QVERIFY(split && split->mods.size() == 3);
+        for (const ParsedMod& m : split->mods)
+            QVERIFY2(m.checked, qPrintable(m.text));
+        QVERIFY(split->twiceCorrupted);
+
+        // 다른 고유는 그대로: 범위 없는 고정 롤은 끔 (선도자의 상징은 베이스로 변종이 갈림)
+        auto emblem = parse(QStringLiteral("poe1_ko_unique_precursors_emblem.txt"), Game::Poe1);
+        QVERIFY(emblem);
+        const ParsedMod* life = findMod(*emblem, QStringLiteral("stat_983749596"));
+        QVERIFY(life && !life->checked);
+
+        // 변종을 정하는 숫자 없는 줄은 켜짐
+        auto sublime = parse(QStringLiteral("poe1_ko_unique_sublime_vision.txt"), Game::Poe1);
+        QVERIFY(sublime);
+        const ParsedMod* onlyAnger = findMod(*sublime, QStringLiteral("stat_2185337019"));
+        QVERIFY(onlyAnger && onlyAnger->checked);
+
+        // 시간이 잊은 주얼: 지도자 + 시드 정확 일치
+        auto hubris = parse(QStringLiteral("poe1_ko_unique_elegant_hubris.txt"), Game::Poe1);
+        QVERIFY(hubris);
+        const ParsedMod* seed = findMod(*hubris, QStringLiteral("pseudo_timeless_jewel_caspiro"));
+        QVERIFY(seed && seed->checked && seed->min && seed->max);
+        QCOMPARE(*seed->min, 91060.0);
+        QCOMPARE(*seed->max, 91060.0);
+
+        // 선택지형(option) stat
+        auto escape = parse(QStringLiteral("poe1_ko_unique_impossible_escape.txt"), Game::Poe1);
+        QVERIFY(escape);
+        QCOMPARE(option(findMod(*escape, QStringLiteral("stat_2422708892"))), 63425); // 맹신자의 서약
+        auto flame = parse(QStringLiteral("poe1_ko_unique_forbidden_flame.txt"), Game::Poe1);
+        QVERIFY(flame);
+        QCOMPARE(option(findMod(*flame, QStringLiteral("stat_1190333629"))), 8656); // 워든
+        auto thread = parse(QStringLiteral("poe1_ko_unique_thread_of_hope.txt"), Game::Poe1);
+        QVERIFY(thread);
+        QCOMPARE(option(findMod(*thread, QStringLiteral("stat_3642528642"))), 5); // 거대한 반경
+        auto anointed = parse(QStringLiteral("poe1_ko_unique_marylenes_fallacy_anointed.txt"), Game::Poe1);
+        QVERIFY(anointed);
+        QCOMPARE(option(findMod(*anointed, QStringLiteral("stat_2954116742"))), 6799); // 신비한 매력
+
+        auto orb = parse(QStringLiteral("poe1_ko_currency_foreseeing_orb.txt"), Game::Poe1);
+        QVERIFY(orb && orb->isCurrency);
+    }
+
+    void poe2UnrevealedDesecratedAndQ20()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        // 아직 드러나지 않은 훼손 접미어 -> 거래소 유사 옵션 "드러나지 않은 접미어 속성" 1개 이상
+        auto mace = parse(QStringLiteral("poe2_ko_rare_mace_desecrated_unrevealed.txt"), Game::Poe2);
+        QVERIFY(mace && mace->corrupted);
+        const ParsedMod* unrevealed = findMod(*mace, QStringLiteral("pseudo_number_of_unrevealed_suffix_mods"));
+        QVERIFY(unrevealed && !unrevealed->unmatched && unrevealed->min);
+        QCOMPARE(*unrevealed->min, 1.0);
+        QVERIFY(mace->unmatched.isEmpty());
+        // PoE2 타락 장비는 현재 퀄리티 값 그대로 -> "(퀄 20)" 표시 안 함
+        QVERIFY(!mace->q20Physical);
+        QVERIFY(!mace->q20Defences);
+
+        auto bow = parse(QStringLiteral("poe2_ko_rare_bow_runes.txt"), Game::Poe2);
+        QVERIFY(bow && bow->quality == 20);
+        QVERIFY(!bow->q20Physical);
+        bool rune = false;
+        for (const ParsedMod& m : bow->mods)
+            rune = rune || (m.modType == QStringLiteral("rune") && m.statKey == QStringLiteral("stat_1509134228"));
+        QVERIFY(rune);
+
+        // PoE1 은 퀄리티 20 미만이면 20 기준으로 환산
+        auto wand = parse(QStringLiteral("poe1_ko_rare_wand_crucible.txt"), Game::Poe1);
+        QVERIFY(wand && wand->quality < 20);
+        QVERIFY(wand->q20Physical);
+    }
+
     void estimate()
     {
         Rates r;
@@ -2932,6 +3012,94 @@ not json
         const QJsonObject f = q.value(QStringLiteral("filters")).toObject();
         QVERIFY(f.contains(QStringLiteral("type_filters")));
         QVERIFY(f.value(QStringLiteral("equipment_filters")).toObject().value(QStringLiteral("filters")).toObject().contains(QStringLiteral("rune_sockets")));
+    }
+
+    void appearanceAndFallbackConfigAndVoicesExactMax()
+    {
+        // 설정 저장/로드 + 범위 보정
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString cfgPath = dir.filePath(QStringLiteral("Config.txt"));
+        Config c = Config::defaults();
+        QCOMPARE(c.popupFontScale, 100);
+        QCOMPARE(c.popupOpacity, 100);
+        QVERIFY(c.fallbackDirectTrade);
+        c.popupFontScale = 135;
+        c.popupOpacity = 80;
+        c.fallbackDirectTrade = false;
+        QVERIFY(c.save(cfgPath));
+
+        Config loaded;
+        QVERIFY(loaded.load(cfgPath));
+        QCOMPARE(loaded.popupFontScale, 135);
+        QCOMPARE(loaded.popupOpacity, 80);
+        QVERIFY(!loaded.fallbackDirectTrade);
+
+        // 범위 밖 값은 클램핑
+        QFile f(cfgPath);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{\"config_version\":12,\"options\":{\"popup_font_scale\":300,\"popup_opacity\":10}}");
+        f.close();
+        Config clamped;
+        QVERIFY(clamped.load(cfgPath));
+        QCOMPARE(clamped.popupFontScale, 150);
+        QCOMPARE(clamped.popupOpacity, 50);
+
+        // 목소리(Voices): reverse 목록에 stat_1085446536 포함 + 20% 완화에도 정확 MAX 유지, 주얼 홈 3개는 기본 해제
+        QVERIFY(kw.isReverse(QStringLiteral("stat_1085446536")));
+        const QString dbDir = dir.filePath(QStringLiteral("voices_db"));
+        QVERIFY(QDir().mkpath(dbDir));
+        auto writeJson = [&](const QString& name, const QByteArray& body) {
+            QFile jf(QDir(dbDir).filePath(name));
+            QVERIFY(jf.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            jf.write(body);
+            jf.close();
+        };
+        writeJson(QStringLiteral("stats.json"),
+                  "{\"result\":[{\"id\":\"explicit\",\"label\":\"Explicit\",\"entries\":["
+                  "{\"id\":\"explicit.stat_4079888060\",\"text\":\"추가 패시브 스킬 중 주얼 홈 #개\",\"type\":\"explicit\"},"
+                  "{\"id\":\"explicit.stat_1085446536\",\"text\":\"아무것도 부여하지 않는 소형 패시브 스킬 #개 추가\",\"type\":\"explicit\"}"
+                  "]}]}");
+        writeJson(QStringLiteral("items.json"),
+                  "{\"result\":[{\"id\":\"jewels\",\"label\":\"Jewels\",\"entries\":["
+                  "{\"name\":\"목소리\",\"type\":\"대형 스킬 군 주얼\",\"text\":\"목소리 대형 스킬 군 주얼\",\"flags\":{\"unique\":true}}"
+                  "]}]}");
+        writeJson(QStringLiteral("static.json"), "{\"result\":[]}");
+        writeJson(QStringLiteral("filters.json"), "{\"result\":[]}");
+        writeJson(QStringLiteral("leagues.json"), "{\"result\":[]}");
+        GameDb minDbs[2];
+        QVERIFY(minDbs[0][Lang::Ko].load(dbDir));
+        ItemParser parser(kw, minDbs, &checked);
+        const QString voicesTxt = QStringLiteral(
+            "아이템 종류: 주얼\n"
+            "아이템 희귀도: 고유\n"
+            "목소리\n"
+            "대형 스킬 군 주얼\n"
+            "--------\n"
+            "아이템 레벨: 84\n"
+            "--------\n"
+            "추가 패시브 스킬 중 주얼 홈 3개\n"
+            "아무것도 부여하지 않는 소형 패시브 스킬 5개 추가\n");
+        ParseOptions po;
+        po.statRangePct = 20;
+        const auto parsed = parser.parse(voicesTxt, Game::Poe1, po);
+        QVERIFY(parsed.has_value());
+        QCOMPARE(parsed->category, QStringLiteral("jewel.cluster"));
+        const ParsedMod* sockets = nullptr;
+        const ParsedMod* nothing = nullptr;
+        for (const ParsedMod& m : parsed->mods) {
+            if (m.statKey == QStringLiteral("stat_4079888060"))
+                sockets = &m;
+            else if (m.statKey == QStringLiteral("stat_1085446536"))
+                nothing = &m;
+        }
+        QVERIFY(sockets != nullptr);
+        QVERIFY(nothing != nullptr);
+        QVERIFY(!sockets->checked);
+        QVERIFY(nothing->checked);
+        QVERIFY(!nothing->min.has_value());
+        QVERIFY(nothing->max.has_value());
+        QCOMPARE(*nothing->max, 5.0);
     }
 };
 

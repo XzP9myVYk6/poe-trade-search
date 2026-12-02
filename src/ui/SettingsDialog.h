@@ -50,6 +50,7 @@ private:
     QComboBox* m_league2;
     QComboBox* m_server;
     QComboBox* m_status;
+    QCheckBox* m_fallbackDirectTrade;
     QComboBox* m_currency1; // 가격 화폐 PoE1
     QComboBox* m_currency2; // 가격 화폐 PoE2
     QComboBox* m_beforeDay;
@@ -63,6 +64,8 @@ private:
     QCheckBox* m_autoPriceRefresh;
     QCheckBox* m_exchangeSearch;
     QComboBox* m_popupPos;
+    QSpinBox* m_popupFontScale;
+    QSpinBox* m_popupOpacity;
     QCheckBox* m_outsideClose;
     QCheckBox* m_clipWatch;
     QCheckBox* m_runAsAdmin;

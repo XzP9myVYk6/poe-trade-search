@@ -40,6 +40,9 @@ signals:
     void changed();
     void rememberToggled(bool checked); // 우클릭 -> 자동 체크 목록
 
+protected:
+    void changeEvent(QEvent* e) override;
+
 private:
     QComboBox* m_type;
     QLabel* m_tier;
@@ -84,12 +87,15 @@ signals:
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override; // 이름을 눌러도 켜고 끔
+    void changeEvent(QEvent* e) override;
 
 private:
     QLabel* m_name;
     ToggleLabel* m_text;
     QLineEdit* m_min;
     QLineEdit* m_max;
+    QWidget* m_extra = nullptr;
+    int m_extraMinWidth = 0;
 };
 
 } // namespace pts

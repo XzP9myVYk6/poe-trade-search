@@ -233,6 +233,16 @@ bool FilterRow::isCheckable() const
     return m_text->isCheckable();
 }
 
+void FilterRow::changeEvent(QEvent* e)
+{
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::FontChange && m_text) {
+        QFont f = font();
+        f.setPointSizeF(f.pointSizeF() + 1);
+        m_text->setFont(f);
+    }
+}
+
 PropRow::PropRow(QWidget* parent) : QWidget(parent)
 {
     auto* lay = new QHBoxLayout(this);
@@ -298,6 +308,20 @@ bool PropRow::eventFilter(QObject* o, QEvent* e)
     return QWidget::eventFilter(o, e);
 }
 
+void PropRow::changeEvent(QEvent* e)
+{
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::FontChange) {
+        if (m_text) {
+            QFont f = font();
+            f.setPointSizeF(f.pointSizeF() + 1);
+            m_text->setFont(f);
+        }
+        if (m_extra)
+            m_extra->setFixedWidth(qMax(m_extraMinWidth, m_extra->sizeHint().width()));
+    }
+}
+
 void PropRow::setChecked(bool on)
 {
     QSignalBlocker b(m_text);
@@ -325,6 +349,8 @@ void PropRow::setExtra(QWidget* w, int minWidth)
 {
     m_min->hide();
     m_max->hide();
+    m_extra = w;
+    m_extraMinWidth = minWidth;
     w->setParent(this);
     w->setFixedWidth(qMax(minWidth, w->sizeHint().width())); // 긴 항목("고유 (반짝이 버전)")도 안 잘리게
     static_cast<QHBoxLayout*>(layout())->insertWidget(layout()->count() - 2, w); // 최소/최대 자리

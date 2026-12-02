@@ -104,6 +104,15 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.70
+
+- 이중 인격처럼 수치는 고정이지만 붙는 옵션이 랜덤인 고유는 고정 롤 줄도 기본 체크함. `parser.json`의 `random_fixed_uniques` 목록으로 지정하며, 목록 밖 고유(선도자의 상징 등)는 기존처럼 범위 없는 고정 롤을 끔. [파서](../src/core/ItemParser.cpp)
+- 물리 DPS·방어 속성의 "(퀄 20)" 표시를 실제로 퀄리티 20 기준 환산했을 때만 붙임 (`ParsedItem::q20Physical`/`q20Defences`). PoE2 타락·복제·신성화 장비와 퀄리티 변환 인챈트 아이템은 현재 값이라 표시하지 않음. [팝업](../src/ui/MainPopup.cpp)
+- PoE2 아직 드러나지 않은 훼손 옵션 줄("훼손된 접두어"/"훼손된 접미어")을 거래소 유사 옵션 `pseudo_number_of_unrevealed_prefix_mods`/`..._suffix_mods`(최소 1)로 연결함. 한국어만 추가했고 영어 게임 문구는 확인 전.
+- 대형 성단 주얼 목소리의 "아무것도 부여하지 않는 소형 패시브 수"를 정확한 최대값으로 검색. 즉시 구입 0건이면 직접 거래 포함으로 1회 자동 재조회(설정), 팝업 글자 크기·불투명도 설정, README 사용 안내 추가.
+- 인게임 고급 복사 픽스처 추가: PoE1 예외 고유(고상한 오만, 선도자의 상징, 이중 인격, 숭고한 환영, 불가능한 탈출, 금단의 화염, 희망의 실타래, 성유 바른 마릴린의 오산), 예지의 오브, 시련 마법봉, PoE2 룬 활·미공개 훼손 철퇴.
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_core`에 `poe1ExceptionUniques`, `poe2UnrevealedDesecratedAndQ20` 추가). Windows 실기 확인 전.
+
 ### v0.0.69
 
 - 릴리즈 배포 파일 이름 뒤에 태그 버전을 붙임 (`PoeTradeSearch-Setup-<태그>.exe`, `PoeTradeSearch-win64-<태그>.zip` 및 각 `.sha256`). `v0.0.68` 이하 자동 업데이터 호환을 위해 버전 없는 고정 이름 파일도 함께 업로드하며, 업데이터(`Updater::parseRelease`)는 태그 붙은 파일 이름을 우선 사용하고 없을 때 고정 이름으로 fallback 함. [워크플로](../.github/workflows/build.yml) · [업데이터](../src/net/Updater.cpp)

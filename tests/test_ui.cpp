@@ -1900,6 +1900,86 @@ private slots:
         QVERIFY(scroll->verticalScrollBar()->maximum() > 0);
         QVERIFY(popup.height() <= 1000);
     }
+
+    void popupAppearanceAndFallbackNotice()
+    {
+        MainPopup popup(m_kw);
+        GameDb gdb;
+        Config cfg = Config::defaults();
+        ParsedItem it;
+        it.game = Game::Poe1;
+        it.lang = Lang::Ko;
+        it.isGear = true;
+        it.rarityId = QStringLiteral("rare");
+        it.rarityText = QStringLiteral("희귀");
+        it.rawName = QStringLiteral("테스트 반지");
+        it.rawType = QStringLiteral("다이아몬드 반지");
+        it.type = it.rawType;
+        it.itemLevel = 84;
+        ParsedMod mod;
+        mod.shown = QStringLiteral("최대 생명력 +70");
+        mod.text = QStringLiteral("최대 생명력 +#");
+        mod.statKey = QStringLiteral("stat_3299347043");
+        mod.value = 70;
+        mod.min = 70;
+        mod.checked = true;
+        mod.cands.push_back({0, QStringLiteral("explicit"), QStringLiteral("일반"),
+                             QStringLiteral("explicit.stat_3299347043"), {}});
+        it.mods.push_back(mod);
+
+        popup.showItem(it, &gdb, cfg, Lang::Ko);
+        popup.show();
+        QCoreApplication::processEvents();
+
+        const double basePt = popup.font().pointSizeF();
+        const int baseMinW = popup.minimumWidth();
+        QCOMPARE(popup.windowOpacity(), 1.0);
+
+        // 글자 크기·투명도만 바꾸면 시세 재조회 없이(syncConfig == false) 바로 반영
+        cfg.popupFontScale = 130;
+        cfg.popupOpacity = 85;
+        QVERIFY(!popup.syncConfig(cfg, Lang::Ko));
+        QCoreApplication::processEvents();
+        QVERIFY(popup.font().pointSizeF() > basePt);
+        QVERIFY(qAbs(popup.windowOpacity() - 0.85) < 0.02);
+        QVERIFY(popup.minimumWidth() > baseMinW);
+
+        // SettingsDialog 에 글자 크기·투명도·직접 거래 폴백 왕복 확인
+        GameDb dbs[2];
+        CheckedStore checked;
+        cfg.fallbackDirectTrade = false;
+        SettingsDialog dlg(cfg, dbs, &checked, {}, QStringLiteral("v0.0.69"));
+        const Config out = dlg.result();
+        QCOMPARE(out.popupFontScale, 130);
+        QCOMPARE(out.popupOpacity, 85);
+        QVERIFY(!out.fallbackDirectTrade);
+
+        // 직접 거래 폴백 배너: fellBack=true 면 뚜렷한 안내 표시, stale/busy/idle 시 해제
+        auto* notice = popup.findChild<QLabel*>(QStringLiteral("fallbackNotice"));
+        QVERIFY(notice != nullptr);
+        QVERIFY(!notice->isVisible());
+        QVERIFY(!popup.usingFallbackDirectTrade());
+
+        popup.priceDone(QStringLiteral("≈ 50 카오스"), QStringLiteral("5/12 검색 · 직접 거래 포함"), QString(), 50,
+                        QStringLiteral("chaos"), true, 12);
+        QCoreApplication::processEvents();
+        QVERIFY(notice->isVisible());
+        QVERIFY(notice->text().contains(QStringLiteral("직접 거래")));
+        QVERIFY(popup.usingFallbackDirectTrade());
+
+        // 0건 폴백 문구
+        popup.priceDone(QStringLiteral("웹 매물이 없습니다 (직접 거래 포함)"), QStringLiteral("0/0 검색 · 직접 거래 포함"),
+                        QString(), 0, QString(), true, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(notice->isVisible());
+        QVERIFY(notice->text().contains(QStringLiteral("매물이 없습니다")));
+
+        // 새 조회 시작(busy) 시 배너 숨김
+        popup.priceBusy(QStringLiteral("시세 확인중..."));
+        QCoreApplication::processEvents();
+        QVERIFY(!notice->isVisible());
+        QVERIFY(!popup.usingFallbackDirectTrade());
+    }
 };
 
 QTEST_MAIN(TestAppFixes)

@@ -285,6 +285,7 @@ bool Config::load(const QString& path, QString* error)
     leaguePoe2 = s("league_poe2", d.leaguePoe2);
     game = s("game", d.game);
     tradeStatus = s("trade_status", d.tradeStatus);
+    fallbackDirectTrade = b("fallback_direct_trade", d.fallbackDirectTrade);
     priceCurrency = s("price_currency", d.priceCurrency);
     priceCurrencyPoe2 = s("price_currency_poe2", d.priceCurrencyPoe2);
     dataMaxAgeDays = i("data_max_age_days", d.dataMaxAgeDays);
@@ -294,6 +295,8 @@ bool Config::load(const QString& path, QString* error)
     popupPosition = s("popup_position", b("popup_near_cursor", true) ? QStringLiteral("cursor") : QStringLiteral("last"));
     if (popupPosition != QStringLiteral("cursor") && popupPosition != QStringLiteral("last"))
         popupPosition = QStringLiteral("center");
+    popupFontScale = qBound(80, i("popup_font_scale", d.popupFontScale), 150);
+    popupOpacity = qBound(50, i("popup_opacity", d.popupOpacity), 100);
     if (o.value(QStringLiteral("popup_x")).isDouble() && o.value(QStringLiteral("popup_y")).isDouble())
         popupPos = QPoint(o.value(QStringLiteral("popup_x")).toInt(), o.value(QStringLiteral("popup_y")).toInt());
     else
@@ -337,6 +340,7 @@ bool Config::save(const QString& path, QString* error) const
     o.insert(QStringLiteral("server_timeout"), serverTimeout);
     o.insert(QStringLiteral("server_redirect"), serverRedirect);
     o.insert(QStringLiteral("trade_status"), tradeStatus);
+    o.insert(QStringLiteral("fallback_direct_trade"), fallbackDirectTrade);
     o.insert(QStringLiteral("price_currency"), priceCurrency);
     o.insert(QStringLiteral("price_currency_poe2"), priceCurrencyPoe2);
     o.insert(QStringLiteral("search_auto_delay"), searchAutoDelay);
@@ -344,6 +348,8 @@ bool Config::save(const QString& path, QString* error) const
     o.insert(QStringLiteral("auto_price_refresh"), autoPriceRefresh);
     o.insert(QStringLiteral("exchange_search"), exchangeSearch);
     o.insert(QStringLiteral("popup_position"), popupPosition);
+    o.insert(QStringLiteral("popup_font_scale"), popupFontScale);
+    o.insert(QStringLiteral("popup_opacity"), popupOpacity);
     if (popupPos) {
         o.insert(QStringLiteral("popup_x"), popupPos->x());
         o.insert(QStringLiteral("popup_y"), popupPos->y());

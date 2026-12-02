@@ -43,6 +43,7 @@ struct Config {
     QString leaguePoe2 = QStringLiteral("Standard");
     QString game = QStringLiteral("auto"); // auto / poe1 / poe2
     QString tradeStatus = QStringLiteral("securable"); // 기본: 즉시 구입만
+    bool fallbackDirectTrade = true;                   // 즉시 구입 0건이면 직접 거래 포함으로 1회 자동 재조회
     // 가격 화폐 필터 (거래소 "즉시 구입 가격" 옵션). "" = 등가물(모든 화폐)
     // 기본은 기준 화폐 + 신성만 -> 색채/쥬얼러 같은 잡화폐로 올린 매물 거름
     QString priceCurrency = QStringLiteral("chaos_divine");       // PoE1
@@ -52,6 +53,8 @@ struct Config {
     bool autoPriceRefresh = true; // 조건을 바꾸면 시세 재조회
     bool exchangeSearch = true; // 화폐거래소 체결 기준가와 웹 일괄 교환 매물
     QString popupPosition = QStringLiteral("center"); // 창 위치: center(화면 가운데) / cursor(커서 근처) / last(마지막 위치)
+    int popupFontScale = 100;                         // 팝업 글자 크기 비율 (80~150%)
+    int popupOpacity = 100;                           // 팝업 불투명도 (50~100%)
     std::optional<QPoint> popupPos;                   // 사용자가 끌어다 놓은 팝업 위치 (재시작 후에도 기억)
     bool closeOnOutsideClick = true; // 팝업 바깥(게임 화면)을 누르면 닫음
     bool clipboardWatch = true;      // 게임에서 Ctrl+C 로 복사해도 창 띄움 ({Run} 단축키와 별개)

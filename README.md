@@ -3,6 +3,16 @@
 Path of Exile 아이템 위에서 PoE1은 Alt+D, PoE2는 Alt+E(또는 Ctrl+C)를 누르면 팝업을 띄워 시세를 바로 보여 주는 Windows 도구입니다.
 [phiDelPark/PoeTradeSearch](https://github.com/phiDelPark/PoeTradeSearch)를 C++ / Qt 6로 다시 만들었습니다.
 
+## 사용 안내
+
+개인이 만든 비공식 도구입니다. Grinding Gear Games 및 카카오게임즈와 관계가 없으며 두 회사의 보증을 받지 않습니다.
+
+> This product isn't affiliated with or endorsed by Grinding Gear Games or Kakao Games in any way.
+
+시세 검색 단축키는 아이템 설명을 클립보드에 한 번 복사하고, 채팅 단축키는 한 번에 한 줄을 보냅니다. 시세는 공식 거래소 API에서 조회합니다. 게임 파일이나 메모리에 접근하지 않으며, 마우스를 대신 움직이거나 화면을 캡처하지 않습니다.
+
+계정 제재 여부는 운영사의 정책과 판단에 따릅니다. 이 점을 참고해 사용 여부를 결정해 주세요.
+
 ## 스크린샷
 
 ### 시세 검색 팝업
@@ -68,9 +78,7 @@ cmake --build build
 
 GPL-3.0입니다. 원본이 GPL-3.0이므로 같은 라이선스를 따릅니다.
 
-Qt 6(LGPL-3.0) 등 함께 쓰는 저작물의 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. Path of Exile은 Grinding Gear Games의 상표이며, 이 프로그램은 Grinding Gear Games 및 카카오게임즈와 관계가 없습니다.
+Qt 6(LGPL-3.0) 등 함께 쓰는 저작물의 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다. Path of Exile은 Grinding Gear Games의 상표입니다.
 
 - 시세 데이터: GGG / 카카오 공식 거래소 API
 - 옵션 매칭·고유 그림 데이터: [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade), [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2) (MIT)
-
-이 프로젝트는 Grinding Gear Games 및 Kakao Games와 관계가 없습니다.

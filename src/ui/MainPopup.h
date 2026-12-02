@@ -46,6 +46,7 @@ public:
     void showItem(const ParsedItem& parsed, const GameDb* gdb, const Config& cfg, Lang server);
     // 설정 변경(서버/판매방식/가격화폐)을 열려 있는 팝업에 반영. 바뀐 값이 있으면 true
     bool syncConfig(const Config& cfg, Lang server);
+    void applyAppearance(const Config& cfg); // 글자 크기 / 창 투명도 반영
     void fitToAvailableHeight(int height);
 private:
     void refitHeight();      // 저장한 화면 높이 기준으로 창 높이를 내용에 다시 맞춤
@@ -84,9 +85,12 @@ public:
     // ×N 묶기 기준: 등록 시간(agoText)만 빼고 모든 칸 + 구분 + 반올림 전 가격·화폐
     static QString priceGroupKey(const PriceRow& row);
     void priceDone(const QString& summary, const QString& count, const QString& tooltip = QString(),
-                   double noteAmount = 0, const QString& noteCurrency = QString());
-    void pricePageStatus(bool hasMore, int loaded, int total, const QString& status = {}, int exchangeCount = -1);
+                   double noteAmount = 0, const QString& noteCurrency = QString(), bool fellBack = false,
+                   int total = -1);
+    void pricePageStatus(bool hasMore, int loaded, int total, const QString& status = {}, int exchangeCount = -1,
+                         bool fellBack = false);
     void priceIdle(const QString& msg);
+    bool usingFallbackDirectTrade() const { return m_fallbackActive && !m_priceStale; }
     void showCopyFeedback(const QString& msg, bool ok = true);
     void setRateLimitStatus(const RateLimiter::Status& status);
     void clearPrices();
@@ -144,6 +148,7 @@ private:
     void renderMisc(const ItemFilterState& st);
     void applyRarityColor(const ParsedItem& it);
     void setPriceText(const QString& plain, const QString& color = QString());
+    void setFallbackNotice(bool active, bool empty = false);
     QString withUnitIcons(const QString& plain) const;
     void applyUnitIcon(QTableWidgetItem* item) const;
     void copyRowPriceNote(int row);
@@ -167,6 +172,9 @@ private:
     QString m_idleText;
     int m_cfgRange = 10;
     Config m_cfg;
+    QFont m_baseFont;
+    double m_baseFontPt = 9.0;
+    int m_fontScale = 100;
 
 
     QComboBox* m_rarity;
@@ -275,6 +283,8 @@ private:
     QLabel* m_settlementPrice;
     QLabel* m_settlementDetails;
     QLabel* m_settlementNotice;
+    QLabel* m_fallbackNotice = nullptr;
+    bool m_fallbackActive = false;
     QWidget* m_itemFilters;
     QWidget* m_webPriceControls;
     QWidget* m_webPriceFooter;

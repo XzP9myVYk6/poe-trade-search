@@ -81,6 +81,8 @@ struct PriceOutcome {
     QString count; // "20/2379 검색 · 교환 12건"
     QString tooltip; // "분포: ..."
     PriceTag note;
+    bool fellBack = false; // 즉시 구입 0건 -> 직접 거래 포함 재조회 결과
+    int total = 0;
 };
 
 // "더 불러오기" 상태 줄
@@ -90,6 +92,7 @@ struct PricePageStatus {
     int total = 0;
     QString message;
     int exchangeCount = -1;
+    bool fellBack = false;
 };
 
 // 시세 조회 세션: 환율, 1분 결과 캐시, 교환+일반 조회, 추가 조회(페이지), 취소/초기화를 한곳에서.
@@ -110,6 +113,7 @@ public:
         ParsedItem item;     // 열 결정, 아이콘 학습
         Lang lang = Lang::En; // 일반 검색 서버 (번역 결과에 따라 Target.server 와 다를 수 있음)
         QJsonObject query;
+        QJsonObject fallbackQuery; // 1차 검색 결과가 0건일 때 재시도할 쿼리 (즉시 구입 0건 -> 직접 거래 포함)
         int count = 20;
         QString exchangeId; // 비면 교환 조회 안 함 (설정 꺼짐/교환 아이템 아님)
     };
@@ -172,6 +176,7 @@ private:
         int next = 0;
         int loaded = 0;
         int exchangeCount = -1;
+        bool fellBack = false;
         bool loading = false;
     };
     struct Cached {
@@ -191,6 +196,7 @@ private:
         Request req;
         Rates rates;
         bool withExchange = false;
+        bool fellBack = false;
     };
 
     static QString ratesKey(const Target& t);

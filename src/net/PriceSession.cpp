@@ -175,7 +175,7 @@ void PriceSession::onFiltersChanged(bool autoRefresh, bool popupVisible)
     if (!m_pages)
         return;
     // 이전 조건의 매물은 더 불러오지 않음
-    emit pageStatus({false, m_pages->loaded, m_pages->search.total, {}, m_pages->exchangeCount});
+    emit pageStatus({false, m_pages->loaded, m_pages->search.total, {}, m_pages->exchangeCount, m_pages->fellBack});
     m_pages.reset();
 }
 
@@ -309,12 +309,15 @@ void PriceSession::runNormal(const Run& run, const ExchangePart& ex)
 {
     const Target& t = run.target;
     const Lang lang = run.req.lang;
-    emit status(QStringLiteral("시세 확인중..."));
+    if (!run.fellBack)
+        emit status(QStringLiteral("시세 확인중..."));
     auto onProgress = [this, run, lang](const TradePort::PriceProgress& p) {
         if (!current(run))
             return;
         appendListings(run.target.game, lang, run.rates, p.listings);
-        emit status(QStringLiteral("시세 확인중... %1/%2").arg(p.fetched).arg(p.requested));
+        emit status(run.fellBack
+                        ? QStringLiteral("직접 거래 포함 재조회 중... %1/%2").arg(p.fetched).arg(p.requested)
+                        : QStringLiteral("시세 확인중... %1/%2").arg(p.fetched).arg(p.requested));
     };
 
     // 같은 조건을 1분 안에 다시 조회하면 요청 안 보내고 저장한 결과 (요청 제한 절약)
@@ -341,10 +344,24 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
 {
     if (run.token != m_token)
         return;
+    if (run.revision != m_revision) {
+        m_token = 0;
+        m_lookupActive = false;
+        return;
+    }
+    // 즉시 구입만 결과가 0건이면 직접 거래 포함 쿼리로 1회 자동 재조회
+    if (error.isEmpty() && all.total == 0 && all.listings.isEmpty() && !run.fellBack &&
+        !run.req.fallbackQuery.isEmpty()) {
+        Run fb = run;
+        fb.req.query = run.req.fallbackQuery;
+        fb.req.fallbackQuery = {};
+        fb.fellBack = true;
+        emit status(QStringLiteral("즉시 구입 0건 · 직접 거래 포함 재조회 중..."));
+        runNormal(fb, ex);
+        return;
+    }
     m_token = 0;
     m_lookupActive = false;
-    if (run.revision != m_revision)
-        return;
     const Game g = run.target.game;
     const Lang lang = run.req.lang;
     emit listingsForIcon(run.req.item, all.listings);
@@ -355,11 +372,16 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
     const QString dist =
         PriceSummary::summarize(all.listings, [this, g, lang](const QString& id) { return name(g, lang, id); });
     PriceOutcome out;
+    out.fellBack = run.fellBack;
+    out.total = all.total;
     if (all.listings.isEmpty()) {
         if (!error.isEmpty())
             out.summary = QStringLiteral("일반 검색 실패");
+        else if (all.total == 0)
+            out.summary = run.fellBack ? QStringLiteral("웹 매물이 없습니다 (직접 거래 포함)")
+                                       : QStringLiteral("웹 매물이 없습니다");
         else
-            out.summary = all.total == 0 ? QStringLiteral("웹 매물이 없습니다") : QStringLiteral("가격이 붙은 매물이 없습니다");
+            out.summary = QStringLiteral("가격이 붙은 매물이 없습니다");
     } else {
         const Estimate e = estimatePrice(all.listings, run.rates);
         if (e.ok) {
@@ -382,6 +404,8 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
     out.count = QStringLiteral("%1/%2 검색").arg(loaded).arg(all.total);
     if (run.withExchange && ex.count >= 0)
         out.count += QStringLiteral(" · 교환 %1건").arg(ex.count);
+    if (run.fellBack)
+        out.count += QStringLiteral(" · 직접 거래 포함");
     if (!dist.isEmpty())
         out.tooltip = QStringLiteral("분포: ") + dist;
     emit done(out);
@@ -394,6 +418,7 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
         p.next = all.fetched;
         p.loaded = loaded;
         p.exchangeCount = run.withExchange ? ex.count : -1;
+        p.fellBack = run.fellBack;
         m_pages = p;
         emitPageStatus(error.isEmpty() ? QString() : QStringLiteral("추가 조회 실패"));
     }
@@ -475,6 +500,7 @@ void PriceSession::emitPageStatus(const QString& message)
     s.loaded = page.loaded;
     s.total = page.search.total;
     s.exchangeCount = page.exchangeCount;
+    s.fellBack = page.fellBack;
     const bool reachedServerLimit = page.next == ids && page.next < page.search.total;
     s.message = message.isEmpty() && reachedServerLimit ? QStringLiteral("거래소 제공 매물 끝") : message;
     emit pageStatus(s);
