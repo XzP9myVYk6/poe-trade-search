@@ -51,6 +51,7 @@ public:
 
     // ---- 고수준
     // SearchResult / PriceProgress / ExchangeResult 는 TradePort 에 있음
+    static SearchResult parseSearchReply(int status, const QByteArray& data, const QString& error);
     void search(Game g, Lang server, const QString& league, const QJsonObject& query,
                 std::function<void(const SearchResult&)> cb, quint64 token = 0);
 

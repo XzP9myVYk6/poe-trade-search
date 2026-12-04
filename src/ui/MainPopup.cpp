@@ -886,6 +886,7 @@ void MainPopup::clearRows()
 
 void MainPopup::markStale()
 {
+    setDirectTradeSearch({});
     m_priceMoreAvailable = false;
     emit priceFiltersChanged();
     if (m_uniquePending)
@@ -2004,6 +2005,7 @@ void MainPopup::clearPrices()
 
 void MainPopup::priceBusy(const QString& msg)
 {
+    setDirectTradeSearch({});
     m_webLookupStarted = true;
     m_priceMoreAvailable = false;
     m_priceStale = false;
@@ -2526,6 +2528,7 @@ void MainPopup::pricePageStatus(bool hasMore, int loaded, int total, const QStri
 
 void MainPopup::priceIdle(const QString& msg)
 {
+    setDirectTradeSearch({});
     m_webLookupStarted = false;
     m_priceStale = false;
     m_estimateAmount = 0;
@@ -2639,7 +2642,22 @@ void MainPopup::showPriceContextMenu(const QPoint& pos)
 void MainPopup::setSearchBusy(bool busy)
 {
     m_search->setEnabled(!busy);
-    m_search->setText(busy ? QStringLiteral("거래소 여는 중...") : QStringLiteral("거래소에서 찾기"));
+    if (busy)
+        m_search->setText(QStringLiteral("거래소 여는 중..."));
+    else
+        setDirectTradeSearch(m_directTradeSearch);
+}
+
+void MainPopup::setDirectTradeSearch(const QUrl& url)
+{
+    m_directTradeSearch = url;
+    if (!url.isEmpty() && !m_webLookupStarted)
+        setPriceText(m_priceText, QStringLiteral("#ff7676"));
+    if (m_search->isEnabled())
+        m_search->setText(url.isEmpty() ? QStringLiteral("거래소에서 찾기") : QStringLiteral("거래소에서 직접 검색"));
+    m_search->setToolTip(url.isEmpty()
+                            ? QStringLiteral("지금 조건으로 거래소 웹 페이지를 엽니다. 팝업은 Esc 로 닫습니다")
+                            : QStringLiteral("브라우저에서 같은 조건으로 검색합니다. 거래소 로그인이 필요할 수 있습니다."));
 }
 
 void MainPopup::keyPressEvent(QKeyEvent* e)

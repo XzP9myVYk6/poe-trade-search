@@ -471,6 +471,32 @@ private slots:
         }
     }
 
+    void complexSearchOffersFailedQuery()
+    {
+        FakePort port;
+        PriceSession s(&port, nullptr, clock());
+        Recorder rec(s);
+        QSignalSpy fallback(&s, &PriceSession::searchTooComplex);
+        primeRates(s, port);
+        s.startLookup(kTarget, requestFor());
+        QCOMPARE(port.prices.size(), 1);
+
+        TradePort::PriceProgress result;
+        result.search.tooComplex = true;
+        port.prices[0].done(result, QStringLiteral("Query is too complex"));
+
+        QCOMPARE(rec.idle.size(), 1);
+        QVERIFY(rec.idle.first().contains(QStringLiteral("거래소에 로그인")));
+        QCOMPARE(fallback.size(), 1);
+        const auto args = fallback.first();
+        QCOMPARE(args.at(0).value<Game>(), kTarget.game);
+        QCOMPARE(args.at(1).value<Lang>(), port.prices[0].lang);
+        QCOMPARE(args.at(2).toString(), kTarget.league);
+        QCOMPARE(args.at(3).toJsonObject(), port.prices[0].query);
+        QVERIFY(!s.lookupActive());
+        QVERIFY(!s.hasPages());
+    }
+
     // 6. 추정이 안 되면(환산 못 하는 화폐) 분포 요약
     void estimateFallsBackToDistribution()
     {

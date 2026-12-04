@@ -182,23 +182,34 @@ void TradeClient::start(const Job& j)
     });
 }
 
+TradeClient::SearchResult TradeClient::parseSearchReply(int status, const QByteArray& data, const QString& error)
+{
+    SearchResult r;
+    r.error = error;
+    if (!error.isEmpty()) {
+        const QString message = apiError(data);
+        r.tooComplex = status == 400 &&
+                       (message.contains(QStringLiteral("query is too complex"), Qt::CaseInsensitive) ||
+                        (message.contains(QStringLiteral("복잡")) &&
+                         (message.contains(QStringLiteral("검색")) || message.contains(QStringLiteral("쿼리")))));
+        return r;
+    }
+    const QJsonObject o = QJsonDocument::fromJson(data).object();
+    r.id = o.value(QStringLiteral("id")).toString();
+    r.total = o.value(QStringLiteral("total")).toInt();
+    for (const auto& v : o.value(QStringLiteral("result")).toArray())
+        r.ids << v.toString();
+    if (r.id.isEmpty())
+        r.error = QStringLiteral("검색 응답 형식이 올바르지 않습니다");
+    return r;
+}
+
 void TradeClient::search(Game g, Lang server, const QString& league, const QJsonObject& query,
                          std::function<void(const SearchResult&)> cb, quint64 token)
 {
     post(Policy::Search, endpoints::search(g, server, league), QJsonDocument(query).toJson(QJsonDocument::Compact),
-         [cb](int, const QByteArray& body, const QString& error) {
-             SearchResult r;
-             r.error = error;
-             if (error.isEmpty()) {
-                 const QJsonObject o = QJsonDocument::fromJson(body).object();
-                 r.id = o.value(QStringLiteral("id")).toString();
-                 r.total = o.value(QStringLiteral("total")).toInt();
-                 for (const auto& v : o.value(QStringLiteral("result")).toArray())
-                     r.ids << v.toString();
-                 if (r.id.isEmpty())
-                     r.error = QStringLiteral("검색 응답 형식이 올바르지 않습니다");
-             }
-             cb(r);
+         [cb](int status, const QByteArray& body, const QString& error) {
+             cb(parseSearchReply(status, body, error));
          },
          token);
 }
@@ -208,11 +219,11 @@ void TradeClient::priceCheck(Game g, Lang server, const QString& league, const Q
 {
     search(g, server, league, query, [this, g, server, count, progress, done, token](const SearchResult& sr) {
         auto all = std::make_shared<PriceProgress>();
+        all->search = sr;
         if (!sr.error.isEmpty()) {
             done(*all, sr.error);
             return;
         }
-        all->search = sr;
         all->total = sr.total;
         all->requested = qBound(0, count, static_cast<int>(sr.ids.size()));
         fetchFirstPricePage(g, server, all, progress, done, token);

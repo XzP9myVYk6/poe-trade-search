@@ -21,6 +21,7 @@ public:
         QStringList ids;
         int total = 0;
         QString error;
+        bool tooComplex = false;
     };
     struct PriceProgress {
         QVector<Listing> listings; // 이번에 새로 받은 것

@@ -462,6 +462,17 @@ private slots:
                  QStringLiteral("{\"a\":\"1+1 50%\"}"));
     }
 
+    void searchComplexityError()
+    {
+        const QByteArray body =
+            R"({"error":{"code":2,"message":"Query is too complex. Please reduce the amount of filters used.\nLogging in will increase this limit."}})";
+        const QString error = QStringLiteral("Search failed");
+        QVERIFY(TradeClient::parseSearchReply(400, body, error).tooComplex);
+        QVERIFY(!TradeClient::parseSearchReply(429, body, error).tooComplex);
+        QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":2,"message":"Invalid query"}})", error)
+                     .tooComplex);
+    }
+
     void rateLimiter()
     {
         RateLimiter rl;

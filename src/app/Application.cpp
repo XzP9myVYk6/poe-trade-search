@@ -28,6 +28,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
+#include <QPushButton>
 #include <QUrlQuery>
 
 namespace pts {
@@ -627,18 +628,35 @@ void Application::refreshRateLimit()
     }
 }
 
-void Application::showPopupMessage(const QString& title, const QString& msg)
+void Application::showPopupMessage(const QString& title, const QString& msg, const QUrl& tradeUrl)
 {
-    QMessageBox box(QMessageBox::Information, title, msg, QMessageBox::Ok, m_popup->isVisible() ? m_popup : nullptr);
+    const bool offerDirectSearch = !tradeUrl.isEmpty();
+    QMessageBox box(QMessageBox::Information, title, msg,
+                    offerDirectSearch ? QMessageBox::Cancel : QMessageBox::Ok,
+                    m_popup->isVisible() ? m_popup : nullptr);
     box.setWindowFlags(box.windowFlags() | Qt::WindowStaysOnTopHint);
+    QPushButton* openTrade = nullptr;
+    if (offerDirectSearch) {
+        openTrade = box.addButton(QStringLiteral("거래소에서 직접 검색"), QMessageBox::AcceptRole);
+        box.button(QMessageBox::Cancel)->setText(QStringLiteral("취소"));
+        box.setDefaultButton(openTrade);
+    }
     box.exec();
     m_presence->afterModalClosed();
+    if (openTrade && box.clickedButton() == openTrade)
+        QDesktopServices::openUrl(tradeUrl);
 }
 
 void Application::openTrade()
 {
     if (!m_popup->hasItem())
         return;
+    const QUrl fallback = m_popup->directTradeSearch();
+    if (!fallback.isEmpty()) {
+        if (QDesktopServices::openUrl(fallback))
+            m_popup->hide();
+        return;
+    }
     m_client->cancel(m_openTradeToken);
     m_openTradeToken = m_client->newToken();
     const quint64 token = m_openTradeToken;
@@ -683,21 +701,29 @@ void Application::openTrade()
     if (!req.warning.isEmpty())
         notify(req.warning, QSystemTrayIcon::Warning);
     const QJsonObject& q = req.query;
+    const QUrl directUrl = endpoints::redirectSearch(g, req.server, league, QJsonDocument(q).toJson(QJsonDocument::Compact));
 
     if (m_cfg.serverRedirect) {
         m_openTradeToken = 0;
-        QDesktopServices::openUrl(endpoints::redirectSearch(g, req.server, league, QJsonDocument(q).toJson(QJsonDocument::Compact)));
+        QDesktopServices::openUrl(directUrl);
         m_popup->hide();
         return;
     }
     m_popup->setSearchBusy(true);
     m_client->search(
         g, req.server, league, q,
-        [this, token, g, lang = req.server, league](const TradeClient::SearchResult& r) {
+        [this, token, g, lang = req.server, league, directUrl](const TradeClient::SearchResult& r) {
             if (token != m_openTradeToken)
                 return;
             m_openTradeToken = 0;
             m_popup->setSearchBusy(false);
+            if (r.tooComplex) {
+                showPopupMessage(QStringLiteral("검색 조건이 너무 복잡합니다"),
+                                 QStringLiteral("선택한 필터 조합이 비로그인 검색 한도를 넘었습니다.\n"
+                                                "거래소에 로그인한 브라우저에서 같은 조건으로 검색할 수 있습니다."),
+                                 directUrl);
+                return;
+            }
             if (!r.error.isEmpty()) {
                 showPopupMessage(QStringLiteral("검색 실패"),
                                  QStringLiteral("거래소 검색에 실패했습니다: %1\n한국/글로벌 거래소에 접속되는지 확인한 뒤 다시 시도해 주세요.").arg(r.error));
@@ -762,6 +788,11 @@ void Application::wirePriceSession()
     connect(m_price, &PriceSession::busy, m_popup, &MainPopup::priceBusy);
     connect(m_price, &PriceSession::status, m_popup, &MainPopup::priceStatus);
     connect(m_price, &PriceSession::idle, m_popup, &MainPopup::priceIdle);
+    connect(m_price, &PriceSession::searchTooComplex, m_popup,
+            [this](Game game, Lang server, const QString& league, const QJsonObject& query) {
+                m_popup->setDirectTradeSearch(
+                    endpoints::redirectSearch(game, server, league, QJsonDocument(query).toJson(QJsonDocument::Compact)));
+            });
     connect(m_price, &PriceSession::columns, m_popup, [this](const PriceColumns& c) { m_popup->priceColumns(c); });
     connect(m_price, &PriceSession::row, m_popup, &MainPopup::priceAddRow);
     connect(m_price, &PriceSession::done, m_popup, [this](const PriceOutcome& o) {

@@ -12,6 +12,7 @@
 #include <QPoint>
 #include <QStringList>
 #include <QTimer>
+#include <QUrl>
 #include <QWidget>
 
 class QCheckBox;
@@ -95,6 +96,8 @@ public:
     void setRateLimitStatus(const RateLimiter::Status& status);
     void clearPrices();
     void setSearchBusy(bool busy);
+    void setDirectTradeSearch(const QUrl& url);
+    QUrl directTradeSearch() const { return m_directTradeSearch; }
 
     void setLeagueTitle(const QString& league);
     QString leagueTitle() const { return m_leagueText; }
@@ -317,6 +320,7 @@ private:
     QLabel* m_rateLimit = nullptr; // "요청 가능 4/5" / "요청 대기 7초" (호버 시 3구간 상세)
 
     QPushButton* m_search;
+    QUrl m_directTradeSearch;
     QPushButton* m_copyEnglish;
 
     // 미감정 고유 후보 (매물 표 자리)

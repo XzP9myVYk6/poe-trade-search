@@ -366,7 +366,12 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
     const Lang lang = run.req.lang;
     emit listingsForIcon(run.req.item, all.listings);
     if (!error.isEmpty() && all.listings.isEmpty() && ex.amount <= 0) {
-        emit idle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
+        if (all.search.tooComplex) {
+            emit idle(QStringLiteral("검색 조건이 복잡합니다. 거래소에 로그인해 다시 검색하세요."));
+            emit searchTooComplex(g, lang, run.target.league, run.req.query);
+        } else {
+            emit idle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
+        }
         return;
     }
     const QString dist =
@@ -406,9 +411,13 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
         out.count += QStringLiteral(" · 교환 %1건").arg(ex.count);
     if (run.fellBack)
         out.count += QStringLiteral(" · 직접 거래 포함");
+    if (all.search.tooComplex)
+        out.count += QStringLiteral(" · 일반 검색은 거래소 로그인 필요");
     if (!dist.isEmpty())
         out.tooltip = QStringLiteral("분포: ") + dist;
     emit done(out);
+    if (all.search.tooComplex)
+        emit searchTooComplex(g, lang, run.target.league, run.req.query);
     if (!all.search.ids.isEmpty() && all.fetched < all.total) {
         Pages p;
         p.game = g;

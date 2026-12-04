@@ -157,6 +157,7 @@ signals:
     void done(const pts::PriceOutcome& outcome);
     void pageStatus(const pts::PricePageStatus& page);
     void idle(const QString& msg);
+    void searchTooComplex(pts::Game game, pts::Lang server, const QString& league, const QJsonObject& query);
     void refreshDue(); // 조건 변경 자동 재조회 시각
     void currenciesNeeded(pts::Game g, pts::Lang l, const QStringList& ids); // 화폐 아이콘
     void listingsForIcon(const pts::ParsedItem& item, const QVector<pts::Listing>& listings);
