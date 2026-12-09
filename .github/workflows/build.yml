@@ -67,7 +67,13 @@ jobs:
       - name: Test
         env:
           PTS_EXPECT_VERSION: ${{ steps.ver.outputs.version }}
-        run: ctest --test-dir build --output-on-failure
+        run: |
+          ctest --test-dir build --output-on-failure
+          $testExit = $LASTEXITCODE
+          if ($testExit -ne 0 -and (Test-Path build/test_ui.log)) {
+            Get-Content build/test_ui.log
+          }
+          exit $testExit
 
       - name: Package
         shell: pwsh
