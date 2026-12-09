@@ -70,7 +70,7 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     const auto addGroup = [basic](QVBoxLayout* column, const QString& title) {
         auto* group = new QGroupBox(title, basic);
         auto* form = new QFormLayout(group);
-        form->setVerticalSpacing(4);
+        form->setVerticalSpacing(2);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         column->addWidget(group);
         return form;

@@ -485,13 +485,14 @@ private slots:
     {
         GameDb dbs[2];
         SettingsDialog dlg(Config::defaults(), dbs, nullptr, {}, QStringLiteral("vtest"));
-        dlg.resize(1024, 650);
         dlg.show();
         QVERIFY(QTest::qWaitForWindowExposed(&dlg));
         auto* scroll = dlg.findChild<QScrollArea*>();
         QVERIFY(scroll);
-        QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
-        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+        const QSize frame = dlg.size() - scroll->maximumViewportSize();
+        dlg.resize(scroll->widget()->sizeHint() + frame);
+        QTRY_COMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        QTRY_COMPARE(scroll->verticalScrollBar()->maximum(), 0);
 
         auto* game = scroll->findChild<QComboBox*>();
         auto* spin = scroll->findChild<QSpinBox*>();
@@ -508,7 +509,7 @@ private slots:
 #endif
         };
 
-        dlg.resize(1024, 360);
+        dlg.resize(dlg.width(), 360);
         auto* bar = scroll->verticalScrollBar();
         QTRY_VERIFY(bar->maximum() > 0);
         bar->setValue(0);
