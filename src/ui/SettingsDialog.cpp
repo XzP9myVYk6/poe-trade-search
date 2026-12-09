@@ -13,12 +13,14 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScreen>
 #include <QScrollArea>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -26,8 +28,22 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 namespace pts {
+
+namespace {
+
+template <typename Widget>
+class SettingsInput : public Widget {
+public:
+    using Widget::Widget;
+
+protected:
+    void wheelEvent(QWheelEvent* event) override { event->ignore(); }
+};
+
+} // namespace
 
 SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStore* checked, StatTextFn statText,
                                const QString& versionInfo,
@@ -36,7 +52,6 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
 {
     setWindowTitle(QStringLiteral("설정"));
     setWindowFlags(windowFlags() | Qt::WindowStaysOnTopHint);
-    resize(560, 520);
 
     auto* root = new QVBoxLayout(this);
     auto* tabs = new QTabWidget(this);
@@ -47,43 +62,72 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     basicScroll->setWidgetResizable(true);
     basicScroll->setFrameShape(QFrame::NoFrame);
     auto* basic = new QWidget(basicScroll);
-    auto* f = new QFormLayout(basic);
+    auto* columns = new QHBoxLayout(basic);
+    auto* left = new QVBoxLayout;
+    auto* right = new QVBoxLayout;
+    columns->addLayout(left, 1);
+    columns->addLayout(right, 1);
+    const auto addGroup = [basic](QVBoxLayout* column, const QString& title) {
+        auto* group = new QGroupBox(title, basic);
+        auto* form = new QFormLayout(group);
+        form->setVerticalSpacing(4);
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        column->addWidget(group);
+        return form;
+    };
+    auto* trade = addGroup(left, QStringLiteral("거래소"));
+    auto* prices = addGroup(left, QStringLiteral("시세 조회"));
+    left->addStretch();
+    auto* filters = addGroup(right, QStringLiteral("검색 필터 기본값"));
+    auto* popup = addGroup(right, QStringLiteral("팝업 및 동작"));
+    auto* updates = addGroup(right, QStringLiteral("업데이트"));
+    right->addStretch();
 
-    m_game = new QComboBox(basic);
+    m_game = new SettingsInput<QComboBox>(trade->parentWidget());
     m_game->addItem(QStringLiteral("자동 (게임 창 제목으로 판단)"), QStringLiteral("auto"));
     m_game->addItem(QStringLiteral("PoE1 고정"), QStringLiteral("poe1"));
     m_game->addItem(QStringLiteral("PoE2 고정"), QStringLiteral("poe2"));
     m_game->setCurrentIndex(qMax(0, m_game->findData(cfg.game)));
-    f->addRow(QStringLiteral("게임:"), m_game);
+    trade->addRow(QStringLiteral("게임:"), m_game);
 
-    m_league1 = new QComboBox(basic);
-    m_league2 = new QComboBox(basic);
+    m_league1 = new SettingsInput<QComboBox>(trade->parentWidget());
+    m_league2 = new SettingsInput<QComboBox>(trade->parentWidget());
     fillLeagues(m_league1, dbs[0], cfg.league);
     fillLeagues(m_league2, dbs[1], cfg.leaguePoe2);
-    f->addRow(QStringLiteral("PoE1 리그:"), m_league1);
-    f->addRow(QStringLiteral("PoE2 리그:"), m_league2);
+    trade->addRow(QStringLiteral("PoE1 리그:"), m_league1);
+    trade->addRow(QStringLiteral("PoE2 리그:"), m_league2);
 
-    m_server = new QComboBox(basic);
+    m_server = new SettingsInput<QComboBox>(trade->parentWidget());
     m_server->addItem(QStringLiteral("자동 (아이템 언어)"));
     m_server->addItem(QStringLiteral("한국 (카카오)"));
     m_server->addItem(QStringLiteral("글로벌 (GGG)"));
     m_server->setCurrentIndex(qBound(0, cfg.serverType, 2));
     m_server->setToolTip(QStringLiteral("거래소 검색 및 시세 조회에 사용할 서버를 고릅니다. 자동은 아이템 언어에 따라 한국/글로벌을 선택합니다."));
-    f->addRow(QStringLiteral("검색 서버:"), m_server);
+    trade->addRow(QStringLiteral("검색 서버:"), m_server);
 
-    m_status = new QComboBox(basic);
+    m_status = new SettingsInput<QComboBox>(trade->parentWidget());
     for (const auto& sc : ui::tradeStatusChoices())
         m_status->addItem(sc.first, sc.second);
     m_status->setCurrentIndex(qMax(0, m_status->findData(cfg.tradeStatus)));
-    f->addRow(QStringLiteral("판매 방식:"), m_status);
-    m_fallbackDirectTrade = new QCheckBox(QStringLiteral("즉시 구입 매물이 없으면 직접 거래 매물까지 자동으로 다시 찾기"), basic);
+    trade->addRow(QStringLiteral("판매 방식:"), m_status);
+    m_fallbackDirectTrade = new QCheckBox(QStringLiteral("즉시 구입 매물 0건이면 직접 거래도 조회"), trade->parentWidget());
     m_fallbackDirectTrade->setToolTip(QStringLiteral("판매 방식이 '즉시 구입만'일 때 매물이 0건이면 즉시 구입 + 직접 거래로 1회 자동 재조회하고 안내를 표시합니다"));
     m_fallbackDirectTrade->setChecked(cfg.fallbackDirectTrade);
-    f->addRow(m_fallbackDirectTrade);
+    trade->addRow(m_fallbackDirectTrade);
+
+    m_redirect = new QCheckBox(QStringLiteral("브라우저에서 직접 검색 (server_redirect)"), trade->parentWidget());
+    m_redirect->setChecked(cfg.serverRedirect);
+    trade->addRow(m_redirect);
+
+    m_timeout = new SettingsInput<QSpinBox>(trade->parentWidget());
+    m_timeout->setRange(1, 60);
+    m_timeout->setValue(cfg.serverTimeout);
+    m_timeout->setSuffix(QStringLiteral("초"));
+    trade->addRow(QStringLiteral("서버 대기 시간:"), m_timeout);
 
     // 가격 화폐: 등가물이면 색채 같은 잡화폐로 올린 매물까지 다 나옴
     auto currencyBox = [&](Game g, const QString& cur) {
-        auto* c = new QComboBox(basic);
+        auto* c = new SettingsInput<QComboBox>(prices->parentWidget());
         for (const TradeChoice& pc : priceCurrencies(g))
             c->addItem(pc.text, pc.id);
         if (c->findData(cur) < 0)
@@ -93,11 +137,11 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
         return c;
     };
     m_currency1 = currencyBox(Game::Poe1, cfg.priceCurrency);
-    f->addRow(QStringLiteral("가격 화폐 (PoE1):"), m_currency1);
+    prices->addRow(QStringLiteral("가격 화폐 (PoE1):"), m_currency1);
     m_currency2 = currencyBox(Game::Poe2, cfg.priceCurrencyPoe2);
-    f->addRow(QStringLiteral("가격 화폐 (PoE2):"), m_currency2);
+    prices->addRow(QStringLiteral("가격 화폐 (PoE2):"), m_currency2);
 
-    m_beforeDay = new QComboBox(basic);
+    m_beforeDay = new SettingsInput<QComboBox>(prices->parentWidget());
     for (auto p : {qMakePair(-1, QStringLiteral("자동 (즉시 구입만: 언제든 / 직접 거래 포함: 3일)")),
                    qMakePair(0, QStringLiteral("모두")), qMakePair(1, QStringLiteral("1일 이내")),
                    qMakePair(3, QStringLiteral("3일 이내")), qMakePair(7, QStringLiteral("1주 이내")),
@@ -112,84 +156,52 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
         }
         m_beforeDay->setCurrentIndex(idx);
     }
-    f->addRow(QStringLiteral("등록일 제한:"), m_beforeDay);
+    prices->addRow(QStringLiteral("등록일 제한:"), m_beforeDay);
 
-    m_listCount = new QComboBox(basic);
+    m_listCount = new SettingsInput<QComboBox>(prices->parentWidget());
     for (int n : {10, 20, 40, 60, 80})
         m_listCount->addItem(QStringLiteral("%1개").arg(n), n);
     m_listCount->setCurrentIndex(qMax(0, m_listCount->findData(cfg.searchListCount)));
-    f->addRow(QStringLiteral("시세 목록 수 (많을수록 느림):"), m_listCount);
+    prices->addRow(QStringLiteral("시세 목록 수 (많을수록 느림):"), m_listCount);
 
-    m_priceMin = new QSpinBox(basic);
+    m_priceMin = new SettingsInput<QSpinBox>(prices->parentWidget());
     m_priceMin->setRange(0, 100000);
     m_priceMin->setValue(cfg.searchPriceMinimum);
-    f->addRow(QStringLiteral("시세 최소 가격 (0 = 전부):"), m_priceMin);
+    prices->addRow(QStringLiteral("시세 최소 가격 (0 = 전부):"), m_priceMin);
 
-    m_statRange = new QSpinBox(basic);
+    m_collapse = new QCheckBox(QStringLiteral("시세 조회 시 계정별로 묶기"), prices->parentWidget());
+    m_collapse->setToolTip(QStringLiteral("한 판매자의 매물이 시세 목록을 채우지 않도록 묶습니다."));
+    m_collapse->setChecked(cfg.collapseListings);
+    prices->addRow(m_collapse);
+
+    m_autoPrice = new QCheckBox(QStringLiteral("창이 뜨면 바로 시세 조회"), prices->parentWidget());
+    m_autoPrice->setChecked(cfg.autoPriceCheck);
+    prices->addRow(m_autoPrice);
+    m_autoPriceRefresh = new QCheckBox(QStringLiteral("검색 조건 변경 시 시세 다시 조회"), prices->parentWidget());
+    m_autoPriceRefresh->setChecked(cfg.autoPriceRefresh);
+    prices->addRow(m_autoPriceRefresh);
+    m_exchangeSearch = new QCheckBox(QStringLiteral("화폐거래소 체결가 및 웹 일괄 교환 매물 조회"), prices->parentWidget());
+    m_exchangeSearch->setToolTip(QStringLiteral("지원 품목은 체결가부터 표시. 옵션을 끄면 일반 웹 매물 조회."));
+    m_exchangeSearch->setChecked(cfg.exchangeSearch);
+    prices->addRow(m_exchangeSearch);
+
+    m_statRange = new SettingsInput<QSpinBox>(filters->parentWidget());
     m_statRange->setRange(0, 50);
     m_statRange->setSuffix(QStringLiteral("%"));
     m_statRange->setValue(cfg.searchStatRange);
     m_statRange->setToolTip(QStringLiteral("옵션 최소값을 값의 N%만큼 낮춰서 채웁니다 (0 = 일치). 고유는 롤 범위 폭을 기준으로 합니다"));
-    f->addRow(QStringLiteral("옵션 값 완화:"), m_statRange);
-    m_collapse = new QCheckBox(QStringLiteral("시세 조회 시 계정별로 묶기 (한 판매자의 매물이 목록을 채우지 않도록)"), basic);
-    m_collapse->setChecked(cfg.collapseListings);
-    f->addRow(m_collapse);
-
-    m_autoPrice = new QCheckBox(QStringLiteral("창이 뜨면 바로 시세 조회"), basic);
-    m_autoPrice->setChecked(cfg.autoPriceCheck);
-    f->addRow(m_autoPrice);
-    m_autoPriceRefresh = new QCheckBox(QStringLiteral("검색 조건을 바꾸면 시세를 자동으로 다시 조회합니다."), basic);
-    m_autoPriceRefresh->setChecked(cfg.autoPriceRefresh);
-    f->addRow(m_autoPriceRefresh);
-    m_exchangeSearch = new QCheckBox(QStringLiteral("화폐거래소 체결가 및 웹 일괄 교환 매물 조회"), basic);
-    m_exchangeSearch->setToolTip(QStringLiteral("지원 품목은 체결가부터 표시. 옵션을 끄면 일반 웹 매물 조회."));
-    m_exchangeSearch->setChecked(cfg.exchangeSearch);
-    f->addRow(m_exchangeSearch);
-    m_popupPos = new QComboBox(basic);
-    m_popupPos->addItem(QStringLiteral("화면 가운데"), QStringLiteral("center"));
-    m_popupPos->addItem(QStringLiteral("마우스 커서 근처"), QStringLiteral("cursor"));
-    m_popupPos->addItem(QStringLiteral("마지막 위치"), QStringLiteral("last"));
-    m_popupPos->setCurrentIndex(qMax(0, m_popupPos->findData(cfg.popupPosition)));
-    f->addRow(QStringLiteral("창 위치:"), m_popupPos);
-    m_popupFontScale = new QSpinBox(basic);
-    m_popupFontScale->setRange(80, 150);
-    m_popupFontScale->setSingleStep(5);
-    m_popupFontScale->setSuffix(QStringLiteral("%"));
-    m_popupFontScale->setValue(qBound(80, cfg.popupFontScale, 150));
-    m_popupFontScale->setToolTip(QStringLiteral("팝업 글자 크기 비율입니다 (QHD/4K 환경에서 크게 볼 때 조절, 기본 100%)"));
-    f->addRow(QStringLiteral("글자 크기:"), m_popupFontScale);
-    m_popupOpacity = new QSpinBox(basic);
-    m_popupOpacity->setRange(50, 100);
-    m_popupOpacity->setSingleStep(5);
-    m_popupOpacity->setSuffix(QStringLiteral("%"));
-    m_popupOpacity->setValue(qBound(50, cfg.popupOpacity, 100));
-    m_popupOpacity->setToolTip(QStringLiteral("팝업 창 불투명도입니다 (100% = 불투명)"));
-    f->addRow(QStringLiteral("창 투명도:"), m_popupOpacity);
-    m_clipWatch = new QCheckBox(QStringLiteral("게임에서 Ctrl+C 로 복사해도 창 띄우기 ({Run} 단축키와 별개)"), basic);
-    m_clipWatch->setChecked(cfg.clipboardWatch);
-    f->addRow(m_clipWatch);
-    m_outsideClose = new QCheckBox(QStringLiteral("게임 화면을 누르면 창 닫기 ({Last} 단축키/트레이로 다시 열기)"), basic);
-    m_outsideClose->setChecked(cfg.closeOnOutsideClick);
-    f->addRow(m_outsideClose);
-    m_runAsAdmin = new QCheckBox(QStringLiteral("항상 관리자 권한으로 실행 (실행할 때마다 UAC 확인)"), basic);
-    m_runAsAdmin->setToolTip(QStringLiteral("게임이 관리자 권한으로 실행 중이면 단축키와 게임 화면 클릭 닫기가 동작하지 않습니다.\n"
-                                            "켜면 시작할 때 관리자 권한으로 다시 실행합니다. UAC 창에서 취소하면 일반 권한으로 계속 실행합니다."));
-    m_runAsAdmin->setChecked(cfg.runAsAdmin);
-#ifndef Q_OS_WIN
-    m_runAsAdmin->setVisible(false);
-#endif
-    f->addRow(m_runAsAdmin);
-    m_unique = new QCheckBox(QStringLiteral("고유 아이템은 옵션 전부 체크"), basic);
+    filters->addRow(QStringLiteral("옵션 값 완화:"), m_statRange);
+    m_unique = new QCheckBox(QStringLiteral("고유 아이템은 옵션 전부 체크"), filters->parentWidget());
     m_unique->setChecked(cfg.autoCheckUnique);
-    f->addRow(m_unique);
-    m_pseudo = new QCheckBox(QStringLiteral("가능하면 유사(pseudo) 옵션으로 검색"), basic);
+    filters->addRow(m_unique);
+    m_pseudo = new QCheckBox(QStringLiteral("가능하면 유사(pseudo) 옵션으로 검색"), filters->parentWidget());
     m_pseudo->setChecked(cfg.autoSelectPseudo);
-    f->addRow(m_pseudo);
-    m_totalres = new QCheckBox(QStringLiteral("저항은 합산으로 검색"), basic);
+    filters->addRow(m_pseudo);
+    m_totalres = new QCheckBox(QStringLiteral("저항은 합산으로 검색"), filters->parentWidget());
     m_totalres->setChecked(cfg.autoCheckTotalres);
-    f->addRow(m_totalres);
+    filters->addRow(m_totalres);
 
-    m_corrupt = new QComboBox(basic);
+    m_corrupt = new SettingsInput<QComboBox>(filters->parentWidget());
     m_corrupt->addItem(QStringLiteral("아이템 상태 따름 (비움)"), QString());
     m_corrupt->addItem(QStringLiteral("타락만 (yes)"), QStringLiteral("yes"));
     m_corrupt->addItem(QStringLiteral("비타락만 (no)"), QStringLiteral("no"));
@@ -197,21 +209,49 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
         const int ci = m_corrupt->findData(cfg.autoSelectCorrupt.trimmed().toLower());
         m_corrupt->setCurrentIndex(ci < 0 ? 0 : ci);
     }
-    f->addRow(QStringLiteral("장비 타락 기본값:"), m_corrupt);
-    m_byType = new QLineEdit(cfg.autoSelectByType, basic);
+    filters->addRow(QStringLiteral("장비 타락 기본값:"), m_corrupt);
+    m_byType = new QLineEdit(cfg.autoSelectByType, filters->parentWidget());
     m_byType->setPlaceholderText(QStringLiteral("예: jewel,accessory.ring"));
-    f->addRow(QStringLiteral("유형으로 검색할 카테고리:"), m_byType);
+    filters->addRow(QStringLiteral("유형으로 검색할 카테고리:"), m_byType);
 
-    m_timeout = new QSpinBox(basic);
-    m_timeout->setRange(1, 60);
-    m_timeout->setValue(cfg.serverTimeout);
-    m_timeout->setSuffix(QStringLiteral("초"));
-    f->addRow(QStringLiteral("서버 대기 시간:"), m_timeout);
-    m_redirect = new QCheckBox(QStringLiteral("브라우저에서 직접 검색 (server_redirect)"), basic);
-    m_redirect->setChecked(cfg.serverRedirect);
-    f->addRow(m_redirect);
+    m_popupPos = new SettingsInput<QComboBox>(popup->parentWidget());
+    m_popupPos->addItem(QStringLiteral("화면 가운데"), QStringLiteral("center"));
+    m_popupPos->addItem(QStringLiteral("마우스 커서 근처"), QStringLiteral("cursor"));
+    m_popupPos->addItem(QStringLiteral("마지막 위치"), QStringLiteral("last"));
+    m_popupPos->setCurrentIndex(qMax(0, m_popupPos->findData(cfg.popupPosition)));
+    popup->addRow(QStringLiteral("창 위치:"), m_popupPos);
+    m_popupFontScale = new SettingsInput<QSpinBox>(popup->parentWidget());
+    m_popupFontScale->setRange(80, 150);
+    m_popupFontScale->setSingleStep(5);
+    m_popupFontScale->setSuffix(QStringLiteral("%"));
+    m_popupFontScale->setValue(qBound(80, cfg.popupFontScale, 150));
+    m_popupFontScale->setToolTip(QStringLiteral("팝업 글자 크기 비율입니다 (QHD/4K 환경에서 크게 볼 때 조절, 기본 100%)"));
+    popup->addRow(QStringLiteral("글자 크기:"), m_popupFontScale);
+    m_popupOpacity = new SettingsInput<QSpinBox>(popup->parentWidget());
+    m_popupOpacity->setRange(50, 100);
+    m_popupOpacity->setSingleStep(5);
+    m_popupOpacity->setSuffix(QStringLiteral("%"));
+    m_popupOpacity->setValue(qBound(50, cfg.popupOpacity, 100));
+    m_popupOpacity->setToolTip(QStringLiteral("팝업 창 불투명도입니다 (100% = 불투명)"));
+    popup->addRow(QStringLiteral("창 투명도:"), m_popupOpacity);
+    m_clipWatch = new QCheckBox(QStringLiteral("게임에서 Ctrl+C로 복사하면 창 띄우기"), popup->parentWidget());
+    m_clipWatch->setToolTip(QStringLiteral("{Run} 단축키와 별개로 Ctrl+C 복사도 감지합니다."));
+    m_clipWatch->setChecked(cfg.clipboardWatch);
+    popup->addRow(m_clipWatch);
+    m_outsideClose = new QCheckBox(QStringLiteral("게임 화면을 누르면 창 닫기"), popup->parentWidget());
+    m_outsideClose->setToolTip(QStringLiteral("{Last} 단축키나 트레이로 다시 열 수 있습니다."));
+    m_outsideClose->setChecked(cfg.closeOnOutsideClick);
+    popup->addRow(m_outsideClose);
+    m_runAsAdmin = new QCheckBox(QStringLiteral("항상 관리자 권한으로 실행"), popup->parentWidget());
+    m_runAsAdmin->setToolTip(QStringLiteral("게임이 관리자 권한으로 실행 중이면 단축키와 게임 화면 클릭 닫기가 동작하지 않습니다.\n"
+                                            "켜면 시작할 때 관리자 권한으로 다시 실행합니다. UAC 창에서 취소하면 일반 권한으로 계속 실행합니다."));
+    m_runAsAdmin->setChecked(cfg.runAsAdmin);
+#ifndef Q_OS_WIN
+    m_runAsAdmin->setVisible(false);
+#endif
+    popup->addRow(m_runAsAdmin);
 
-    m_appUpdate = new QComboBox(basic);
+    m_appUpdate = new SettingsInput<QComboBox>(updates->parentWidget());
     m_appUpdate->addItem(QStringLiteral("새 버전 알림만"), QStringLiteral("notify"));
     m_appUpdate->addItem(QStringLiteral("자동으로 받아서 설치"), QStringLiteral("auto"));
     m_appUpdate->addItem(QStringLiteral("확인 안 함"), QStringLiteral("off"));
@@ -220,7 +260,7 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     {
         auto* row = new QHBoxLayout;
         row->addWidget(m_appUpdate, 1);
-        m_appUpdateBtn = new QPushButton(appUpdateText.isEmpty() ? QStringLiteral("지금 확인") : appUpdateText, basic);
+        m_appUpdateBtn = new QPushButton(appUpdateText.isEmpty() ? QStringLiteral("지금 확인") : appUpdateText, updates->parentWidget());
         m_appUpdateBtn->setToolTip(QStringLiteral("새 버전을 확인하고, 있으면 받아서 설치합니다"));
         connect(m_appUpdateBtn, &QPushButton::clicked, this, [this]() {
             m_appUpdateBtn->setEnabled(false);
@@ -228,23 +268,23 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
             emit appUpdateRequested();
         });
         row->addWidget(m_appUpdateBtn);
-        f->addRow(QStringLiteral("프로그램 업데이트:"), row);
+        updates->addRow(QStringLiteral("프로그램 업데이트:"), row);
     }
 
-    m_updates = new QCheckBox(QStringLiteral("시작할 때 거래소 데이터 자동 확인"), basic);
+    m_updates = new QCheckBox(QStringLiteral("시작할 때 거래소 데이터 자동 확인"), updates->parentWidget());
     m_updates->setChecked(cfg.checkUpdates);
-    f->addRow(m_updates);
-    m_dataAge = new QSpinBox(basic);
+    updates->addRow(m_updates);
+    m_dataAge = new SettingsInput<QSpinBox>(updates->parentWidget());
     m_dataAge->setRange(0, 90);
     m_dataAge->setSpecialValueText(QStringLiteral("매 실행"));
     m_dataAge->setValue(cfg.dataMaxAgeDays);
     m_dataAge->setSuffix(QStringLiteral("일"));
     m_dataAge->setToolTip(QStringLiteral("매 실행(0): 시작할 때 변경된 파일만 304 조건부 요청으로 빠르게 확인합니다 (30분 이내 재실행은 생략)"));
-    f->addRow(QStringLiteral("데이터 갱신 주기:"), m_dataAge);
+    updates->addRow(QStringLiteral("데이터 갱신 주기:"), m_dataAge);
 
     auto* upd = new QHBoxLayout;
-    m_dataBtn[0] = new QPushButton(QStringLiteral("PoE1 데이터 갱신"), basic);
-    m_dataBtn[1] = new QPushButton(QStringLiteral("PoE2 데이터 갱신"), basic);
+    m_dataBtn[0] = new QPushButton(QStringLiteral("PoE1 데이터 갱신"), updates->parentWidget());
+    m_dataBtn[1] = new QPushButton(QStringLiteral("PoE2 데이터 갱신"), updates->parentWidget());
     connect(m_dataBtn[0], &QPushButton::clicked, this, [this]() {
         m_dataBtn[0]->setEnabled(false);
         emit updateDataRequested(0);
@@ -255,16 +295,15 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     });
     upd->addWidget(m_dataBtn[0]);
     upd->addWidget(m_dataBtn[1]);
-    f->addRow(upd);
-    auto* ver = new QLabel(versionInfo, basic);
+    updates->addRow(upd);
+    auto* ver = new QLabel(versionInfo, updates->parentWidget());
     ver->setStyleSheet(QStringLiteral("color:#b4b4b4;")); // palette(mid) 는 다크 테마에서 안 보임
-    f->addRow(ver);
 
     // GitHub 저장소 뱃지 (라이선스·고지 문구는 README 에만 둠)
     {
         const QString home = QStringLiteral("https://github.com/%1").arg(QStringLiteral(PTS_HOMEPAGE_REPO));
         auto* row = new QHBoxLayout;
-        auto* gh = new QToolButton(basic);
+        auto* gh = new QToolButton(updates->parentWidget());
         gh->setObjectName(QStringLiteral("githubLink"));
         gh->setIcon(QIcon(QStringLiteral(":/icons/github.png")));
         gh->setIconSize(QSize(16, 16));
@@ -277,9 +316,10 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
             "border-radius:4px;padding:3px 10px 3px 6px;font-weight:bold;}"
             "QToolButton#githubLink:hover{background:#32383f;border-color:#8b949e;}"));
         connect(gh, &QToolButton::clicked, this, [home]() { QDesktopServices::openUrl(QUrl(home)); });
-        row->addWidget(gh);
+        row->addWidget(ver);
         row->addStretch(1);
-        f->addRow(row);
+        row->addWidget(gh);
+        updates->addRow(row);
     }
     basicScroll->setWidget(basic);
     tabs->addTab(basicScroll, QStringLiteral("기본"));
@@ -350,6 +390,12 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     connect(bb, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(bb, &QDialogButtonBox::rejected, this, &QDialog::reject);
     root->addWidget(bb);
+
+    // 기본 탭을 한 화면에 맞추되, 작은 화면에서는 스크롤을 허용한다.
+    const QSize content = basic->sizeHint();
+    const QSize available = screen()->availableGeometry().size();
+    resize(qMin(content.width() + 40, available.width() - 32),
+           qMin(content.height() + 90, available.height() - 48));
 }
 
 void SettingsDialog::fillLeagues(QComboBox* c, const GameDb& db, const QString& current)
@@ -373,7 +419,7 @@ void SettingsDialog::addShortcutRow(const Shortcut& s)
     auto* hk = new HotkeyEdit(m_shortcuts);
     hk->setHotkey(s.keycode, s.modifiers);
     m_shortcuts->setCellWidget(r, 0, hk);
-    auto* gm = new QComboBox(m_shortcuts);
+    auto* gm = new SettingsInput<QComboBox>(m_shortcuts);
     gm->addItem(QStringLiteral("공통"), QString());
     gm->addItem(QStringLiteral("PoE1"), QStringLiteral("poe1"));
     gm->addItem(QStringLiteral("PoE2"), QStringLiteral("poe2"));

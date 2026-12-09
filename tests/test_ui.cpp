@@ -30,6 +30,7 @@
 #include <QScrollBar>
 #include <QSet>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QTemporaryDir>
 #include <QLineEdit>
@@ -37,6 +38,9 @@
 #include <QTabBar>
 #include <QWheelEvent>
 #include <QtTest>
+#if __has_include(<QtTest/qtestwheel.h>)
+#include <QtTest/qtestwheel.h>
+#endif
 
 using namespace pts;
 
@@ -475,6 +479,52 @@ private slots:
         QVERIFY(!poe1Btn->isEnabled());
         dlg.setDataUpdateFinished(0);
         QVERIFY(poe1Btn->isEnabled());
+    }
+
+    void settingsWheelScrollsWithoutEditing()
+    {
+        GameDb dbs[2];
+        SettingsDialog dlg(Config::defaults(), dbs, nullptr, {}, QStringLiteral("vtest"));
+        dlg.resize(1024, 650);
+        dlg.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&dlg));
+        auto* scroll = dlg.findChild<QScrollArea*>();
+        QVERIFY(scroll);
+        QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+        QCOMPARE(scroll->verticalScrollBar()->maximum(), 0);
+
+        auto* game = scroll->findChild<QComboBox*>();
+        auto* spin = scroll->findChild<QSpinBox*>();
+        QVERIFY(game && spin);
+        const auto wheelDown = [](QWidget* field) {
+            const QPoint pos = field->rect().center();
+#if __has_include(<QtTest/qtestwheel.h>)
+            QWidget* window = field->window();
+            QTest::wheelEvent(window->windowHandle(), field->mapTo(window, pos), QPoint(0, -120));
+#else
+            QWheelEvent wheel(pos, field->mapToGlobal(pos), {}, QPoint(0, -120),
+                              Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(field, &wheel);
+#endif
+        };
+
+        dlg.resize(1024, 360);
+        auto* bar = scroll->verticalScrollBar();
+        QTRY_VERIFY(bar->maximum() > 0);
+        bar->setValue(0);
+        game->setCurrentIndex(0);
+        game->setFocus();
+        wheelDown(game);
+        QCOMPARE(game->currentIndex(), 0);
+#if __has_include(<QtTest/qtestwheel.h>)
+        QVERIFY(bar->value() > 0);
+#endif
+
+        spin->setValue(spin->maximum());
+        spin->setFocus();
+        scroll->ensureWidgetVisible(spin);
+        wheelDown(spin);
+        QCOMPARE(spin->value(), spin->maximum());
     }
 
     // 떠 있는 팝업에 옵션 많은 아이템을 띄우면 창이 커져서 옵션 영역이 최소 높이로 눌리지 않아야 함
