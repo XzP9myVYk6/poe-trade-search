@@ -104,6 +104,16 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.74
+
+- 필수 데이터가 전부 304(안 바뀜)이고 선택 데이터(매처·고유 그림)만 못 받았을 때도 `.tried` 표시를 남김. 전에는 이 경우에만 표시가 빠져 `isStale()`이 계속 참이라 실행할 때마다 데이터 업데이트를 다시 돌렸음. [데이터](../src/net/DataManager.cpp)
+- 설정창이 열린 동안 데이터 업데이트로 리그가 바뀌면(`fixLeagues()`) 설정창 리그 목록을 다시 채움. 전에는 OK를 누르면 지난 리그로 되돌아갔음. 사용자가 직접 고른 리그가 새 목록에 있으면 유지. [설정](../src/ui/SettingsDialog.cpp)
+- 백그라운드 업데이트 확인 중에 누른 설치를 버리지 않고 확인이 끝난 뒤 진행. [업데이터](../src/net/Updater.cpp)
+- 모든 사용자 설치본을 조용히 업데이트한 뒤 앱을 원래 사용자 권한으로 다시 켬 (`[Run]` `runasoriginaluser`). 전에는 설치 프로그램의 관리자 권한을 물려받았음. [설치](../packaging/installer.iss)
+- Config.txt를 못 읽으면 기본값으로 덮기 전에 `Config.broken-<시각>.txt`로 보관.
+- CI: 기본 토큰 권한을 `contents: read`로 낮추고 릴리즈 업로드를 별도 `release` job(쓰기 권한)으로 분리. action을 커밋 SHA로 고정. 안 쓰는 `platform::sendKeyToGame` 제거.
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_ui`에 `dataManagerAll304KeepsTriedForMissingOptional`, `settingsDialogRefreshLeaguesAfterDataUpdate`, `test_updater`에 `installClickDuringBackgroundCheckRunsAfterCheck` 추가). 워크플로는 actionlint 통과. 태그 릴리즈 job과 Windows 실기는 태그 푸시 후 확인 필요.
+
 ### v0.0.70
 
 - 이중 인격처럼 수치는 고정이지만 붙는 옵션이 랜덤인 고유는 고정 롤 줄도 기본 체크함. `parser.json`의 `random_fixed_uniques` 목록으로 지정하며, 목록 밖 고유(선도자의 상징 등)는 기존처럼 범위 없는 고정 롤을 끔. [파서](../src/core/ItemParser.cpp)
