@@ -30,6 +30,8 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
+#include <algorithm>
+
 namespace pts {
 
 namespace {
@@ -451,6 +453,22 @@ void SettingsDialog::setDataUpdateFinished(int game)
 {
     if (game >= 0 && game < 2 && m_dataBtn[game])
         m_dataBtn[game]->setEnabled(true);
+}
+
+void SettingsDialog::refreshLeagues(int game, const GameDb& db, const QString& appLeague)
+{
+    QComboBox* c = game == 0 ? m_league1 : game == 1 ? m_league2 : nullptr;
+    if (!c)
+        return;
+    const TradeDb& d = db.loaded(Lang::En) ? db[Lang::En] : db[Lang::Ko];
+    if (d.leagues().isEmpty())
+        return;
+    const QString opened = game == 0 ? m_cfg.league : m_cfg.leaguePoe2;
+    const QString picked = c->currentText().trimmed();
+    const bool inList = std::any_of(d.leagues().cbegin(), d.leagues().cend(), [&](const auto& l) { return l.id == picked; });
+    const bool userPicked = picked != opened && inList;
+    c->clear();
+    fillLeagues(c, db, userPicked ? picked : appLeague);
 }
 
 Config SettingsDialog::result() const

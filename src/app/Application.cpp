@@ -19,8 +19,10 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -78,8 +80,15 @@ bool Application::start(QString* error)
     if (QFileInfo::exists(m_cfgPath)) {
         QString e;
         if (!m_cfg.load(m_cfgPath, &e)) {
+            // 다음 저장이 원본을 덮기 전에 따로 보관 (단축키·설정을 손으로 살릴 수 있게)
+            const QString broken = QDir(m_dataDir).filePath(
+                QStringLiteral("Config.broken-%1.txt").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+            const bool kept = QFile::copy(m_cfgPath, broken);
             QMessageBox::warning(nullptr, QStringLiteral("설정 오류"),
-                                 QStringLiteral("Config.txt를 읽지 못해 기본값으로 시작합니다.\n%1").arg(e));
+                                 QStringLiteral("Config.txt를 읽지 못해 기본값으로 시작합니다.\n%1%2")
+                                     .arg(e, kept ? QStringLiteral("\n원래 파일은 %1 로 보관했습니다.")
+                                                        .arg(QDir::toNativeSeparators(broken))
+                                                  : QString()));
             m_cfg = Config::defaults();
         } else if (m_cfg.migrated) {
             saveConfig();
@@ -294,8 +303,12 @@ void Application::updateGame(Game g, std::function<void()> then, bool force)
                        .arg(g == Game::Poe1 ? QStringLiteral("PoE1") : QStringLiteral("PoE2"), err),
                    QSystemTrayIcon::Warning);
         }
-        if (m_settingsDlg)
+        if (m_settingsDlg) {
+            // fixLeagues() 가 바꾼 리그를 설정창 OK 가 예전 값으로 덮지 않게 목록부터 다시 채움
+            if (ok)
+                m_settingsDlg->refreshLeagues(gi(g), m_dbs[gi(g)], m_cfg.leagueFor(g));
             m_settingsDlg->setDataUpdateFinished(gi(g));
+        }
         if (then)
             then();
     }, force);

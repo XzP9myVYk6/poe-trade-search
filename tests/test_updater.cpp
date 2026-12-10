@@ -215,6 +215,53 @@ private slots:
         QCOMPARE(warningCount, 0);
     }
 
+    // 백그라운드 확인 중에 누른 설치가 버려지지 않고 확인이 끝난 뒤 1회 진행
+    void installClickDuringBackgroundCheckRunsAfterCheck()
+    {
+        const Updater::Release rel = makeRelease(QStringLiteral("v1.0.0"));
+        bool holdCheck = false;
+        std::function<void(const Updater::Release*, const QString&)> pendingCheck;
+        int downloadCalls = 0;
+        int installCalls = 0;
+
+        Updater::Hooks hooks;
+        hooks.canSelfInstall = [](QString*) { return true; };
+        hooks.isSafeToApply = []() { return true; };
+        hooks.check = [&](auto cb) {
+            if (holdCheck)
+                pendingCheck = std::move(cb);
+            else
+                cb(&rel, QString());
+        };
+        hooks.download = [&](const Updater::Release&, auto cb) {
+            ++downloadCalls;
+            cb(QStringLiteral("/tmp/v1.0.0.zip"), QString());
+        };
+        hooks.install = [&](const QString&, QString*, const QString&) {
+            ++installCalls;
+            return true;
+        };
+
+        Updater updater(QStringLiteral("owner/repo"), QStringLiteral("/tmp/pts-upd"), hooks);
+        QCOMPARE(updater.mode(), Updater::Mode::Notify);
+
+        updater.checkForUpdate(false); // 알림 모드: 새 버전만 알고 설치는 안 함
+        QVERIFY(updater.hasUpdate());
+        QCOMPARE(downloadCalls, 0);
+
+        holdCheck = true;
+        updater.checkForUpdate(false);
+        QVERIFY(updater.busy());
+        updater.installUpdate(); // 확인 중 클릭
+        QCOMPARE(downloadCalls, 0);
+
+        QVERIFY(static_cast<bool>(pendingCheck));
+        pendingCheck(&rel, QString());
+        QCOMPARE(downloadCalls, 1);
+        QCOMPARE(installCalls, 1);
+        QVERIFY(updater.applying());
+    }
+
     void deferredApplyTriggersWhenSafe()
     {
         const Updater::Release rel = makeRelease(QStringLiteral("v2.0.0"));

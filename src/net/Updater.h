@@ -110,6 +110,7 @@ private:
     Hooks m_hooks;
     Mode m_mode = Mode::Notify;
     bool m_busy = false;
+    bool m_installRequested = false; // 확인 중에 누른 설치
     Release m_release;
     QString m_downloadedZip;
     QTimer m_applyTimer;

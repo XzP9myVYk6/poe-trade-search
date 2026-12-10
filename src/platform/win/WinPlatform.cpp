@@ -152,14 +152,6 @@ void sendCopy(bool advanced)
     SendInput(static_cast<UINT>(v.size()), v.data(), sizeof(INPUT));
 }
 
-void sendKeyToGame(int virtualKey)
-{
-    std::vector<INPUT> v;
-    pushKey(v, static_cast<WORD>(virtualKey), false);
-    pushKey(v, static_cast<WORD>(virtualKey), true);
-    SendInput(static_cast<UINT>(v.size()), v.data(), sizeof(INPUT));
-}
-
 void sendChat(const QString& text, bool replyToLastWhisper)
 {
     std::vector<INPUT> v;

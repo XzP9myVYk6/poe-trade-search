@@ -281,6 +281,11 @@ void DataManager::update(Game g, std::function<void(bool, bool, const QString&)>
                 const QByteArray metaBytes = QJsonDocument(st->meta[liIdx]).toJson(QJsonDocument::Compact);
                 if (!st->changedLang[liIdx] && QFileInfo::exists(d)) {
                     QDir(t).removeRecursively();
+                    // 교체 분기와 같이, 매처·그림을 못 받았으면 시도 표시를 남김 (없으면 isStale 이 매 시작마다 true)
+                    for (const QString& k : optionalKinds(l)) {
+                        if (!QFileInfo::exists(QDir(d).filePath(fileNameForKind(k))))
+                            json::writeRaw(QDir(d).filePath(triedFileFor(k)), QByteArrayLiteral("1"));
+                    }
                     json::writeRaw(QDir(d).filePath(QStringLiteral("meta.json")), metaBytes);
                     json::writeRaw(QDir(d).filePath(QStringLiteral("updated.txt")), nowBytes);
                     anyOk = true;

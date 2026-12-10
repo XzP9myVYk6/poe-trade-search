@@ -31,6 +31,9 @@ public:
     Config result() const;
     void setAppUpdateFinished(const QString& buttonText);
     void setDataUpdateFinished(int game);
+    // 창이 열린 동안 데이터가 바뀌면 리그 목록을 다시 채움.
+    // 사용자가 직접 고른 리그가 새 목록에 있으면 유지하고, 아니면 앱이 고친 리그(appLeague)를 따름
+    void refreshLeagues(int game, const GameDb& db, const QString& appLeague);
 
 signals:
     void updateDataRequested(int game); // 0 = poe1, 1 = poe2

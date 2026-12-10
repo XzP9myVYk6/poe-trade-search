@@ -84,4 +84,6 @@ Name: "{userstartup}\Poe Trade Search"; Filename: "{app}\PoeTradeSearch.exe"; Ta
 ; 일반 설치: 마지막 화면 "실행" 체크박스
 Filename: "{app}\PoeTradeSearch.exe"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 ; 자동 업데이트(조용한 설치): 끝나면 바로 다시 켬
-Filename: "{app}\PoeTradeSearch.exe"; Parameters: "--updated --wait-shutdown --restart-data-dir ""{param:PTSDATADIR|}"""; Flags: nowait skipifnotsilent
+; postinstall 이 없으면 기본이 runascurrentuser 라 모든 사용자 설치(UAC 승격)에선 앱이 관리자로 뜸 -> 원래 사용자 권한으로
+; ("항상 관리자 권한으로 실행" 설정이면 앱이 시작할 때 알아서 다시 승격함)
+Filename: "{app}\PoeTradeSearch.exe"; Parameters: "--updated --wait-shutdown --restart-data-dir ""{param:PTSDATADIR|}"""; Flags: nowait skipifnotsilent runasoriginaluser

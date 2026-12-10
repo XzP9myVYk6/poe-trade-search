@@ -212,6 +212,9 @@ void Updater::check(std::function<void(const Release*, const QString&)> cb)
     auto finish = [this, cb = std::move(cb)](const Release* rel, const QString& error) {
         m_busy = false;
         cb(rel, error);
+        // 확인 중에 누른 설치는 확인이 끝나면 이어서 처리 (cb 가 이미 받기 시작했으면 그쪽이 설치함)
+        if (std::exchange(m_installRequested, false) && !m_busy)
+            installUpdate();
     };
     if (m_hooks.check) {
         m_hooks.check(std::move(finish));
@@ -286,6 +289,7 @@ void Updater::download(const Release& rel, std::function<void(const QString&, co
     m_busy = true;
     auto finish = [this, cb = std::move(cb)](const QString& zipPath, const QString& error) {
         m_busy = false;
+        m_installRequested = false; // 받기가 끝나면 cb 쪽이 설치함
         cb(zipPath, error);
     };
     if (m_hooks.download) {
@@ -487,8 +491,10 @@ void Updater::installUpdate()
         emit stateChanged();
         return;
     }
-    if (m_busy) // 이미 받는 중이면 끝나고 알아서 설치함
+    if (m_busy) { // 이미 받는 중이면 끝나고 알아서 설치함, 확인 중이면 확인이 끝난 뒤 설치
+        m_installRequested = true;
         return;
+    }
     const Release rel = m_release;
     download(rel, [this, tag = rel.tag](const QString& zip, const QString& error) {
         if (!error.isEmpty()) {

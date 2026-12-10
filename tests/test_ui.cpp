@@ -421,6 +421,88 @@ private slots:
         }
     }
 
+    // 필수 파일이 전부 304 이고 선택 파일(그림)만 실패해도 .tried 를 남겨 매 시작마다 다시 받지 않음
+    void dataManagerAll304KeepsTriedForMissingOptional()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        DataManager dm(tmp.path(), nullptr);
+
+        bool fail = false;
+        dm.setFetcherForTest([&](const QUrl& url, const TradeClient::HttpCacheHeaders& cache,
+                                 TradeClient::ConditionalCallback cb) {
+            const QString u = url.toString();
+            const bool isArt = u.endsWith(QStringLiteral("items.ndjson"));
+            const bool isMatcher = u.endsWith(QStringLiteral("stats.ndjson"));
+            if (fail) {
+                if (isArt)
+                    cb(0, {}, {}, QStringLiteral("Operation canceled"));
+                else
+                    cb(304, {}, cache, {});
+            } else if (isArt || isMatcher) {
+                cb(200, QByteArrayLiteral("{\"ref\":\"test\"}\n"), {QStringLiteral("\"etag-o\""), {}}, {});
+            } else {
+                cb(200, QByteArrayLiteral("{\"result\":[]}"), {QStringLiteral("\"etag-r\""), {}}, {});
+            }
+        });
+
+        bool ok = false, changed = false;
+        QString err;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; });
+        QVERIFY2(ok, qPrintable(err));
+
+        // 예전 버전 캐시처럼 그림 파일이 없는 상태
+        const QDir enDir(dm.cacheDir(Game::Poe1, Lang::En));
+        QVERIFY(QFile::remove(enDir.filePath(QStringLiteral("unique-art.ndjson"))));
+        QVERIFY(dm.isStale(Game::Poe1, 7));
+
+        fail = true;
+        ok = false;
+        changed = true;
+        dm.update(Game::Poe1, [&](bool o, bool c, const QString& e) { ok = o; changed = c; err = e; });
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(!changed);
+        QVERIFY(QFileInfo::exists(enDir.filePath(QStringLiteral("art.tried"))));
+        QVERIFY(!dm.isStale(Game::Poe1, 7));
+    }
+
+    // 설정창이 열린 동안 데이터 업데이트로 리그가 바뀌면 OK 가 지난 리그로 되돌리지 않음
+    void settingsDialogRefreshLeaguesAfterDataUpdate()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QDir d(tmp.path());
+        QVERIFY(json::writeRaw(d.filePath(QStringLiteral("stats.json")),
+                               QByteArrayLiteral("{\"result\":[{\"id\":\"explicit\",\"label\":\"Explicit\",\"entries\":"
+                                                 "[{\"id\":\"explicit.stat_1\",\"text\":\"+# to maximum Life\"}]}]}")));
+        QVERIFY(json::writeRaw(d.filePath(QStringLiteral("leagues.json")),
+                               QByteArrayLiteral("{\"result\":[{\"id\":\"NewLeague\"},{\"id\":\"Standard\"}]}")));
+
+        Config cfg = Config::defaults();
+        cfg.league = QStringLiteral("OldLeague");
+        GameDb dbs[2];
+        CheckedStore chk;
+        SettingsDialog dlg(cfg, dbs, &chk, {}, QStringLiteral("vtest"), QStringLiteral("지금 확인"));
+        QCOMPARE(dlg.result().league, QStringLiteral("OldLeague"));
+
+        // 업데이트 후 앱이 리그를 NewLeague 로 고침 -> 사용자가 안 건드린 콤보는 앱 값을 따름
+        GameDb fresh;
+        QVERIFY(fresh[Lang::En].load(tmp.path()));
+        dlg.refreshLeagues(0, fresh, QStringLiteral("NewLeague"));
+        QCOMPARE(dlg.result().league, QStringLiteral("NewLeague"));
+
+        // 사용자가 목록에 있는 리그를 직접 고른 경우는 유지
+        QComboBox* combo = nullptr;
+        for (auto* c : dlg.findChildren<QComboBox*>()) {
+            if (c->currentText() == QStringLiteral("NewLeague"))
+                combo = c;
+        }
+        QVERIFY(combo);
+        combo->setCurrentText(QStringLiteral("Standard"));
+        dlg.refreshLeagues(0, fresh, QStringLiteral("NewLeague"));
+        QCOMPARE(dlg.result().league, QStringLiteral("Standard"));
+    }
+
     // #3, #12, #16: SettingsDialog 스크롤 영역, onlineleague 포함, 타락 콤보, 버튼 재활성화
     void settingsDialogFixes()
     {

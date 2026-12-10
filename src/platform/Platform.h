@@ -26,7 +26,6 @@ void focusGame();
 
 // 키 입력 주입 (Windows SendInput)
 void sendCopy(bool advanced);       // Ctrl+C / Ctrl+Alt+C
-void sendKeyToGame(int virtualKey); // ESC 넘겨주기 등
 // 채팅 명령 1개: Enter(또는 Ctrl+Enter=마지막 귓말 답장) -> 텍스트 -> Enter
 void sendChat(const QString& text, bool replyToLastWhisper);
 
