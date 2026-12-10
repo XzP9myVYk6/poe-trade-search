@@ -9,8 +9,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# 기본은 읽기 전용. 릴리즈 쓰기 권한은 아래 release job 에만 줌
+# (빌드 job 은 Qt 설치 등 서드파티 action 을 돌리므로 쓰기 토큰을 안 받게)
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: build-${{ github.ref }}
@@ -19,11 +21,15 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      # action 은 태그 대신 커밋 SHA 로 고정 (태그를 옮겨도 바뀌지 않게). 올릴 땐 SHA 와 주석을 같이 바꿈
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: '6.8.3'
           host: 'windows'
@@ -32,7 +38,7 @@ jobs:
           cache: true
 
       - name: MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
 
@@ -112,15 +118,6 @@ jobs:
           "$hash  $setup" | Out-File -Encoding ascii "$setup.sha256"
           Get-Content "$setup.sha256"
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: PoeTradeSearch-win64-${{ steps.ver.outputs.version }}
-          path: |
-            PoeTradeSearch-win64-*.zip
-            PoeTradeSearch-win64-*.zip.sha256
-            PoeTradeSearch-Setup-*.exe
-            PoeTradeSearch-Setup-*.exe.sha256
-
       # v0.0.68 이하 앱 업데이터는 버전 없는 고정 이름만 찾음 -> 그 버전 사용자가 다 올라올 때까지 같이 올림
       - name: Legacy asset names
         if: startsWith(github.ref, 'refs/tags/v')
@@ -135,17 +132,42 @@ jobs:
             "$hash  $dst" | Out-File -Encoding ascii "$dst.sha256"
           }
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: PoeTradeSearch-win64-${{ steps.ver.outputs.version }}
+          path: |
+            PoeTradeSearch-win64-*.zip
+            PoeTradeSearch-win64-*.zip.sha256
+            PoeTradeSearch-Setup-*.exe
+            PoeTradeSearch-Setup-*.exe.sha256
+            PoeTradeSearch-win64.zip
+            PoeTradeSearch-win64.zip.sha256
+            PoeTradeSearch-Setup.exe
+            PoeTradeSearch-Setup.exe.sha256
+
+  # 태그 빌드만: windows job 결과물을 받아 GitHub Release 에 올림 (쓰기 권한은 이 job 에만)
+  release:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: PoeTradeSearch-win64-${{ needs.windows.outputs.version }}
+
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
-            PoeTradeSearch-Setup-${{ steps.ver.outputs.tag }}.exe
-            PoeTradeSearch-Setup-${{ steps.ver.outputs.tag }}.exe.sha256
-            PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip
-            PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip.sha256
+            PoeTradeSearch-Setup-${{ needs.windows.outputs.tag }}.exe
+            PoeTradeSearch-Setup-${{ needs.windows.outputs.tag }}.exe.sha256
+            PoeTradeSearch-win64-${{ needs.windows.outputs.tag }}.zip
+            PoeTradeSearch-win64-${{ needs.windows.outputs.tag }}.zip.sha256
             PoeTradeSearch-Setup.exe
             PoeTradeSearch-Setup.exe.sha256
             PoeTradeSearch-win64.zip
             PoeTradeSearch-win64.zip.sha256
+          fail_on_unmatched_files: true
           generate_release_notes: true
