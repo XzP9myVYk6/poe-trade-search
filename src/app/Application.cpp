@@ -383,10 +383,13 @@ Lang Application::serverFor(Lang itemLang) const
     return s;
 }
 
-// 카카오 검색이 응답 없음으로 실패했으면 팝업을 글로벌로 돌림. 돌렸으면(다시 검색할 만하면) true
+// 카카오 검색이 응답 없음으로 실패했으면 팝업을 글로벌로 돌림. 이번에 카카오 -> 글로벌로 바꿨을 때만 true.
+// 이미 글로벌인데 카카오로 갔다면(이름을 영어로 못 바꿔 buildTradeQuery 가 아이템 언어 서버로 되돌림)
+// 다시 검색해도 또 카카오로 가므로 false (안 그러면 실패 -> 재검색이 끝없이 돎)
 bool Application::fallBackToGlobal(Lang failedServer)
 {
-    if (failedServer != Lang::Ko || !m_client->isServerDown(Lang::Ko) || !m_popup->hasItem())
+    if (failedServer != Lang::Ko || !m_client->isServerDown(Lang::Ko) || !m_popup->hasItem() ||
+        m_popup->server() != Lang::Ko)
         return false;
     m_popup->setServer(serverFor(m_popup->parsedItem().lang));
     return m_popup->server() == Lang::En;

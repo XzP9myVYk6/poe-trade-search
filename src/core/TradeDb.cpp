@@ -311,6 +311,36 @@ bool GameDb::translateItem(Lang from, Lang to, const QString& type, const QStrin
         *outName = name;
         return true;
     }
+    return translateByOrder(from, to, type, name, outType, outName) ||
+           translateByNames(from, to, type, name, outType, outName);
+}
+
+bool GameDb::translateByNames(Lang from, Lang to, const QString& type, const QString& name, QString* outType,
+                              QString* outName) const
+{
+    Q_UNUSED(from); // 표는 한<->영 하나뿐 (to 로 방향 결정)
+    const TradeDb& b = (*this)[to];
+    if (!koNames.isLoaded() || !b.isLoaded())
+        return false;
+    const bool toEnglish = to == Lang::En;
+    // 바꾼 이름이 대상 거래소 목록에 있어야 씀 (모르는 이름으로 검색하면 거래소가 거절함)
+    const QString t = koNames.type(type, toEnglish);
+    if (t.isEmpty() || b.itemsByType(t).isEmpty())
+        return false;
+    QString n;
+    if (!name.isEmpty()) {
+        n = koNames.unique(name, toEnglish);
+        if (n.isEmpty() || b.itemsByName(n).isEmpty())
+            return false;
+    }
+    *outType = t;
+    *outName = n;
+    return true;
+}
+
+bool GameDb::translateByOrder(Lang from, Lang to, const QString& type, const QString& name, QString* outType,
+                              QString* outName) const
+{
     const TradeDb& a = (*this)[from];
     const TradeDb& b = (*this)[to];
     if (!a.isLoaded() || !b.isLoaded())

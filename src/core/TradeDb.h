@@ -4,6 +4,7 @@
 #include "core/MatcherDb.h"
 #include "core/TextUtil.h"
 #include "core/Types.h"
+#include "core/ItemNames.h"
 #include "core/UniqueArt.h"
 
 #include <QHash>
@@ -137,13 +138,20 @@ struct GameDb {
     TradeDb db[2];          // [ko, en]
     MatcherDb matchers[2];  // APT/EE2 매처 (없어도 동작)
     UniqueArtDb art;        // APT/EE2 고유 그림 (영문 이름 기준, 없어도 동작)
+    ItemNames koNames;      // APT/EE2 한국어<->영어 이름표 (순번 매칭이 안 될 때만, 없어도 동작)
     const TradeDb& operator[](Lang l) const { return db[li(l)]; }
     TradeDb& operator[](Lang l) { return db[li(l)]; }
     bool loaded(Lang l) const { return db[li(l)].isLoaded(); }
 
-    // 한 언어의 베이스/이름을 다른 언어로 (그룹 크기가 같을 때만 순번으로 매칭)
+    // 한 언어의 베이스/이름을 다른 언어로. 그룹 크기가 같으면 순번으로 매칭하고, 안 되면 koNames 로
     bool translateItem(Lang from, Lang to, const QString& type, const QString& name, QString* outType,
                        QString* outName) const;
+
+private:
+    bool translateByOrder(Lang from, Lang to, const QString& type, const QString& name, QString* outType,
+                          QString* outName) const;
+    bool translateByNames(Lang from, Lang to, const QString& type, const QString& name, QString* outType,
+                          QString* outName) const;
 };
 
 } // namespace pts

@@ -5,6 +5,7 @@
 // 없으면 해당 테스트는 SKIP.
 #include "core/CheckedStore.h"
 #include "core/ErrorText.h"
+#include "core/ItemNames.h"
 #include "core/Config.h"
 #include "core/SearchDefaults.h"
 #include "core/ItemParser.h"
@@ -472,6 +473,53 @@ private slots:
         QVERIFY(!TradeClient::parseSearchReply(429, body, error).tooComplex);
         QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":2,"message":"Invalid query"}})", error)
                      .tooComplex);
+    }
+
+    // 한/영 거래소 목록 크기가 달라 순번 매칭이 안 될 때(카카오 데이터만 못 받은 경우 등)
+    // APT/EE2 ko/items.ndjson 의 refName 으로 이름을 바꿈. 바꾼 이름이 대상 목록에 있어야 함
+    void translateItemFallsBackToNameMap()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto write = [&](const QString& sub, const QByteArray& items) {
+            QDir d(tmp.filePath(sub));
+            QVERIFY(d.mkpath(QStringLiteral(".")));
+            QVERIFY(json::writeRaw(d.filePath(QStringLiteral("stats.json")),
+                                   "{\"result\":[{\"id\":\"explicit\",\"label\":\"E\",\"entries\":[{\"id\":\"explicit.stat_1\",\"text\":\"+# to Life\"}]}]}"));
+            QVERIFY(json::writeRaw(d.filePath(QStringLiteral("items.json")), items));
+        };
+        // 영문(새 리그)에만 고유가 하나 더 있음 -> armour 그룹 크기가 달라 순번 매칭 포기
+        write(QStringLiteral("ko"), "{\"result\":[{\"id\":\"armour\",\"entries\":["
+                                    "{\"type\":\"방울 문양 방패\",\"text\":\"방울 문양 방패\"},"
+                                    "{\"type\":\"방울 문양 방패\",\"name\":\"아르듀라의 문양\",\"flags\":{\"unique\":true}}]}]}");
+        write(QStringLiteral("en"), "{\"result\":[{\"id\":\"armour\",\"entries\":["
+                                    "{\"type\":\"Jingling Crest Shield\",\"text\":\"Jingling Crest Shield\"},"
+                                    "{\"type\":\"Hardwood Targe\",\"name\":\"New Unique\",\"flags\":{\"unique\":true}},"
+                                    "{\"type\":\"Jingling Crest Shield\",\"name\":\"Crest of Ardura\",\"flags\":{\"unique\":true}}]}]}");
+        GameDb db;
+        QVERIFY(db[Lang::Ko].load(tmp.filePath(QStringLiteral("ko"))));
+        QVERIFY(db[Lang::En].load(tmp.filePath(QStringLiteral("en"))));
+        QString t, n;
+        QVERIFY(!db.translateItem(Lang::Ko, Lang::En, QStringLiteral("방울 문양 방패"), QStringLiteral("아르듀라의 문양"), &t, &n));
+
+        const QString nf = tmp.filePath(QStringLiteral("names-ko.ndjson"));
+        QVERIFY(json::writeRaw(nf,
+            "{\"name\": \"방울 문양 방패\", \"refName\": \"Jingling Crest Shield\", \"namespace\": \"ITEM\"}\n"
+            "{\"name\": \"아르듀라의 문양\", \"refName\": \"Crest of Ardura\", \"namespace\": \"UNIQUE\", \"unique\": {\"base\": \"Jingling Crest Shield\"}}\n"
+            "{\"name\": \"없는 고유\", \"refName\": \"Missing Unique\", \"namespace\": \"UNIQUE\"}\n"));
+        QVERIFY(db.koNames.load(nf));
+        QVERIFY(db.translateItem(Lang::Ko, Lang::En, QStringLiteral("방울 문양 방패"), QStringLiteral("아르듀라의 문양"), &t, &n));
+        QCOMPARE(t, QStringLiteral("Jingling Crest Shield"));
+        QCOMPARE(n, QStringLiteral("Crest of Ardura"));
+        QVERIFY(db.translateItem(Lang::Ko, Lang::En, QStringLiteral("방울 문양 방패"), QString(), &t, &n));
+        QCOMPARE(t, QStringLiteral("Jingling Crest Shield"));
+        QVERIFY(n.isEmpty());
+        // 반대 방향 (영문 아이템 -> 카카오)
+        QVERIFY(db.translateItem(Lang::En, Lang::Ko, QStringLiteral("Jingling Crest Shield"), QStringLiteral("Crest of Ardura"), &t, &n));
+        QCOMPARE(t, QStringLiteral("방울 문양 방패"));
+        QCOMPARE(n, QStringLiteral("아르듀라의 문양"));
+        // 대상 목록에 없는 이름이면 실패 (거래소가 모르는 이름으로 검색하지 않게)
+        QVERIFY(!db.translateItem(Lang::Ko, Lang::En, QStringLiteral("방울 문양 방패"), QStringLiteral("없는 고유"), &t, &n));
     }
 
     // 팝업 아래 줄이 길어지지 않게 오류는 짧은 이유로 (원문은 툴팁)

@@ -104,6 +104,12 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.76
+
+- v0.0.75 글로벌 자동 전환의 무한 반복 수정 (사용자 보고: "다른 언어 서버용 이름으로 바꾸지 못해..." 알림이 계속 뜸). 카카오 장애 중엔 한국어 데이터를 새로 못 받아 새 리그 아이템이 들어간 영문 목록과 그룹 크기가 달라지고, 순번 매칭(`translateByOrder`)이 실패하면 `buildTradeQuery`가 아이템 언어 서버(카카오)로 되돌림 -> 카카오 실패 -> 글로벌 전환 -> 다시 카카오... 가 끝없이 돌았음. `fallBackToGlobal()`은 이제 이번에 카카오 -> 글로벌로 실제로 바꿨을 때만 다시 검색함. [앱](../src/app/Application.cpp)
+- 한<->영 이름 바꾸기에 APT/EE2 `ko/items.ndjson`(MIT, `name`/`refName`) 이름표를 대체 경로로 추가 (`ItemNames`, `GameDb::translateByNames`). 순번 매칭이 안 될 때만 쓰고, 바꾼 이름이 대상 거래소 목록에 있을 때만 씀. GitHub에서 받아 영문 캐시 폴더에 `names-ko.ndjson`으로 두므로 카카오가 죽어도 받아짐. 오래된 한국어 데이터 + 오늘 받은 영문 데이터로 확인: `살금박살 루비 반지`, `아르듀라의 문양 방울 문양 방패` 모두 순번 매칭은 실패, 이름표로 `Cracklecreep Ruby Ring`, `Crest of Ardura Jingling Crest Shield`. [이름표](../src/core/ItemNames.cpp) · [데이터](../src/net/DataManager.cpp)
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_core`에 `translateItemFallsBackToNameMap` 추가). Windows 앱에서 카카오 장애 중 전환은 확인 전.
+
 ### v0.0.75
 
 - 끝난 리그로 검색하면 거래소가 `400 {"error":{"code":2,"message":"Invalid query"}}`를 줌 (PoE2 `Conquerors of Wraeclast` 시작 후 지난 리그로 확인). 리그 목록은 앱 시작 때만 받으므로 켜 둔 채 새 리그가 열리면 지난 리그로 계속 검색해 실패했음. 이제 검색이 code 2로 거절되면(`SearchResult::invalidQuery`, 복잡한 쿼리 제외) 리그 목록을 다시 받고 `fixLeagues()`로 현재 리그로 바꿈. 바뀌면 팝업이 다시 조회함. 진짜 잘못된 쿼리일 수 있어 게임당 10분에 한 번. [앱](../src/app/Application.cpp) · [시세](../src/net/PriceSession.cpp)

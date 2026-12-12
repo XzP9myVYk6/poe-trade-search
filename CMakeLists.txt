@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 
-project(PoeTradeSearch VERSION 0.0.75 LANGUAGES CXX)
+project(PoeTradeSearch VERSION 0.0.76 LANGUAGES CXX)
 
 # 앱 버전 = project() 버전. CI 는 태그 버전을 PTS_VERSION_OVERRIDE 로 넘김
 # (캐시 변수를 버전 자체로 쓰면 project 버전을 올려도 기존 빌드 폴더에선 옛 값이 남음)
@@ -41,6 +41,7 @@ add_library(pts_core STATIC
     src/core/SearchDefaults.h src/core/SearchDefaults.cpp
     src/core/MatcherDb.h src/core/MatcherDb.cpp
     src/core/UniqueArt.h src/core/UniqueArt.cpp
+    src/core/ItemNames.h src/core/ItemNames.cpp
     src/core/PriceEstimate.h src/core/PriceEstimate.cpp
     src/net/Endpoints.h src/net/Endpoints.cpp
     src/net/RateLimiter.h src/net/RateLimiter.cpp

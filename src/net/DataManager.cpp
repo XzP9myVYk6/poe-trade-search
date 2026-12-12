@@ -48,6 +48,7 @@ void mergeMetaEntry(QJsonObject& meta, const QString& key, const TradeClient::Ht
 
 const QString kMatchers = QStringLiteral("matchers");
 const QString kArt = QStringLiteral("art");
+const QString kKoNames = QStringLiteral("names-ko"); // APT/EE2 ko/items.ndjson (한<->영 이름표)
 
 QString fileNameForKind(const QString& kind)
 {
@@ -55,19 +56,22 @@ QString fileNameForKind(const QString& kind)
         return QStringLiteral("matchers.ndjson");
     if (kind == kArt)
         return QStringLiteral("unique-art.ndjson");
+    if (kind == kKoNames)
+        return QStringLiteral("names-ko.ndjson");
     return kind + QStringLiteral(".json");
 }
 
 // 없어도 되는 파일 (APT/EE2 데이터). 실패하면 예전 것 유지, 그래도 없으면 .tried 만 남겨 매 시작 재다운로드 방지
 bool isOptionalKind(const QString& kind)
 {
-    return kind == kMatchers || kind == kArt;
+    return kind == kMatchers || kind == kArt || kind == kKoNames;
 }
 
-// 고유 그림은 영문 이름 기준이라 영문 폴더에만 받음
+// 고유 그림은 영문 이름 기준이라 영문 폴더에만 받음.
+// 한<->영 이름표도 영문 폴더에: 카카오가 안 돼 한국어 데이터를 교체하지 못해도 GitHub 에서 받은 표는 남게
 QStringList optionalKinds(Lang l)
 {
-    return l == Lang::En ? QStringList{kMatchers, kArt} : QStringList{kMatchers};
+    return l == Lang::En ? QStringList{kMatchers, kArt, kKoNames} : QStringList{kMatchers};
 }
 
 QString triedFileFor(const QString& kind)
@@ -137,6 +141,11 @@ QUrl DataManager::matcherUrl(Game g, Lang l)
 QUrl DataManager::uniqueArtUrl(Game g)
 {
     return aptDataUrl(g, Lang::En, QStringLiteral("items.ndjson"));
+}
+
+QUrl DataManager::koNamesUrl(Game g)
+{
+    return aptDataUrl(g, Lang::Ko, QStringLiteral("items.ndjson"));
 }
 
 bool DataManager::isStale(Game g, int maxAgeDays, const QDateTime& now) const
@@ -214,6 +223,7 @@ void DataManager::update(Game g, std::function<void(bool, bool, const QString&)>
 
         const QUrl url = j.kind == kMatchers ? matcherUrl(g, j.lang)
                          : j.kind == kArt    ? uniqueArtUrl(g)
+                         : j.kind == kKoNames ? koNamesUrl(g)
                                              : endpoints::data(g, j.lang, j.kind);
         auto onReply = [this, g, j, dir, tmpDir, isOptional, fileName, hasLocalFile, st, done,
                         total = int(jobs.size())](int status, const QByteArray& body,
@@ -375,6 +385,11 @@ bool DataManager::load(Game g, GameDb* out, const Keywords& kw, QString* error) 
         out->art = UniqueArtDb();
     else if (!out->art.load(af))
         qWarning() << "unique art data load failed" << af;
+    const QString nf = QDir(cacheDir(g, Lang::En)).filePath(fileNameForKind(kKoNames));
+    if (!QFileInfo::exists(nf))
+        out->koNames = ItemNames();
+    else if (!out->koNames.load(nf))
+        qWarning() << "ko item names load failed" << nf;
     if (!any && error)
         *error = err;
     return any;
