@@ -22,6 +22,7 @@ public:
         int total = 0;
         QString error;
         bool tooComplex = false;
+        bool invalidQuery = false; // 400 code 2 "Invalid query": 끝난 리그로 검색해도 이렇게 옴
     };
     struct PriceProgress {
         QVector<Listing> listings; // 이번에 새로 받은 것

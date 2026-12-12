@@ -104,6 +104,11 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.75
+
+- 끝난 리그로 검색하면 거래소가 `400 {"error":{"code":2,"message":"Invalid query"}}`를 줌 (PoE2 `Conquerors of Wraeclast` 시작 후 지난 리그로 확인). 리그 목록은 앱 시작 때만 받으므로 켜 둔 채 새 리그가 열리면 지난 리그로 계속 검색해 실패했음. 이제 검색이 code 2로 거절되면(`SearchResult::invalidQuery`, 복잡한 쿼리 제외) 리그 목록을 다시 받고 `fixLeagues()`로 현재 리그로 바꿈. 바뀌면 팝업이 다시 조회함. 진짜 잘못된 쿼리일 수 있어 게임당 10분에 한 번. [앱](../src/app/Application.cpp) · [시세](../src/net/PriceSession.cpp)
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_core`에 `searchInvalidQueryError`, `test_price_session`에 `invalidQueryRequestsLeagueRecheck` 추가). 카카오 거래소 API는 이 환경에서 접속이 안 돼(시간 초과) 같은 오류 코드를 주는지 확인 못 함.
+
 ### v0.0.74
 
 - 필수 데이터가 전부 304(안 바뀜)이고 선택 데이터(매처·고유 그림)만 못 받았을 때도 `.tried` 표시를 남김. 전에는 이 경우에만 표시가 빠져 `isStale()`이 계속 참이라 실행할 때마다 데이터 업데이트를 다시 돌렸음. [데이터](../src/net/DataManager.cpp)

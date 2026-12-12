@@ -342,6 +342,23 @@ void Application::fixLeagues()
     }
 }
 
+// 거래소가 검색을 "Invalid query"(code 2)로 거절함. 끝난 리그로 검색해도 이렇게 오는데,
+// 데이터(리그 목록)는 시작할 때만 받으므로 켜 둔 채 새 리그가 열리면 지난 리그가 그대로 남음.
+// 리그 목록을 다시 받아 fixLeagues() 가 지금 리그로 바꾸게 함 (바뀌면 팝업이 알아서 다시 조회).
+// 진짜 잘못된 쿼리일 수도 있으니 게임당 10분에 한 번만.
+void Application::recheckLeagues(Game g, const QString& rejectedLeague)
+{
+    if (rejectedLeague != m_cfg.leagueFor(g) || m_data->isUpdating(g))
+        return;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    qint64& last = m_leagueRecheckAt[gi(g)];
+    if (last > 0 && now - last < 10 * 60 * 1000)
+        return;
+    last = now;
+    // 목록이 이미 최신(304)이라 다시 읽지 않아도 설정 리그가 목록에 없으면 바꾸도록 끝나고 한 번 더 확인
+    updateGame(g, [this]() { fixLeagues(); });
+}
+
 // ------------------------------------------------------------ 트리거
 
 Game Application::decideGame(const QString& text) const
@@ -817,6 +834,7 @@ void Application::wirePriceSession()
     connect(m_price, &PriceSession::currenciesNeeded, this,
             [this](Game g, Lang l, const QStringList& ids) { loadCurrencyIcons(g, l, ids); });
     connect(m_price, &PriceSession::listingsForIcon, this, &Application::learnIcon);
+    connect(m_price, &PriceSession::searchRejected, this, &Application::recheckLeagues);
 }
 
 void Application::priceCheck()

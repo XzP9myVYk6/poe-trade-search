@@ -192,6 +192,10 @@ TradeClient::SearchResult TradeClient::parseSearchReply(int status, const QByteA
                        (message.contains(QStringLiteral("query is too complex"), Qt::CaseInsensitive) ||
                         (message.contains(QStringLiteral("복잡")) &&
                          (message.contains(QStringLiteral("검색")) || message.contains(QStringLiteral("쿼리")))));
+        // 메시지는 서버마다 번역될 수 있어 코드로 봄
+        const int code = QJsonDocument::fromJson(data).object().value(QStringLiteral("error")).toObject()
+                             .value(QStringLiteral("code")).toInt();
+        r.invalidQuery = status == 400 && code == 2 && !r.tooComplex;
         return r;
     }
     const QJsonObject o = QJsonDocument::fromJson(data).object();

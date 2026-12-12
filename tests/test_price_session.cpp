@@ -497,6 +497,29 @@ private slots:
         QVERIFY(!s.hasPages());
     }
 
+    // 끝난 리그 등으로 거래소가 쿼리를 거절하면 리그 재확인을 요청하고 안내 문구를 띄움
+    void invalidQueryRequestsLeagueRecheck()
+    {
+        FakePort port;
+        PriceSession s(&port, nullptr, clock());
+        Recorder rec(s);
+        QSignalSpy rejected(&s, &PriceSession::searchRejected);
+        primeRates(s, port);
+        s.startLookup(kTarget, requestFor());
+        QCOMPARE(port.prices.size(), 1);
+
+        TradePort::PriceProgress result;
+        result.search.invalidQuery = true;
+        port.prices[0].done(result, QStringLiteral("Invalid query"));
+
+        QCOMPARE(rec.idle.size(), 1);
+        QVERIFY2(rec.idle.first().contains(QStringLiteral("리그")), qPrintable(rec.idle.first()));
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.first().at(0).value<Game>(), kTarget.game);
+        QCOMPARE(rejected.first().at(1).toString(), kTarget.league);
+        QVERIFY(!s.lookupActive());
+    }
+
     // 6. 추정이 안 되면(환산 못 하는 화폐) 분포 요약
     void estimateFallsBackToDistribution()
     {

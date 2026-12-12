@@ -158,6 +158,8 @@ signals:
     void pageStatus(const pts::PricePageStatus& page);
     void idle(const QString& msg);
     void searchTooComplex(pts::Game game, pts::Lang server, const QString& league, const QJsonObject& query);
+    // 거래소가 쿼리를 거절함 (끝난 리그일 수 있음 -> 앱이 리그 목록을 다시 확인)
+    void searchRejected(pts::Game game, const QString& league);
     void refreshDue(); // 조건 변경 자동 재조회 시각
     void currenciesNeeded(pts::Game g, pts::Lang l, const QStringList& ids); // 화폐 아이콘
     void listingsForIcon(const pts::ParsedItem& item, const QVector<pts::Listing>& listings);

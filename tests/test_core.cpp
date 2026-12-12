@@ -473,6 +473,20 @@ private slots:
                      .tooComplex);
     }
 
+    // 끝난 리그로 검색하면 거래소가 400 {"code":2,"message":"Invalid query"} 를 줌 -> 리그 재확인 대상
+    void searchInvalidQueryError()
+    {
+        const QString error = QStringLiteral("Invalid query");
+        const QByteArray invalid = R"({"error":{"code":2,"message":"Invalid query"}})";
+        QVERIFY(TradeClient::parseSearchReply(400, invalid, error).invalidQuery);
+        QVERIFY(!TradeClient::parseSearchReply(429, invalid, error).invalidQuery);
+        QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":1,"message":"Resource not found"}})", error)
+                     .invalidQuery);
+        // 복잡한 쿼리도 code 2 지만 따로 처리
+        const QByteArray complex = R"({"error":{"code":2,"message":"Query is too complex. Please reduce the amount of filters used."}})";
+        QVERIFY(!TradeClient::parseSearchReply(400, complex, error).invalidQuery);
+    }
+
     void rateLimiter()
     {
         RateLimiter rl;

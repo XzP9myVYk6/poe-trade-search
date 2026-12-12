@@ -78,6 +78,7 @@ private:
     void loadGame(Game g);
     void updateGame(Game g, std::function<void()> then = nullptr, bool force = false);
     void fixLeagues();
+    void recheckLeagues(Game g, const QString& rejectedLeague);
 
     Game decideGame(const QString& text) const;
     Lang serverFor(Lang itemLang) const;
@@ -104,6 +105,7 @@ private:
     QString m_cfgPath;
     Config m_cfg;
     bool m_freshConfig[2] = {false, false}; // 새 설정이면 리그를 현재 리그로 한 번 맞춤
+    qint64 m_leagueRecheckAt[2] = {0, 0};   // 검색 거절로 리그 목록을 다시 받은 시각 (ms)
     Keywords m_kw;
     GameDb m_dbs[2];
     CheckedStore m_checked;
