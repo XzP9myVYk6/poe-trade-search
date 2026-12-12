@@ -473,6 +473,17 @@ private slots:
                      .tooComplex);
     }
 
+    void httpErrorTextShowsStatus()
+    {
+        const QString qt = QStringLiteral("Error transferring https://x - server replied: ");
+        QCOMPARE(TradeClient::httpErrorText(0, {}, QStringLiteral("Connection timed out")), QStringLiteral("Connection timed out"));
+        QCOMPARE(TradeClient::httpErrorText(404, {}, qt), QStringLiteral("HTTP 404"));
+        QCOMPARE(TradeClient::httpErrorText(503, "<html><head><title> Service\n Unavailable </title></head><body>x</body></html>", qt),
+                 QStringLiteral("HTTP 503: Service Unavailable"));
+        QCOMPARE(TradeClient::httpErrorText(403, "<html><body>blocked</body></html>", qt), QStringLiteral("HTTP 403"));
+        QCOMPARE(TradeClient::httpErrorText(400, "bad league", qt), QStringLiteral("HTTP 400: bad league"));
+    }
+
     // 끝난 리그로 검색하면 거래소가 400 {"code":2,"message":"Invalid query"} 를 줌 -> 리그 재확인 대상
     void searchInvalidQueryError()
     {

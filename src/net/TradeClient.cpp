@@ -5,6 +5,7 @@
 #include "net/Endpoints.h"
 
 #include <QDateTime>
+#include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonParseError>
@@ -172,7 +173,10 @@ void TradeClient::start(const Job& j)
         if (reply->error() != QNetworkReply::NoError) {
             err = apiError(body);
             if (err.isEmpty())
-                err = status == 429 ? QStringLiteral("요청이 너무 많습니다 (요청 제한)") : reply->errorString();
+                err = status == 429 ? QStringLiteral("요청이 너무 많습니다 (요청 제한)")
+                                    : httpErrorText(status, body, reply->errorString());
+            qWarning().noquote() << "request failed" << status << job.url.toString() << err
+                                 << QString::fromUtf8(body.left(300)).simplified();
         }
         if (job.condCb)
             job.condCb(status, body, respHeaders, err);
@@ -180,6 +184,22 @@ void TradeClient::start(const Job& j)
             job.cb(status, body, err);
         pump();
     });
+}
+
+QString TradeClient::httpErrorText(int status, const QByteArray& body, const QString& qtError)
+{
+    if (status <= 0)
+        return qtError;
+    QString detail = QString::fromUtf8(body.left(4096));
+    const int t0 = detail.indexOf(QStringLiteral("<title>"), 0, Qt::CaseInsensitive);
+    if (t0 >= 0) {
+        const int t1 = detail.indexOf(QStringLiteral("</title>"), t0, Qt::CaseInsensitive);
+        detail = t1 > t0 ? detail.mid(t0 + 7, t1 - t0 - 7) : QString();
+    } else if (detail.contains(QLatin1Char('<'))) {
+        detail.clear(); // 제목 없는 HTML 은 버림
+    }
+    detail = detail.simplified().left(120);
+    return detail.isEmpty() ? QStringLiteral("HTTP %1").arg(status) : QStringLiteral("HTTP %1: %2").arg(status).arg(detail);
 }
 
 TradeClient::SearchResult TradeClient::parseSearchReply(int status, const QByteArray& data, const QString& error)

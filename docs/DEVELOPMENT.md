@@ -107,7 +107,8 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 ### v0.0.75
 
 - 끝난 리그로 검색하면 거래소가 `400 {"error":{"code":2,"message":"Invalid query"}}`를 줌 (PoE2 `Conquerors of Wraeclast` 시작 후 지난 리그로 확인). 리그 목록은 앱 시작 때만 받으므로 켜 둔 채 새 리그가 열리면 지난 리그로 계속 검색해 실패했음. 이제 검색이 code 2로 거절되면(`SearchResult::invalidQuery`, 복잡한 쿼리 제외) 리그 목록을 다시 받고 `fixLeagues()`로 현재 리그로 바꿈. 바뀌면 팝업이 다시 조회함. 진짜 잘못된 쿼리일 수 있어 게임당 10분에 한 번. [앱](../src/app/Application.cpp) · [시세](../src/net/PriceSession.cpp)
-- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_core`에 `searchInvalidQueryError`, `test_price_session`에 `invalidQueryRequestsLeagueRecheck` 추가). 카카오 거래소 API는 이 환경에서 접속이 안 돼(시간 초과) 같은 오류 코드를 주는지 확인 못 함.
+- 거래소 JSON 오류가 없는 실패 응답은 `HTTP <상태>`(+ 본문 요약, HTML이면 `<title>`)로 표시하고 실패 요청을 `PoeTradeSearch.log`에 남김. HTTP/2 응답은 사유 문구가 없어 Qt 문구 `server replied: `만 보여 원인을 알 수 없었음 (카카오 PoE2 새 리그 검색 실패 보고). '거래소 열기' 검색도 code 2면 리그 재확인. [거래소](../src/net/TradeClient.cpp)
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과 (`test_core`에 `searchInvalidQueryError`, `httpErrorTextShowsStatus`, `test_price_session`에 `invalidQueryRequestsLeagueRecheck` 추가). 카카오 거래소 API는 이 환경에서 접속이 안 돼(시간 초과) 같은 오류 코드를 주는지 확인 못 함.
 
 ### v0.0.74
 

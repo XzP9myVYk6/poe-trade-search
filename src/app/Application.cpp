@@ -755,6 +755,8 @@ void Application::openTrade()
                 return;
             }
             if (!r.error.isEmpty()) {
+                if (r.invalidQuery)
+                    recheckLeagues(g, league); // 끝난 리그일 수 있음
                 showPopupMessage(QStringLiteral("검색 실패"),
                                  QStringLiteral("거래소 검색에 실패했습니다: %1\n한국/글로벌 거래소에 접속되는지 확인한 뒤 다시 시도해 주세요.").arg(r.error));
                 return;

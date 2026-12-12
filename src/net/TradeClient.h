@@ -52,6 +52,9 @@ public:
     // ---- 고수준
     // SearchResult / PriceProgress / ExchangeResult 는 TradePort 에 있음
     static SearchResult parseSearchReply(int status, const QByteArray& data, const QString& error);
+    // 거래소 JSON 오류가 없는 실패 응답의 문구. HTTP/2 는 사유 문구가 없어 Qt 문구("server replied: ")만으론
+    // 원인을 알 수 없으므로 상태 코드와 본문 요약(HTML 이면 <title>)을 붙임. status 0(연결 실패)은 Qt 문구 그대로
+    static QString httpErrorText(int status, const QByteArray& body, const QString& qtError);
     void search(Game g, Lang server, const QString& league, const QJsonObject& query,
                 std::function<void(const SearchResult&)> cb, quint64 token = 0);
 
