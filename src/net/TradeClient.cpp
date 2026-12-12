@@ -13,6 +13,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <memory>
+#include <utility>
 
 namespace pts {
 
@@ -53,6 +54,64 @@ TradeClient::TradeClient(QObject* parent) : QObject(parent), m_nam(new QNetworkA
     m_userAgent = QStringLiteral("PoeTradeSearchQt/%1").arg(QStringLiteral(PTS_VERSION));
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, &TradeClient::pump);
+    m_failTimer.setSingleShot(true);
+    m_failTimer.setInterval(0);
+    connect(&m_failTimer, &QTimer::timeout, this, &TradeClient::flushFailed);
+}
+
+std::optional<Lang> TradeClient::serverOf(const QUrl& url)
+{
+    for (Lang l : {Lang::Ko, Lang::En}) {
+        if (url.host().compare(QUrl(endpoints::base(l)).host(), Qt::CaseInsensitive) == 0)
+            return l;
+    }
+    return std::nullopt;
+}
+
+bool TradeClient::isServerDown(Lang server) const
+{
+    return server == Lang::Ko && nowMs() < m_kakaoDownUntil;
+}
+
+void TradeClient::markServerDown(Lang server)
+{
+    if (server != Lang::Ko)
+        return;
+    const bool was = isServerDown(server);
+    m_kakaoDownUntil = nowMs() + kDownMs;
+    if (!was)
+        emit serverUnavailable(server);
+    divertDownJobs();
+}
+
+void TradeClient::divertDownJobs()
+{
+    bool any = false;
+    for (int i = 0; i < m_queue.size();) {
+        const std::optional<Lang> srv = serverOf(m_queue[i].url);
+        if (srv && isServerDown(*srv)) {
+            m_failed.enqueue(m_queue.takeAt(i));
+            any = true;
+        } else {
+            ++i;
+        }
+    }
+    if (any)
+        m_failTimer.start();
+}
+
+void TradeClient::flushFailed()
+{
+    // 콜백이 새 요청을 넣을 수 있으니 복사본으로 돎
+    const QQueue<Job> jobs = std::exchange(m_failed, {});
+    for (const Job& j : jobs) {
+        const QString err = QStringLiteral("%1 거래소가 응답하지 않습니다")
+                                .arg(serverOf(j.url) == Lang::Ko ? QStringLiteral("카카오") : QStringLiteral("글로벌"));
+        if (j.condCb)
+            j.condCb(0, {}, {}, err);
+        else if (j.cb)
+            j.cb(0, {}, err);
+    }
 }
 
 qint64 TradeClient::waitMs(Policy p) const
@@ -95,6 +154,12 @@ void TradeClient::cancel(quint64 token)
             keep.enqueue(j);
     }
     m_queue = keep;
+    QQueue<Job> keepFailed;
+    for (const Job& j : std::as_const(m_failed)) {
+        if (j.token != token)
+            keepFailed.enqueue(j);
+    }
+    m_failed = keepFailed;
     if (m_running && m_runningJob.token == token) {
         m_runningJob.cb = nullptr; // 콜백 버림
         m_runningJob.condCb = nullptr;
@@ -108,6 +173,7 @@ void TradeClient::cancel(quint64 token)
 
 void TradeClient::pump()
 {
+    divertDownJobs();
     if (m_running || m_queue.isEmpty())
         return;
     const qint64 now = nowMs();
@@ -140,7 +206,8 @@ void TradeClient::start(const Job& j)
     QNetworkRequest req(j.url);
     req.setHeader(QNetworkRequest::UserAgentHeader, m_userAgent);
     req.setRawHeader("Accept", "application/json");
-    req.setTransferTimeout(m_timeoutSec * 1000);
+    const bool kakao = serverOf(j.url) == Lang::Ko;
+    req.setTransferTimeout((kakao ? qMin(m_timeoutSec, kKakaoTimeoutSec) : m_timeoutSec) * 1000);
     if (j.isPost)
         req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     if (!j.ifMatch.etag.isEmpty())
@@ -178,10 +245,19 @@ void TradeClient::start(const Job& j)
             qWarning().noquote() << "request failed" << status << job.url.toString() << err
                                  << QString::fromUtf8(body.left(300)).simplified();
         }
+        // cancel() 로 버린 요청(콜백 없음)은 사용자가 끊은 것이라 장애로 보지 않음
+        const std::optional<Lang> srv = serverOf(job.url);
+        const bool down = !err.isEmpty() && (job.cb || job.condCb) && srv && *srv == Lang::Ko &&
+                          indicatesServerDown(status);
+        const bool newlyDown = down && !isServerDown(*srv);
+        if (down)
+            m_kakaoDownUntil = nowMs() + kDownMs;
         if (job.condCb)
             job.condCb(status, body, respHeaders, err);
         else if (job.cb)
             job.cb(status, body, err);
+        if (newlyDown)
+            emit serverUnavailable(*srv);
         pump();
     });
 }
@@ -191,8 +267,11 @@ QString TradeClient::httpErrorText(int status, const QByteArray& body, const QSt
     if (status <= 0)
         return qtError;
     QString detail = QString::fromUtf8(body.left(4096));
+    const QJsonObject json = QJsonDocument::fromJson(body).object();
     const int t0 = detail.indexOf(QStringLiteral("<title>"), 0, Qt::CaseInsensitive);
-    if (t0 >= 0) {
+    if (!json.isEmpty()) {
+        detail = json.value(QStringLiteral("title")).toString(); // Cloudflare 오류 JSON: "Error 502: Bad gateway"
+    } else if (t0 >= 0) {
         const int t1 = detail.indexOf(QStringLiteral("</title>"), t0, Qt::CaseInsensitive);
         detail = t1 > t0 ? detail.mid(t0 + 7, t1 - t0 - 7) : QString();
     } else if (detail.contains(QLatin1Char('<'))) {
@@ -216,6 +295,7 @@ TradeClient::SearchResult TradeClient::parseSearchReply(int status, const QByteA
         const int code = QJsonDocument::fromJson(data).object().value(QStringLiteral("error")).toObject()
                              .value(QStringLiteral("code")).toInt();
         r.invalidQuery = status == 400 && code == 2 && !r.tooComplex;
+        r.unreachable = indicatesServerDown(status);
         return r;
     }
     const QJsonObject o = QJsonDocument::fromJson(data).object();

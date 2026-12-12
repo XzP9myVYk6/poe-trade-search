@@ -482,6 +482,54 @@ private slots:
                  QStringLiteral("HTTP 503: Service Unavailable"));
         QCOMPARE(TradeClient::httpErrorText(403, "<html><body>blocked</body></html>", qt), QStringLiteral("HTTP 403"));
         QCOMPARE(TradeClient::httpErrorText(400, "bad league", qt), QStringLiteral("HTTP 400: bad league"));
+        const QByteArray cloudflare = "{\"type\":\"https://developers.cloudflare.com/x\",\"title\":\"Error 502: Bad gateway\",\"status\":502}";
+        QCOMPARE(TradeClient::httpErrorText(502, cloudflare, qt),
+                 QStringLiteral("HTTP 502: Error 502: Bad gateway"));
+        QCOMPARE(TradeClient::httpErrorText(524, "error code: 524", qt), QStringLiteral("HTTP 524: error code: 524"));
+    }
+
+    // 서버가 죽었을 때(5xx, 연결 실패·시간 초과)만 '응답 없음'으로 봄. 카카오/GGG 호스트만 추적
+    void serverUnreachableDetection()
+    {
+        const QString err = QStringLiteral("x");
+        QVERIFY(TradeClient::parseSearchReply(524, "error code: 524", err).unreachable);
+        QVERIFY(TradeClient::parseSearchReply(503, {}, err).unreachable);
+        QVERIFY(TradeClient::parseSearchReply(0, {}, QStringLiteral("Operation canceled")).unreachable);
+        QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":2,"message":"Invalid query"}})", err).unreachable);
+        QVERIFY(!TradeClient::parseSearchReply(429, {}, err).unreachable);
+        QVERIFY(!TradeClient::parseSearchReply(200, R"({"id":"a","total":0,"result":[]})", QString()).unreachable);
+
+        QCOMPARE(TradeClient::serverOf(endpoints::search(Game::Poe2, Lang::Ko, QStringLiteral("Standard"))), std::optional<Lang>(Lang::Ko));
+        QCOMPARE(TradeClient::serverOf(endpoints::search(Game::Poe2, Lang::En, QStringLiteral("Standard"))), std::optional<Lang>(Lang::En));
+        QVERIFY(!TradeClient::serverOf(QUrl(QStringLiteral("https://raw.githubusercontent.com/a/b"))).has_value());
+    }
+
+    // 카카오를 '응답 없음'으로 본 동안엔 카카오 요청을 네트워크로 보내지 않고 바로 실패시킴 (취소한 건 콜백 없음)
+    void downServerRequestsFailFast()
+    {
+        TradeClient client;
+        QVERIFY(!client.isServerDown(Lang::Ko));
+        client.markServerDown(Lang::Ko);
+        QVERIFY(client.isServerDown(Lang::Ko));
+        QVERIFY(!client.isServerDown(Lang::En));
+
+        int status = -1;
+        QString error;
+        bool called = false;
+        client.post(TradeClient::Policy::Search, endpoints::search(Game::Poe2, Lang::Ko, QStringLiteral("Standard")), "{}",
+                    [&](int s, const QByteArray&, const QString& e) { called = true; status = s; error = e; }, client.newToken());
+        bool cancelledCalled = false;
+        const quint64 cancelled = client.newToken();
+        client.post(TradeClient::Policy::Search, endpoints::search(Game::Poe2, Lang::Ko, QStringLiteral("Standard")), "{}",
+                    [&](int, const QByteArray&, const QString&) { cancelledCalled = true; }, cancelled);
+        client.cancel(cancelled);
+        QVERIFY(!called); // 콜백은 비동기
+        QTRY_VERIFY_WITH_TIMEOUT(called, 1000);
+        QCOMPARE(status, 0);
+        QVERIFY2(error.contains(QStringLiteral("카카오")), qPrintable(error));
+        QVERIFY(TradeClient::parseSearchReply(status, {}, error).unreachable);
+        QTest::qWait(50);
+        QVERIFY(!cancelledCalled);
     }
 
     // 끝난 리그로 검색하면 거래소가 400 {"code":2,"message":"Invalid query"} 를 줌 -> 리그 재확인 대상

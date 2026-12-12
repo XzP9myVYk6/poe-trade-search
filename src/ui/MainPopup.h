@@ -61,6 +61,7 @@ public:
     ParsedItem collectItem() const; // UI 에서 고친 값 반영
     SearchSnapshot searchSnapshot() const;
     Lang server() const;
+    void setServer(Lang server) { m_serverLang = server; } // 카카오 장애 시 글로벌로 (다른 조건은 그대로)
 
     // 일괄 교환: 선택된 받을 화폐 static id (없으면 빈 문자열)
 

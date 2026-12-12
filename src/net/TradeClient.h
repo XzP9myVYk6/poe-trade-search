@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -55,6 +56,17 @@ public:
     // 거래소 JSON 오류가 없는 실패 응답의 문구. HTTP/2 는 사유 문구가 없어 Qt 문구("server replied: ")만으론
     // 원인을 알 수 없으므로 상태 코드와 본문 요약(HTML 이면 <title>)을 붙임. status 0(연결 실패)은 Qt 문구 그대로
     static QString httpErrorText(int status, const QByteArray& body, const QString& qtError);
+
+    // ---- 카카오 거래소 장애 대응
+    // 카카오가 5xx(524 같은 Cloudflare 오류 포함)나 연결 실패·시간 초과로 실패하면 kDownMs 동안 '응답 없음'으로 보고
+    // 그동안 카카오 요청은 네트워크로 보내지 않고 바로 실패시킴. 앱은 이때 글로벌(GGG)로 검색함.
+    // GGG 는 갈 곳이 없으니 추적하지 않음 (인터넷이 잠깐 끊겨도 5분씩 막히지 않게)
+    static constexpr qint64 kDownMs = 5 * 60 * 1000;
+    static constexpr int kKakaoTimeoutSec = 5; // 카카오는 응답 없이 이 이상 기다리지 않음 (설정 대기 시간이 더 길어도)
+    static std::optional<Lang> serverOf(const QUrl& url); // 거래소 호스트가 아니면 nullopt
+    static bool indicatesServerDown(int status) { return status == 0 || status >= 500; }
+    bool isServerDown(Lang server) const;
+    void markServerDown(Lang server);
     void search(Game g, Lang server, const QString& league, const QJsonObject& query,
                 std::function<void(const SearchResult&)> cb, quint64 token = 0);
 
@@ -77,6 +89,7 @@ public:
 signals:
     void throttled(int waitSeconds);
     void rateLimitChanged();
+    void serverUnavailable(pts::Lang server); // 응답 없음으로 바뀐 순간 한 번
 
 private:
     struct Job {
@@ -91,12 +104,17 @@ private:
     };
     void pump();
     void start(const Job& j);
+    void divertDownJobs();
+    void flushFailed();
     void fetchFirstPricePage(Game g, Lang server, const std::shared_ptr<PriceProgress>& all,
                              ProgressFn progress, PriceDoneFn done, quint64 token);
 
     QNetworkAccessManager* m_nam;
     RateLimiter m_limiter;
     QQueue<Job> m_queue;
+    QQueue<Job> m_failed; // 응답 없는 서버로 가던 요청 (다음 이벤트 루프에서 실패 콜백)
+    QTimer m_failTimer;
+    qint64 m_kakaoDownUntil = 0;
     QPointer<QNetworkReply> m_running;
     Job m_runningJob;
     QTimer m_timer;

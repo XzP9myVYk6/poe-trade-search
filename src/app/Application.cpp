@@ -375,11 +375,20 @@ Game Application::decideGame(const QString& text) const
 
 Lang Application::serverFor(Lang itemLang) const
 {
-    if (m_cfg.serverType == 1)
-        return Lang::Ko;
-    if (m_cfg.serverType == 2)
+    const Lang s = m_cfg.serverType == 1 ? Lang::Ko : m_cfg.serverType == 2 ? Lang::En : itemLang;
+    // 카카오가 응답하지 않는 동안(TradeClient::kDownMs)은 글로벌로. 리그 id 와 매물은 같은 realm 이라 같음
+    if (s == Lang::Ko && m_client && m_client->isServerDown(Lang::Ko))
         return Lang::En;
-    return itemLang;
+    return s;
+}
+
+// 카카오 검색이 응답 없음으로 실패했으면 팝업을 글로벌로 돌림. 돌렸으면(다시 검색할 만하면) true
+bool Application::fallBackToGlobal(Lang failedServer)
+{
+    if (failedServer != Lang::Ko || !m_client->isServerDown(Lang::Ko) || !m_popup->hasItem())
+        return false;
+    m_popup->setServer(serverFor(m_popup->parsedItem().lang));
+    return m_popup->server() == Lang::En;
 }
 
 void Application::onClipboardChanged()
@@ -710,6 +719,10 @@ void Application::openTrade()
                     return;
                 m_openTradeToken = 0;
                 m_popup->setSearchBusy(false);
+                if (!r.error.isEmpty() && fallBackToGlobal(server)) {
+                    openTrade(); // 카카오 응답 없음 -> 글로벌 거래소로
+                    return;
+                }
                 if (!r.error.isEmpty() || r.id.isEmpty()) {
                     showPopupMessage(QStringLiteral("검색 실패"), r.error);
                     return;
@@ -752,6 +765,10 @@ void Application::openTrade()
                                  QStringLiteral("선택한 필터 조합이 비로그인 검색 한도를 넘었습니다.\n"
                                                 "거래소에 로그인한 브라우저에서 같은 조건으로 검색할 수 있습니다."),
                                  directUrl);
+                return;
+            }
+            if (!r.error.isEmpty() && r.unreachable && fallBackToGlobal(lang)) {
+                openTrade(); // 카카오 응답 없음 -> 글로벌 거래소로
                 return;
             }
             if (!r.error.isEmpty()) {
@@ -837,6 +854,16 @@ void Application::wirePriceSession()
             [this](Game g, Lang l, const QStringList& ids) { loadCurrencyIcons(g, l, ids); });
     connect(m_price, &PriceSession::listingsForIcon, this, &Application::learnIcon);
     connect(m_price, &PriceSession::searchRejected, this, &Application::recheckLeagues);
+    // 카카오가 응답하지 않으면 같은 조건으로 글로벌에서 다시 조회
+    connect(m_price, &PriceSession::serverUnreachable, this, [this](Game, Lang server) {
+        if (fallBackToGlobal(server) && m_popup->isVisible())
+            priceCheck();
+    });
+    connect(m_client, &TradeClient::serverUnavailable, this, [this](Lang server) {
+        if (server == Lang::Ko)
+            notify(QStringLiteral("카카오 거래소가 응답하지 않아 %1분 동안 글로벌(GGG) 거래소로 검색합니다.")
+                       .arg(TradeClient::kDownMs / 60000));
+    });
 }
 
 void Application::priceCheck()

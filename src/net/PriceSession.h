@@ -160,6 +160,8 @@ signals:
     void searchTooComplex(pts::Game game, pts::Lang server, const QString& league, const QJsonObject& query);
     // 거래소가 쿼리를 거절함 (끝난 리그일 수 있음 -> 앱이 리그 목록을 다시 확인)
     void searchRejected(pts::Game game, const QString& league);
+    // 서버 응답 없음 (5xx·시간 초과). 카카오면 앱이 글로벌로 다시 조회
+    void serverUnreachable(pts::Game game, pts::Lang server);
     void refreshDue(); // 조건 변경 자동 재조회 시각
     void currenciesNeeded(pts::Game g, pts::Lang l, const QStringList& ids); // 화폐 아이콘
     void listingsForIcon(const pts::ParsedItem& item, const QVector<pts::Listing>& listings);

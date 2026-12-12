@@ -375,6 +375,8 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
             emit searchRejected(g, run.target.league);
         } else {
             emit idle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
+            if (all.search.unreachable)
+                emit serverUnreachable(g, lang);
         }
         return;
     }

@@ -79,6 +79,7 @@ private:
     void updateGame(Game g, std::function<void()> then = nullptr, bool force = false);
     void fixLeagues();
     void recheckLeagues(Game g, const QString& rejectedLeague);
+    bool fallBackToGlobal(Lang failedServer);
 
     Game decideGame(const QString& text) const;
     Lang serverFor(Lang itemLang) const;

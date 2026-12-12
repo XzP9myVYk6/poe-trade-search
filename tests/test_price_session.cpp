@@ -520,6 +520,27 @@ private slots:
         QVERIFY(!s.lookupActive());
     }
 
+    // 서버 응답 없음(5xx·시간 초과)이면 앱이 다른 서버로 다시 조회하도록 알림
+    void unreachableServerIsReported()
+    {
+        FakePort port;
+        PriceSession s(&port, nullptr, clock());
+        Recorder rec(s);
+        QSignalSpy unreachable(&s, &PriceSession::serverUnreachable);
+        primeRates(s, port);
+        s.startLookup(kTarget, requestFor());
+        QCOMPARE(port.prices.size(), 1);
+
+        TradePort::PriceProgress result;
+        result.search.unreachable = true;
+        port.prices[0].done(result, QStringLiteral("HTTP 524: error code: 524"));
+
+        QCOMPARE(unreachable.size(), 1);
+        QCOMPARE(unreachable.first().at(0).value<Game>(), kTarget.game);
+        QCOMPARE(unreachable.first().at(1).value<Lang>(), port.prices[0].lang);
+        QVERIFY(!s.lookupActive());
+    }
+
     // 6. 추정이 안 되면(환산 못 하는 화폐) 분포 요약
     void estimateFallsBackToDistribution()
     {
