@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/PriceSession.h"
 
+#include "core/ErrorText.h"
+
 #include <QDateTime>
 #include <QDebug>
 #include <QJsonDocument>
@@ -370,11 +372,11 @@ void PriceSession::finishNormal(const Run& run, const ExchangePart& ex, const Tr
             emit idle(QStringLiteral("검색 조건이 복잡합니다. 거래소에 로그인해 다시 검색하세요."));
             emit searchTooComplex(g, lang, run.target.league, run.req.query);
         } else if (all.search.invalidQuery) {
-            emit idle(QStringLiteral("시세를 조회하지 못했습니다: %1 (리그 '%2'이(가) 끝났을 수 있어 리그 목록을 다시 확인합니다)")
-                          .arg(error, run.target.league));
+            emit idle(QStringLiteral("시세 조회 실패 · 검색 거절, 리그 다시 확인 중"),
+                      QStringLiteral("%1\n리그 '%2'이(가) 끝났을 수 있어 리그 목록을 다시 확인합니다.").arg(error, run.target.league));
             emit searchRejected(g, run.target.league);
         } else {
-            emit idle(QStringLiteral("시세를 조회하지 못했습니다: %1 (클릭하면 다시 시도합니다)").arg(error));
+            emit idle(QStringLiteral("시세 조회 실패 · %1").arg(briefError(error)), error);
             if (all.search.unreachable)
                 emit serverUnreachable(g, lang);
         }

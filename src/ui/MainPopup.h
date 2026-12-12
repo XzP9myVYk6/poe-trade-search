@@ -91,7 +91,7 @@ public:
                    int total = -1);
     void pricePageStatus(bool hasMore, int loaded, int total, const QString& status = {}, int exchangeCount = -1,
                          bool fellBack = false);
-    void priceIdle(const QString& msg);
+    void priceIdle(const QString& msg, const QString& detail = QString()); // detail: 오류 원문 (툴팁)
     bool usingFallbackDirectTrade() const { return m_fallbackActive && !m_priceStale; }
     void showCopyFeedback(const QString& msg, bool ok = true);
     void setRateLimitStatus(const RateLimiter::Status& status);

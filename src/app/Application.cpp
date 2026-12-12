@@ -2,6 +2,7 @@
 #include "app/Application.h"
 #include "app/PopupPresence.h"
 
+#include "core/ErrorText.h"
 #include "core/PriceSummary.h"
 #include "core/QueryBuilder.h"
 #include "core/SearchDefaults.h"
@@ -724,7 +725,8 @@ void Application::openTrade()
                     return;
                 }
                 if (!r.error.isEmpty() || r.id.isEmpty()) {
-                    showPopupMessage(QStringLiteral("검색 실패"), r.error);
+                    showPopupMessage(QStringLiteral("검색 실패"),
+                                     QStringLiteral("거래소 교환 검색 실패: %1").arg(r.error.isEmpty() ? QStringLiteral("결과 없음") : briefError(r.error)));
                     return;
                 }
                 QDesktopServices::openUrl(endpoints::webExchange(g, server, league, r.id));
@@ -775,7 +777,7 @@ void Application::openTrade()
                 if (r.invalidQuery)
                     recheckLeagues(g, league); // 끝난 리그일 수 있음
                 showPopupMessage(QStringLiteral("검색 실패"),
-                                 QStringLiteral("거래소 검색에 실패했습니다: %1\n한국/글로벌 거래소에 접속되는지 확인한 뒤 다시 시도해 주세요.").arg(r.error));
+                                 QStringLiteral("거래소 검색 실패: %1\n한국/글로벌 거래소에 접속되는지 확인한 뒤 다시 시도해 주세요.").arg(briefError(r.error)));
                 return;
             }
             QDesktopServices::openUrl(endpoints::webSearch(g, lang, league, r.id));

@@ -140,7 +140,7 @@ QVector<Listing> chaosListings(int n, double base = 10)
 }
 
 struct Recorder {
-    QStringList busy, status, idle;
+    QStringList busy, status, idle, idleDetail;
     QVector<PriceRow> rows;
     QVector<PriceColumns> columns;
     QVector<PriceOutcome> done;
@@ -152,7 +152,10 @@ struct Recorder {
     {
         QObject::connect(&s, &PriceSession::busy, [this](const QString& m) { busy << m; });
         QObject::connect(&s, &PriceSession::status, [this](const QString& m) { status << m; });
-        QObject::connect(&s, &PriceSession::idle, [this](const QString& m) { idle << m; });
+        QObject::connect(&s, &PriceSession::idle, [this](const QString& m, const QString& detail) {
+            idle << m;
+            idleDetail << detail;
+        });
         QObject::connect(&s, &PriceSession::row, [this](const PriceRow& r) { rows << r; });
         QObject::connect(&s, &PriceSession::columns, [this](const PriceColumns& c) { columns << c; });
         QObject::connect(&s, &PriceSession::done, [this](const PriceOutcome& o) { done << o; });
@@ -466,7 +469,8 @@ private slots:
             answerPrice(port.prices[0], {}, 0, 0, QStringLiteral("timeout"));
             QVERIFY(rec.done.isEmpty());
             QCOMPARE(rec.idle.size(), 1);
-            QVERIFY(rec.idle[0].startsWith(QStringLiteral("시세를 조회하지 못했습니다: timeout")));
+            QCOMPARE(rec.idle[0], QStringLiteral("시세 조회 실패 · 응답 시간 초과"));
+            QCOMPARE(rec.idleDetail[0], QStringLiteral("timeout"));
             QVERIFY(!s.lookupActive());
         }
     }
@@ -535,6 +539,8 @@ private slots:
         result.search.unreachable = true;
         port.prices[0].done(result, QStringLiteral("HTTP 524: error code: 524"));
 
+        QCOMPARE(rec.idle, QStringList{QStringLiteral("시세 조회 실패 · 서버 오류 (HTTP 524)")});
+        QCOMPARE(rec.idleDetail.first(), QStringLiteral("HTTP 524: error code: 524"));
         QCOMPARE(unreachable.size(), 1);
         QCOMPARE(unreachable.first().at(0).value<Game>(), kTarget.game);
         QCOMPARE(unreachable.first().at(1).value<Lang>(), port.prices[0].lang);

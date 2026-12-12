@@ -156,7 +156,7 @@ signals:
     void row(const pts::PriceRow& row);
     void done(const pts::PriceOutcome& outcome);
     void pageStatus(const pts::PricePageStatus& page);
-    void idle(const QString& msg);
+    void idle(const QString& msg, const QString& detail = QString()); // detail: 오류 원문 (툴팁)
     void searchTooComplex(pts::Game game, pts::Lang server, const QString& league, const QJsonObject& query);
     // 거래소가 쿼리를 거절함 (끝난 리그일 수 있음 -> 앱이 리그 목록을 다시 확인)
     void searchRejected(pts::Game game, const QString& league);

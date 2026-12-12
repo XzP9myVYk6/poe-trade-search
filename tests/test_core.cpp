@@ -4,6 +4,7 @@
 //   PTS_TEST_DATA=<dir>  (안에 cache/poe1/en/stats.json 등)
 // 없으면 해당 테스트는 SKIP.
 #include "core/CheckedStore.h"
+#include "core/ErrorText.h"
 #include "core/Config.h"
 #include "core/SearchDefaults.h"
 #include "core/ItemParser.h"
@@ -471,6 +472,27 @@ private slots:
         QVERIFY(!TradeClient::parseSearchReply(429, body, error).tooComplex);
         QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":2,"message":"Invalid query"}})", error)
                      .tooComplex);
+    }
+
+    // 팝업 아래 줄이 길어지지 않게 오류는 짧은 이유로 (원문은 툴팁)
+    void briefErrorIsShort()
+    {
+        QCOMPARE(briefError(QStringLiteral("카카오 거래소가 응답하지 않습니다")), QStringLiteral("카카오 거래소 응답 없음"));
+        QCOMPARE(briefError(QStringLiteral("HTTP 502: Error 502: Bad gateway")), QStringLiteral("서버 오류 (HTTP 502)"));
+        QCOMPARE(briefError(QStringLiteral("HTTP 524: error code: 524")), QStringLiteral("서버 오류 (HTTP 524)"));
+        QCOMPARE(briefError(QStringLiteral("HTTP 403")), QStringLiteral("요청 거절 (HTTP 403)"));
+        QCOMPARE(briefError(QStringLiteral("Operation canceled")), QStringLiteral("응답 시간 초과"));
+        QCOMPARE(briefError(QStringLiteral("Socket operation timed out")), QStringLiteral("응답 시간 초과"));
+        QCOMPARE(briefError(QStringLiteral("Host poe.kakaogames.com not found")), QStringLiteral("연결 실패 (인터넷 확인)"));
+        QCOMPARE(briefError(QStringLiteral("Connection refused")), QStringLiteral("연결 실패 (인터넷 확인)"));
+        QCOMPARE(briefError(QStringLiteral("Error transferring https://poe.kakaogames.com/api/trade2/search/poe2/Conquerors of Wraeclast - server replied: ")),
+                 QStringLiteral("서버 오류"));
+        QCOMPARE(briefError(QStringLiteral("Error transferring https://x/y - server replied: Not Found")), QStringLiteral("서버 오류 (Not Found)"));
+        QCOMPARE(briefError(QStringLiteral("요청이 너무 많습니다 (요청 제한)")), QStringLiteral("요청 제한 (잠시 후 다시)"));
+        QCOMPARE(briefError(QStringLiteral("Invalid query")), QStringLiteral("검색 거절 (Invalid query)"));
+        const QString longMsg = QString(80, QLatin1Char('x'));
+        QCOMPARE(briefError(longMsg).size(), 41);
+        QVERIFY(briefError(longMsg).endsWith(QChar(0x2026)));
     }
 
     void httpErrorTextShowsStatus()

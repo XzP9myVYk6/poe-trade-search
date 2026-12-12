@@ -29,6 +29,7 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Core Gui Widgets Network)
 add_library(pts_core STATIC
     src/core/Types.h
     src/core/TextUtil.h src/core/TextUtil.cpp
+    src/core/ErrorText.h src/core/ErrorText.cpp
     src/core/JsonUtil.h src/core/JsonUtil.cpp
     src/core/Keywords.h src/core/Keywords.cpp
     src/core/TradeDb.h src/core/TradeDb.cpp

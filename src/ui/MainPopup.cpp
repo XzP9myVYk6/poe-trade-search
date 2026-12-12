@@ -2168,7 +2168,7 @@ void MainPopup::setPriceText(const QString& plain, const QString& color)
     m_copyFeedbackTimer.stop();
     // 매물이 없거나 조건이 바뀌어 다시 찾아야 할 때 다시 검색 버튼을 눈에 띄게
     const bool attention = plain.contains(QStringLiteral("없습니다")) || plain.contains(QStringLiteral("못했습니다")) ||
-                           !color.isEmpty();
+                           plain.contains(QStringLiteral("실패")) || !color.isEmpty();
     if (m_refresh)
         m_refresh->setStyleSheet(attention ? QStringLiteral("QPushButton{border:1px solid #d2a03c; color:#f0c060; padding:2px 8px;}")
                                            : QString());
@@ -2526,7 +2526,7 @@ void MainPopup::pricePageStatus(bool hasMore, int loaded, int total, const QStri
         fitPriceColumns();
 }
 
-void MainPopup::priceIdle(const QString& msg)
+void MainPopup::priceIdle(const QString& msg, const QString& detail)
 {
     setDirectTradeSearch({});
     m_webLookupStarted = false;
@@ -2534,7 +2534,9 @@ void MainPopup::priceIdle(const QString& msg)
     m_estimateAmount = 0;
     m_estimateCurrency.clear();
     setFallbackNotice(false);
-    m_price->setToolTip(QStringLiteral("누르면 시세를 다시 조회합니다"));
+    // 오류 원문(URL 이 든 긴 문구)은 줄에 넣으면 팝업이 넓어지므로 툴팁으로
+    m_price->setToolTip(detail.isEmpty() ? QStringLiteral("누르면 시세를 다시 조회합니다")
+                                         : detail + QStringLiteral("\n\n누르면 시세를 다시 조회합니다"));
     setPriceText(msg);
 }
 
