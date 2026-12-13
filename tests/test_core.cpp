@@ -1873,7 +1873,7 @@ not json
 
     void runHotkeyMigration()
     {
-        // {Run} 키 없던 설정 -> Alt+D(v6) -> Alt+E(v10) -> PoE1 Alt+D / PoE2 Alt+E(v11) + Ctrl+C 감시 켬
+        // {Run} 키 없던 설정 -> Alt+D(v6) -> Alt+E(v10) -> PoE1 Alt+D / PoE2 Alt+E(v11) -> PoE2 Alt+V(v13) + Ctrl+C 감시 켬
         // 직접 지정한 설정 -> 그대로 + 감시 끔(예전 동작)
         const QString path = QDir::temp().filePath(QStringLiteral("pts_cfg_v6.txt"));
         for (int key : {0, 0x77}) {
@@ -1889,7 +1889,7 @@ not json
                 QCOMPARE(c.shortcuts[0].keycode, 0x44);
                 QCOMPARE(c.shortcuts[0].modifiers, 1);
                 QCOMPARE(c.shortcuts[0].game, QStringLiteral("poe1"));
-                QCOMPARE(c.shortcuts[1].keycode, 0x45);
+                QCOMPARE(c.shortcuts[1].keycode, 0x56);
                 QCOMPARE(c.shortcuts[1].modifiers, 1);
                 QCOMPARE(c.shortcuts[1].game, QStringLiteral("poe2"));
             } else {
@@ -1906,10 +1906,10 @@ not json
         QCOMPARE(def.shortcuts[0].keycode, 0x44);
         QCOMPARE(def.shortcuts[0].modifiers, 1);
         QCOMPARE(def.shortcuts[0].game, QStringLiteral("poe1"));
-        QCOMPARE(def.shortcuts[1].keycode, 0x45);
+        QCOMPARE(def.shortcuts[1].keycode, 0x56);
         QCOMPARE(def.shortcuts[1].modifiers, 1);
         QCOMPARE(def.shortcuts[1].game, QStringLiteral("poe2"));
-        QCOMPARE(def.runShortcutHint(), QStringLiteral("PoE1 Alt+D / PoE2 Alt+E (또는 Ctrl+C)"));
+        QCOMPARE(def.runShortcutHint(), QStringLiteral("PoE1 Alt+D / PoE2 Alt+V (또는 Ctrl+C)"));
 
         // v10 -> v11: 기본 Alt+E 단일 {Run} 은 PoE1 Alt+D + PoE2 Alt+E 로 분리, Alt+D 사용 중이거나 커스텀 키면 유지
         struct Case { int ver; int key; int mod; QString extra; int count; int firstKey; QString firstGame; };
@@ -1937,6 +1937,32 @@ not json
         }
         QFile::remove(path10);
 
+        // v12 -> v13: PoE2 전용 {Run} 기본값 Alt+E 만 Alt+V 로. PoE2 에서 Alt+V 를 이미 쓰거나 공통/커스텀 키면 유지
+        struct Case13 { QString runGame; int key; QString extra; int expectKey; };
+        const QVector<Case13> cases13 = {
+            {QStringLiteral("poe2"), 0x45, QString(), 0x56},
+            {QStringLiteral("poe2"), 0x45, QStringLiteral(",{\"keycode\":86,\"modifiers\":1,\"value\":\"{Pause}\"}"), 0x45},
+            {QStringLiteral("poe2"), 0x45, QStringLiteral(",{\"keycode\":86,\"modifiers\":1,\"value\":\"{Pause}\",\"game\":\"poe2\"}"), 0x45},
+            {QStringLiteral("poe2"), 0x45, QStringLiteral(",{\"keycode\":86,\"modifiers\":1,\"value\":\"{Pause}\",\"game\":\"poe1\"}"), 0x56},
+            {QString(), 0x45, QString(), 0x45},
+            {QStringLiteral("poe2"), 0x52, QString(), 0x52},
+        };
+        const QString path13 = QDir::temp().filePath(QStringLiteral("pts_cfg_v13.txt"));
+        for (const Case13& t : cases13) {
+            QFile f(path13);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QStringLiteral("{\"config_version\":12,\"options\":{},\"shortcuts\":["
+                                   "{\"keycode\":%1,\"modifiers\":1,\"value\":\"{Run}\",\"game\":\"%2\"}%3]}")
+                        .arg(t.key).arg(t.runGame, t.extra).toUtf8());
+            f.close();
+            Config c;
+            QVERIFY(c.load(path13));
+            QCOMPARE(c.shortcuts[0].keycode, t.expectKey);
+            QCOMPARE(c.shortcuts[0].modifiers, 1);
+            QCOMPARE(c.shortcuts[0].game, t.runGame);
+        }
+        QFile::remove(path13);
+
         // 게임별 단축키·팝업 위치 저장/복원 + 시작 안내 문구
         const QString pathSave = QDir::temp().filePath(QStringLiteral("pts_cfg_pos_game.txt"));
         Config saved = Config::defaults();
@@ -1946,7 +1972,7 @@ not json
         saved.clipboardWatch = false;
         QVERIFY(!saved.runAsAdmin); // 기본은 꺼짐 (켜면 실행마다 UAC 창)
         saved.runAsAdmin = true;
-        QCOMPARE(saved.runShortcutHint(), QStringLiteral("Alt+E"));
+        QCOMPARE(saved.runShortcutHint(), QStringLiteral("Alt+V"));
         QVERIFY(saved.save(pathSave));
         Config loaded;
         QVERIFY(loaded.load(pathSave));
@@ -3166,6 +3192,79 @@ not json
         const QJsonObject f = q.value(QStringLiteral("filters")).toObject();
         QVERIFY(f.contains(QStringLiteral("type_filters")));
         QVERIFY(f.value(QStringLiteral("equipment_filters")).toObject().value(QStringLiteral("filters")).toObject().contains(QStringLiteral("rune_sockets")));
+    }
+
+    void poe2RareDefaultPseudoChecks()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        auto checkedOf = [](const ParsedItem& it, const char* key) {
+            QVector<bool> out;
+            for (const ParsedMod& m : it.mods) {
+                if (m.statKey == QLatin1String(key))
+                    out << m.checked;
+            }
+            return out;
+        };
+        auto minOf = [](const QJsonObject& q, const char* id) {
+            return activeStat(q, id).value(QStringLiteral("value")).toObject().value(QStringLiteral("min")).toDouble();
+        };
+
+        // 실제 갑옷: 룬 냉기 저항 + 화염 저항 -> 저항 합계, 생명력 켬, 방어도 % 는 그대로 꺼짐
+        auto armour = parse(QStringLiteral("poe2_en_rare_armour.txt"), Game::Poe2);
+        QVERIFY(armour);
+        QCOMPARE(checkedOf(*armour, "stat_3299347043"), QVector<bool>{true});
+        QCOMPARE(checkedOf(*armour, "stat_1062208444"), QVector<bool>{false});
+        QJsonObject q = searchQuery(*armour, defaultFilterState(*armour));
+        QCOMPARE(minOf(q, "pseudo.pseudo_total_resistance"), 47.0); // 12 + 35
+        QCOMPARE(minOf(q, "pseudo.pseudo_total_life"), 85.0);
+
+        // 생명력 본 옵션 + 룬 -> pseudo 한 줄로 합침, 룬 하나뿐인 카오스 저항은 뺌, 이동 속도는 본 옵션이 있으면 암시까지 합침
+        const QString boots = QStringLiteral(
+            "Item Class: Boots\nRarity: Rare\nTest Stride\nLaced Boots\n--------\nEvasion Rating: 100\n--------\n"
+            "Item Level: 80\n--------\n10% increased Movement Speed (implicit)\n--------\n"
+            "+20 to maximum Life (rune)\n+7% to Chaos Resistance (rune)\n--------\n"
+            "+60 to maximum Life\n+30% to Cold Resistance\n20% increased Movement Speed\n");
+        auto b = parseText(boots, Game::Poe2);
+        QVERIFY(b);
+        QCOMPARE(checkedOf(*b, "stat_3299347043"), (QVector<bool>{true, true}));
+        QCOMPARE(checkedOf(*b, "stat_2923486259"), QVector<bool>{false});
+        QCOMPARE(checkedOf(*b, "stat_2250533757"), (QVector<bool>{true, true}));
+        q = searchQuery(*b, defaultFilterState(*b));
+        QCOMPARE(minOf(q, "pseudo.pseudo_total_life"), 80.0);
+        QCOMPARE(minOf(q, "pseudo.pseudo_total_resistance"), 30.0);
+        QCOMPARE(minOf(q, "pseudo.pseudo_increased_movement_speed"), 30.0);
+        int lifeFilters = 0;
+        for (const auto& g : q.value(QStringLiteral("stats")).toArray()) {
+            for (const auto& f : g.toObject().value(QStringLiteral("filters")).toArray())
+                lifeFilters += f.toObject().value(QStringLiteral("id")).toString() == QStringLiteral("pseudo.pseudo_total_life");
+        }
+        QCOMPARE(lifeFilters, 1);
+
+        // 이동 속도가 암시에만 있으면 꺼짐, 본 옵션 카오스 저항이 같이 있으면 룬 카오스 저항도 켬
+        QString implicitOnly = boots;
+        implicitOnly.replace(QStringLiteral("20% increased Movement Speed\n"), QStringLiteral("+11% to Chaos Resistance\n"));
+        b = parseText(implicitOnly, Game::Poe2);
+        QVERIFY(b);
+        QCOMPARE(checkedOf(*b, "stat_2250533757"), QVector<bool>{false});
+        QCOMPARE(checkedOf(*b, "stat_2923486259"), (QVector<bool>{true, true}));
+        q = searchQuery(*b, defaultFilterState(*b));
+        QCOMPARE(minOf(q, "pseudo.pseudo_total_resistance"), 48.0); // 30 + 7 + 11
+        QVERIFY(activeStat(q, "pseudo.pseudo_increased_movement_speed").isEmpty());
+
+        // 저항 합계 설정을 끄면 개별 저항은 켜지 않음
+        ParseOptions noTotal;
+        noTotal.autoCheckTotalRes = false;
+        auto armour2 = parse(QStringLiteral("poe2_en_rare_armour.txt"), Game::Poe2, noTotal);
+        QVERIFY(armour2);
+        QCOMPARE(checkedOf(*armour2, "stat_3372524247"), QVector<bool>{false});
+        QCOMPARE(checkedOf(*armour2, "stat_3299347043"), QVector<bool>{true});
+
+        // PoE1 레어는 그대로 (Checked.txt 목록만)
+        auto ring = parse(QStringLiteral("poe1_ko_rare_ring.txt"), Game::Poe1);
+        QVERIFY(ring);
+        for (const ParsedMod& m : ring->mods)
+            QVERIFY2(!m.checked, qPrintable(m.text));
     }
 
     void appearanceAndFallbackConfigAndVoicesExactMax()

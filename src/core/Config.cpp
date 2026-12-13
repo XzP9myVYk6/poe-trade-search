@@ -46,7 +46,7 @@ Config Config::defaults()
     Config c;
     c.shortcuts = {
         {0x44, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe1")}, // PoE1: Alt+D
-        {0x45, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe2")}, // PoE2: Alt+E (D 는 WASD 이동)
+        {0x56, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe2")}, // PoE2: Alt+V (D 는 WASD 이동)
         {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기"), {}},
         {116, 0, QStringLiteral("{Enter}/hideout{Enter}"), {}}, // F5 은신처
         {115, 0, QStringLiteral("{Enter}/exit{Enter}"), {}},    // F4 로그아웃 (캐릭터 선택)
@@ -189,6 +189,18 @@ void Config::migrate()
         // v12: 304 조건부 요청 도입 -> 예전 기본값(7일)을 매 실행 확인(0)으로 전환 (사용자가 직접 바꾼 값은 유지)
         if (dataMaxAgeDays == 7)
             dataMaxAgeDays = 0;
+    }
+    if (configVersion < 13) {
+        // v13: PoE2 {Run} 기본 단축키 Alt+E -> Alt+V (사용자 요청).
+        // PoE2 전용 {Run} 이 예전 기본값(Alt+E) 그대로이고 PoE2 에서 Alt+V 가 비어 있을 때만 옮김
+        bool altVUsedInPoe2 = false;
+        for (const Shortcut& s : shortcuts)
+            altVUsedInPoe2 = altVUsedInPoe2 || (s.keycode == 0x56 && s.modifiers == 1 && s.matchesGame(Game::Poe2));
+        for (Shortcut& s : shortcuts) {
+            if (!altVUsedInPoe2 && s.game == QStringLiteral("poe2") && s.keycode == 0x45 && s.modifiers == 1
+                && s.value.trimmed().toLower().startsWith(QStringLiteral("{run}")))
+                s.keycode = 0x56;
+        }
     }
     configVersion = kConfigVersion;
     migrated = true;

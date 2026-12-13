@@ -1244,6 +1244,40 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
         }
     }
 
+    // ---- PoE2 레어/마법 장비·주얼: EE2 pseudo 프리셋처럼 저항 합계 / 생명력 합계 / 이동 속도를 기본으로 켬 (사용자 요청)
+    //  - 저항: 저항 합계로 합칠 줄만 (합계 설정을 끄면 개별 저항까지 켜지 않음). 카오스 저항이 룬 하나뿐이면 뺌
+    //  - 생명력: 모든 줄 (같은 pseudo 로 잡힌 줄은 검색할 때 합침)
+    //  - 이동 속도: 암시 옵션에만 있으면 뺌
+    if (it.game == Game::Poe2 && !it.unidentified && (it.isGear || it.isJewel) &&
+        (it.rarityId == QStringLiteral("rare") || it.rarityId == QStringLiteral("magic"))) {
+        static const QString lifeKey = QStringLiteral("stat_3299347043");
+        static const QString chaosKey = QStringLiteral("stat_2923486259");
+        static const QString moveKey = QStringLiteral("stat_2250533757");
+        static const QSet<QString> chaosKeys = {chaosKey, QStringLiteral("stat_378817135"),
+                                                QStringLiteral("stat_3465022881"), QStringLiteral("stat_3393628375")};
+        auto usable = [](const ParsedMod& m) { return !m.lockedOff && !m.unmatched && !m.optionStat; };
+        int chaosSources = 0;
+        bool chaosRune = false, moveNonImplicit = false;
+        for (const ParsedMod& m : it.mods) {
+            if (!usable(m))
+                continue;
+            if (chaosKeys.contains(m.statKey)) {
+                ++chaosSources;
+                chaosRune = chaosRune || (m.statKey == chaosKey && m.modType == QStringLiteral("rune"));
+            }
+            if (m.statKey == moveKey && m.modType != QStringLiteral("implicit"))
+                moveNonImplicit = true;
+        }
+        const bool skipRuneChaos = chaosSources == 1 && chaosRune;
+        for (ParsedMod& m : it.mods) {
+            if (!usable(m))
+                continue;
+            const bool res = m.resistance && m.totalRes && !(skipRuneChaos && m.statKey == chaosKey);
+            if (res || m.statKey == lifeKey || (m.statKey == moveKey && moveNonImplicit))
+                m.checked = true;
+        }
+    }
+
     // ---- 지도 고정 옵션(정복자 시타델, 태초자의 기억, 영향 등)은 지도 가치를 정하므로 기본으로 켬
     if (it.isMap) {
         for (ParsedMod& m : it.mods) {

@@ -238,6 +238,23 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
                 continue;
             }
         }
+        // 같은 pseudo 로 잡힌 줄(본 옵션 생명력 + 룬 생명력 등)은 합계 값이라 더해서 한 줄로 (같은 id 두 번이면 거래소가 거부)
+        if (!m.optionStat && q.id.startsWith(QStringLiteral("pseudo."))) {
+            auto same = std::find_if(stats.begin(), stats.end(), [&](const StatQuery& o) { return o.id == q.id; });
+            if (same != stats.end()) {
+                if (!q.disabled) {
+                    if (same->disabled) {
+                        same->min = q.min;
+                        same->max = q.max;
+                    } else {
+                        same->min = same->min || q.min ? OptDouble(same->min.value_or(0) + q.min.value_or(0)) : OptDouble();
+                        same->max = same->max && q.max ? OptDouble(*same->max + *q.max) : OptDouble();
+                    }
+                    same->disabled = false;
+                }
+                continue;
+            }
+        }
         stats.push_back(q);
     }
     if (it.isWarrant)
