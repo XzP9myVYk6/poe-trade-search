@@ -69,7 +69,7 @@ GameWindow foregroundGame()
 }
 
 void focusGame() {}
-void sendCopy(bool) {}
+void sendCopy(bool, int) {}
 void sendChat(const QString&, bool) {}
 
 void setNoActivate(QWidget* w, bool on)

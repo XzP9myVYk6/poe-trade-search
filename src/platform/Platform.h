@@ -25,7 +25,8 @@ GameWindow foregroundGame();
 void focusGame();
 
 // 키 입력 주입 (Windows SendInput)
-void sendCopy(bool advanced);       // Ctrl+C / Ctrl+Alt+C
+// Ctrl+C / Ctrl+Alt+C. hotkeyVk = 누르고 있는 단축키 글자 키 (게임도 raw input 으로 받으므로 먼저 뗌)
+void sendCopy(bool advanced, int hotkeyVk = 0);
 // 채팅 명령 1개: Enter(또는 Ctrl+Enter=마지막 귓말 답장) -> 텍스트 -> Enter
 void sendChat(const QString& text, bool replyToLastWhisper);
 

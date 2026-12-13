@@ -130,6 +130,10 @@ private:
 
     QTimer m_fgTimer;
     QTimer m_expectTimer;
+    QTimer m_copyRetryTimer; // {Run} 복사가 안 들어오면 한 번 더 복사
+    int m_runVk = 0;         // {Run} 단축키 글자 키 (복사 전에 뗌)
+    QString m_runText;       // {Run} 으로 받은 아이템 텍스트 (재시도 복사가 늦게 들어와도 다시 띄우지 않음)
+    qint64 m_runAt = 0;
     QTimer m_rateTimer;
     enum class Expect { None, Search };
     Expect m_expect = Expect::None;

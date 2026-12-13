@@ -248,7 +248,20 @@ bool Application::start(QString* error)
     connect(&m_fgTimer, &QTimer::timeout, this, &Application::onForegroundTick);
     m_fgTimer.start();
     m_expectTimer.setSingleShot(true);
-    connect(&m_expectTimer, &QTimer::timeout, this, [this]() { m_expect = Expect::None; });
+    connect(&m_expectTimer, &QTimer::timeout, this, [this]() {
+        if (m_expect == Expect::Search)
+            qWarning() << "item copy timed out (clipboard unchanged)";
+        m_expect = Expect::None;
+        m_copyRetryTimer.stop();
+    });
+    // 게임이 첫 복사 입력을 놓치면 아무 일도 안 일어나 단축키를 두 번 눌러야 했음 -> 한 번만 다시 보냄
+    m_copyRetryTimer.setSingleShot(true);
+    connect(&m_copyRetryTimer, &QTimer::timeout, this, [this]() {
+        if (m_expect != Expect::Search || !platform::foregroundGame().foreground)
+            return;
+        qInfo() << "item copy retry";
+        platform::sendCopy(true, m_runVk);
+    });
 
     applyConfig();
 
@@ -411,9 +424,15 @@ void Application::onClipboardChanged()
             return; // 우리가 비운 것
         m_expect = Expect::None;
         m_expectTimer.stop();
+        m_copyRetryTimer.stop();
+        m_runText = text;
+        m_runAt = QDateTime::currentMSecsSinceEpoch();
         handleItemText(text);
         return;
     }
+    // 재시도 복사가 늦게 들어온 같은 아이템은 무시
+    if (!m_runText.isEmpty() && text == m_runText && QDateTime::currentMSecsSinceEpoch() - m_runAt < 1500)
+        return;
     if (m_paused || m_customRun)
         return;
     if (!platform::foregroundGame().foreground)
@@ -512,11 +531,14 @@ void Application::onHotkey(int id)
         return;
     if (lower.startsWith(kRun)) {
         m_selfClipboardText.clear();
+        m_runText.clear();
         m_expect = Expect::Search;
         QGuiApplication::clipboard()->clear();
         m_expectTimer.start(1500);
+        m_copyRetryTimer.start(350);
         // {Run} 은 Ctrl+Alt+C(고급 설명)로 복사해서 등급까지 가져옴
-        platform::sendCopy(true);
+        m_runVk = m_cfg.shortcuts[idx].keycode;
+        platform::sendCopy(true, m_runVk);
         return;
     }
     if (lower.startsWith(kEnter) || lower.startsWith(QStringLiteral("^") + kEnter)) {

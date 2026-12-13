@@ -104,6 +104,17 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.78
+
+- `{Run}` 단축키(PoE2 `Alt+V`)를 처음 누르면 팝업이 안 뜨고 한 번 더 눌러야 뜨던 문제 대응 (사용자 보고). 원인은 Windows 실기에서 확인하지 못했고, EE2 복사 방식에 맞추고 재시도를 넣었습니다. [앱](../src/app/Application.cpp) · [Windows](../src/platform/win/WinPlatform.cpp)
+  - 복사 전에 단축키 글자 키(`V`)를 뗍니다. 게임은 raw input으로 단축키 글자도 눌린 채로 봅니다 (예전 `Alt+D`의 D가 게임 이동으로 먹던 것과 같은 이유).
+  - `Ctrl+Alt+C`를 보낸 뒤 수식키를 15ms 뒤에 뗍니다 (EE2는 10ms). 한꺼번에 떼면 게임이 `C`를 처리할 때 수식키가 이미 떨어진 상태로 볼 수 있습니다.
+  - 350ms 안에 클립보드가 안 바뀌면 게임이 앞에 있을 때만 한 번 더 복사합니다. 늦게 들어온 같은 텍스트는 다시 띄우지 않습니다.
+  - 1.5초 안에 아무것도 안 들어오면 로그에 `item copy timed out (clipboard unchanged)`, 재시도하면 `item copy retry`를 남깁니다.
+- Linux에서 빌드 및 `ctest` 6개 스위트 통과, `WinPlatform.cpp`는 MinGW로 문법 검사만 했습니다.
+
+**남은 확인.** Windows 실기 PoE2에서 `Alt+V` 한 번에 팝업이 뜨는지. 계속 두 번 눌러야 하면 로그(`PoeTradeSearch.log`)에 위 두 줄이 찍히는지로 원인을 나눕니다 (아무것도 없으면 단축키 자체가 안 들어온 것).
+
 ### v0.0.77
 
 - PoE2 아이템 검색(`{Run}`) 기본 단축키를 `Alt+E`에서 `Alt+V`로 바꿨습니다 (사용자 요청). PoE1은 `Alt+D` 그대로입니다. 설정 버전 13 이전 설정은 PoE2 전용 `{Run}`이 예전 기본값(`Alt+E`) 그대로이고 PoE2에서 `Alt+V`를 다른 단축키가 쓰지 않을 때만 옮깁니다. 공통 `{Run}`과 직접 바꾼 키는 그대로 둡니다. [설정](../src/core/Config.cpp)

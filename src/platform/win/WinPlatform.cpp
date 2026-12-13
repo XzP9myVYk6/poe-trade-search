@@ -127,9 +127,12 @@ void focusGame()
         SetForegroundWindow(h);
 }
 
-void sendCopy(bool advanced)
+void sendCopy(bool advanced, int hotkeyVk)
 {
     std::vector<INPUT> v;
+    // 단축키 글자 키(Alt+V 의 V 등)는 게임이 raw input 으로 눌린 채로 보므로 먼저 뗌 (EE2 도 단축키 키를 떼고 복사)
+    if (hotkeyVk > 0 && isDown(hotkeyVk))
+        pushKey(v, static_cast<WORD>(hotkeyVk), true);
     // 단축키 누르느라 잡고 있는 Shift/Win(+고급이 아니면 Alt)은 떼고 보냄
     for (int vk : {VK_LSHIFT, VK_RSHIFT, VK_LWIN, VK_RWIN}) {
         if (isDown(vk))
@@ -146,6 +149,10 @@ void sendCopy(bool advanced)
         pushKey(v, VK_MENU, false);
     pushKey(v, 'C', false);
     pushKey(v, 'C', true);
+    SendInput(static_cast<UINT>(v.size()), v.data(), sizeof(INPUT));
+    // 수식키를 한꺼번에 떼면 게임이 C 를 처리할 때 Ctrl/Alt 가 이미 떨어진 상태로 볼 수 있어 잠깐 두고 뗌 (EE2: 10ms)
+    Sleep(15);
+    v.clear();
     if (advanced)
         pushKey(v, VK_MENU, true);
     pushKey(v, VK_CONTROL, true);
