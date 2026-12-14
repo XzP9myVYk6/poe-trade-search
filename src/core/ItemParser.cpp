@@ -254,6 +254,19 @@ ParsedMod ItemParser::buildMod(const ParsedItem& it, const TradeDb& db, const Ma
         c.label = db.groupLabel(e.group);
         c.id = e.id;
         c.option = e.option;
+        if (e.option.isUndefined() || e.option.isNull()) {
+            const int score = scopeScore(e);
+            for (const StatMatch& o : ms) {
+                const StatEntry& oe = db.stat(o.entry);
+                if (o.entry == m.entry || oe.group != e.group || oe.text != e.text || scopeScore(oe) != score ||
+                    !(oe.option.isUndefined() || oe.option.isNull()))
+                    continue;
+                if (c.anyIds.isEmpty())
+                    c.anyIds << e.id;
+                if (!c.anyIds.contains(oe.id))
+                    c.anyIds << oe.id;
+            }
+        }
         mod.cands.push_back(c);
         if (e.scope == QStringLiteral("local"))
             localChosen = localChosen || localFits(e);

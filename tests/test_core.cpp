@@ -3260,6 +3260,31 @@ not json
         QCOMPARE(checkedOf(*armour2, "stat_3372524247"), QVector<bool>{false});
         QCOMPARE(checkedOf(*armour2, "stat_3299347043"), QVector<bool>{true});
 
+        // 문구가 같은 stat 여럿(정신력/모든 능력치)은 하나만 고르지 않고 count 그룹 하나로 (아무거나 하나씩)
+        const QString amulet = QStringLiteral(
+            "Item Class: Amulets\nRarity: Rare\nTest Charm\nLapis Amulet\n--------\nItem Level: 80\n--------\n"
+            "+30 to Spirit\n+20 to all Attributes\n");
+        auto amu = parseText(amulet, Game::Poe2);
+        QVERIFY(amu);
+        QCOMPARE(amu->mods.size(), 2);
+        QCOMPARE(amu->mods[0].current()->anyIds,
+                 (QStringList{QStringLiteral("explicit.stat_3981240776"), QStringLiteral("explicit.stat_2704225257")}));
+        q = searchQuery(*amu, defaultFilterState(*amu));
+        QCOMPARE(q.value(QStringLiteral("stats")).toArray().size(), 1); // 체크 안 하면 count 그룹 없음
+        for (ParsedMod& m : amu->mods)
+            m.checked = true;
+        q = searchQuery(*amu, defaultFilterState(*amu));
+        const QJsonArray groups = q.value(QStringLiteral("stats")).toArray();
+        QCOMPARE(groups.size(), 2);
+        const QJsonObject count = groups[1].toObject();
+        QCOMPARE(count.value(QStringLiteral("type")).toString(), QStringLiteral("count"));
+        QCOMPARE(count.value(QStringLiteral("value")).toObject().value(QStringLiteral("min")).toInt(), 2);
+        const QJsonArray cf = count.value(QStringLiteral("filters")).toArray();
+        QCOMPARE(cf.size(), 4);
+        QCOMPARE(cf[1].toObject().value(QStringLiteral("id")).toString(), QStringLiteral("explicit.stat_2704225257"));
+        QCOMPARE(cf[1].toObject().value(QStringLiteral("value")).toObject().value(QStringLiteral("min")).toDouble(), 30.0);
+        QCOMPARE(cf[3].toObject().value(QStringLiteral("value")).toObject().value(QStringLiteral("min")).toDouble(), 20.0);
+
         // PoE1 레어는 그대로 (Checked.txt 목록만)
         auto ring = parse(QStringLiteral("poe1_ko_rare_ring.txt"), Game::Poe1);
         QVERIFY(ring);

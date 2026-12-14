@@ -104,6 +104,16 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.79
+
+- PoE2 마법봉의 `주문 피해 #% 증폭`(`#% more Spell Damage`)을 넣고 검색하면 매물이 0개이던 문제 수정 (사용자 보고). 새 리그에 이 문구의 stat 이 지팡이(`stat_2886964002`)/마법봉(`stat_586295982`)/집중구(`stat_3217704906`) 셋으로 나뉘었는데 문구와 범위가 같아 첫 번째(지팡이)를 골랐음. 글로벌 거래소 확인: 마법봉 + 지팡이 id 0개, 마법봉 id 10000개 이상. [파서](../src/core/ItemParser.cpp) · [쿼리](../src/core/QueryBuilder.cpp)
+  - 같은 그룹에 문구·범위가 똑같은 stat 이 여럿이면 후보에 전부 담고(`ModCandidate::anyIds`), 체크하면 그중 아무거나 하나로 검색합니다 (EE2 `trivial-merge`와 같음). 정신력/모든 능력치 같은 기존 중복 문구도 같이 적용됩니다.
+  - 비로그인 검색은 count 그룹이 4개면 `Query is too complex`로 거부돼서(3개까지 통과, 글로벌에서 확인), 이런 옵션은 count 그룹 하나에 모으고 최소 개수 = 옵션 수로 둡니다.
+  - 사용자 아이템(마법봉, 주문 스킬 레벨 +2 + 주문 피해 39% 증폭)으로 글로벌 검색: 예전 쿼리 0개, 새 쿼리 81개.
+- `poe2RareDefaultPseudoChecks`에 중복 문구 count 그룹 확인 추가. Linux에서 빌드 및 `ctest` 6개 스위트 통과.
+
+**남은 확인.** 카카오 거래소에서 같은 쿼리가 받아지는지.
+
 ### v0.0.78
 
 - `{Run}` 단축키(PoE2 `Alt+V`)를 처음 누르면 팝업이 안 뜨고 한 번 더 눌러야 뜨던 문제 대응 (사용자 보고). 원인은 Windows 실기에서 확인하지 못했고, EE2 복사 방식에 맞추고 재시도를 넣었습니다. [앱](../src/app/Application.cpp) · [Windows](../src/platform/win/WinPlatform.cpp)

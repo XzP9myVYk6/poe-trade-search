@@ -151,6 +151,7 @@ struct StatQuery {
 struct StatCountGroup {
     QStringList ids;
     int min = 1;
+    QVector<StatQuery> valued; // 값 범위가 있는 필터 (있으면 ids 대신 씀)
 };
 
 // 용병 소환장 count 그룹
@@ -210,6 +211,8 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
     // 옵션 줄
     double resSum = 0;
     bool resAny = false;
+    StatCountGroup anyGroup; // 같은 문구 stat 묶음 (min = 묶은 옵션 수)
+    anyGroup.min = 0;
     for (const ParsedMod& m : it.mods) {
         const ModCandidate* c = m.current();
         if (!c)
@@ -222,6 +225,22 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
         }
         if (it.isWarrant && (m.tier > 0 || m.exactIds.size() > 1)) // 아래에서 count 그룹으로
             continue;
+        // 문구가 같은 stat 여럿 (지팡이/마법봉/집중구 "more Spell Damage" 등): 그중 아무거나 하나 (EE2 trivial-merge).
+        // 비로그인 검색은 count 그룹이 4개면 "Query is too complex" 로 거부돼서, 이런 옵션은 전부 count 그룹 하나에
+        // 모으고 최소 개수 = 옵션 수로 둠 (같은 문구 stat 끼리는 한 아이템에 같이 붙지 않음)
+        if (c->anyIds.size() > 1 && m.checked && !m.lockedOff && !m.optionStat && !it.isWarrant) {
+            bool overlap = false;
+            for (const QString& id : c->anyIds) {
+                for (const StatQuery& o : anyGroup.valued)
+                    overlap = overlap || o.id == id;
+            }
+            if (!overlap) {
+                for (const QString& id : c->anyIds)
+                    anyGroup.valued.push_back({id, m.min, m.max, {}});
+                ++anyGroup.min;
+                continue;
+            }
+        }
         StatQuery q;
         q.id = c->id;
         q.disabled = !m.checked || m.lockedOff;
@@ -257,6 +276,8 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
         }
         stats.push_back(q);
     }
+    if (anyGroup.min > 0)
+        countGroups.push_back(anyGroup);
     if (it.isWarrant)
         addWarrantGroups(it, stats, countGroups);
     if (resAny) {
@@ -500,11 +521,18 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
     and_.insert(QStringLiteral("filters"), statFilters);
     QJsonArray groups{and_};
     for (const StatCountGroup& g : countGroups) {
-        if (g.ids.isEmpty() || g.min <= 0)
+        if ((g.ids.isEmpty() && g.valued.isEmpty()) || g.min <= 0)
             continue;
         QJsonArray fl;
         for (const QString& id : g.ids)
             fl.append(QJsonObject{{QStringLiteral("id"), id}});
+        for (const StatQuery& s : g.valued) {
+            QJsonObject f{{QStringLiteral("id"), s.id}};
+            const QJsonObject value = minMax(s.min, s.max);
+            if (!value.isEmpty())
+                f.insert(QStringLiteral("value"), value);
+            fl.append(f);
+        }
         groups.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("count")},
                                   {QStringLiteral("value"), QJsonObject{{QStringLiteral("min"), g.min}}},
                                   {QStringLiteral("filters"), fl}});

@@ -21,6 +21,9 @@ struct ModCandidate {
     QString label;     // 그룹 표시명
     QString id;        // 검색용 stat id ("explicit.stat_123")
     QJsonValue option; // '|N' 형식 stat 의 옵션 값
+    // 같은 그룹에 문구·범위가 똑같은 stat 이 여럿이면 전부 (id 포함, 아니면 비어 있음).
+    // 예: PoE2 "#% more Spell Damage" 는 지팡이/마법봉/집중구 stat 이 따로라 아이템 문구로는 못 가림 -> 아무거나 하나 (EE2 trivial-merge)
+    QStringList anyIds;
 };
 
 struct ParsedMod {
