@@ -14,7 +14,6 @@
 #include "ui/RewardPopup.h"
 
 #include <QCoreApplication>
-#include <QCursor>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -296,25 +295,16 @@ bool RewardScan::grab(Shot* shot)
         m_d.notify(QStringLiteral("PoE2 게임 창이 보이지 않아 화면을 캡처하지 않았습니다."));
         return false;
     }
-    QScreen* screen = nullptr;
-    if (!area.monitorName.isEmpty()) {
-        for (QScreen* s : QGuiApplication::screens()) {
-            if (s && s->name().compare(area.monitorName, Qt::CaseInsensitive) == 0) {
-                screen = s;
-                break;
-            }
-        }
-        if (!screen) {
-            m_d.notify(QStringLiteral("게임 창이 있는 모니터를 찾지 못했습니다."));
-            return false;
-        }
-    } else {
-        screen = QGuiApplication::screenAt(QCursor::pos());
-        if (!screen)
-            screen = QGuiApplication::primaryScreen();
-    }
-    if (!screen)
+    QScreen* screen = platform::gameScreen(area);
+    if (!screen) {
+        QStringList names;
+        for (QScreen* s : QGuiApplication::screens())
+            names << QStringLiteral("%1 (%2,%3)").arg(s->name()).arg(s->geometry().x()).arg(s->geometry().y());
+        qWarning().noquote() << "game monitor not found:" << area.monitorName << area.monitorTopLeft << "screens:"
+                             << names.join(QStringLiteral(", "));
+        m_d.notify(QStringLiteral("게임 창이 있는 모니터를 찾지 못했습니다."));
         return false;
+    }
     const QPixmap pm = screen->grabWindow(0);
     if (pm.isNull() || screen->geometry().width() <= 0) {
         m_d.notify(QStringLiteral("화면을 캡처하지 못했습니다."));

@@ -15,9 +15,13 @@
 #include "platform/win/WinOcr.h"
 #endif
 
+#include <QCursor>
 #include <QDir>
+#include <QGuiApplication>
 #include <QImage>
+#include <QScreen>
 #include <QWidget>
+#include <QtGui/qscreen_platform.h> // QNativeInterface::QWindowsScreen (HMONITOR)
 #include <string>
 #include <utility>
 #include <vector>
@@ -162,7 +166,39 @@ GameCaptureArea gameCaptureArea()
     const QRect monitor(0, 0, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top);
     if (!onMonitor.intersects(monitor))
         return {};
-    return {true, QString::fromWCharArray(mi.szDevice), onMonitor};
+    GameCaptureArea area;
+    area.available = true;
+    area.monitor = reinterpret_cast<quintptr>(mon);
+    area.monitorName = QString::fromWCharArray(mi.szDevice);
+    area.monitorTopLeft = QPoint(mi.rcMonitor.left, mi.rcMonitor.top);
+    area.clientOnMonitor = onMonitor;
+    return area;
+}
+
+QScreen* gameScreen(const GameCaptureArea& area)
+{
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (!area.monitor) {
+        QScreen* s = QGuiApplication::screenAt(QCursor::pos());
+        return s ? s : QGuiApplication::primaryScreen();
+    }
+    // 1) HMONITOR 그대로 (가장 정확)
+    for (QScreen* s : screens) {
+        const auto* native = s ? s->nativeInterface<QNativeInterface::QWindowsScreen>() : nullptr;
+        if (native && reinterpret_cast<quintptr>(native->handle()) == area.monitor)
+            return s;
+    }
+    // 2) 장치 이름 (Qt 버전에 따라 QScreen::name() 이 \\.\DISPLAY1 일 때)
+    for (QScreen* s : screens) {
+        if (s && s->name().compare(area.monitorName, Qt::CaseInsensitive) == 0)
+            return s;
+    }
+    // 3) 모니터 왼쪽 위 (Qt6 는 화면 위치를 물리 좌표 그대로 둠)
+    for (QScreen* s : screens) {
+        if (s && s->geometry().topLeft() == area.monitorTopLeft)
+            return s;
+    }
+    return nullptr;
 }
 
 void sendCopy(bool advanced, int hotkeyVk)

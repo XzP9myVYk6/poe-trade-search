@@ -3,7 +3,9 @@
 #include "platform/KeyNames.h"
 #include "platform/Platform.h"
 
+#include <QCursor>
 #include <QGuiApplication>
+#include <QScreen>
 #include <QWidget>
 #include <utility>
 
@@ -149,7 +151,15 @@ QString vkName(int vk)
 GameCaptureArea gameCaptureArea()
 {
     const GameWindow fg = foregroundGame();
-    return {fg.found && fg.foreground, {}, {}};
+    GameCaptureArea area;
+    area.available = fg.found && fg.foreground;
+    return area;
+}
+
+QScreen* gameScreen(const GameCaptureArea&)
+{
+    QScreen* s = QGuiApplication::screenAt(QCursor::pos());
+    return s ? s : QGuiApplication::primaryScreen();
 }
 
 OcrOutput recognizeText(const QImage&, const QString&)

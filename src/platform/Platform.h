@@ -11,6 +11,7 @@
 #include <functional>
 
 class QImage;
+class QScreen;
 class QWidget;
 
 namespace pts::platform {
@@ -27,7 +28,9 @@ GameWindow foregroundGame();
 
 struct GameCaptureArea {
     bool available = false; // 게임 창이 화면에 보이고 다른 앱에 가려지지 않음
-    QString monitorName;    // Windows: MONITORINFOEXW.szDevice (= QScreen::name()). 비어 있으면 기본 화면
+    quintptr monitor = 0;   // Windows: HMONITOR (0 = 모름 -> 커서 화면)
+    QString monitorName;    // Windows: MONITORINFOEXW.szDevice (Qt6 QScreen::name() 은 모니터 이름일 수 있어 보조로만)
+    QPoint monitorTopLeft;  // Windows: 모니터 왼쪽 위 (물리 픽셀, Qt6 QScreen::geometry().topLeft() 와 같음)
     QRect clientOnMonitor;  // 모니터 왼쪽 위 기준 물리 픽셀 (비어 있으면 화면 전체)
 };
 
@@ -36,6 +39,8 @@ void focusGame();
 // PoE 창이 있는 모니터와 그 모니터 기준 클라이언트 영역.
 // 창이 없거나 최소화됐거나 다른 프로그램이 전면에 있으면 available=false
 GameCaptureArea gameCaptureArea();
+// area 의 모니터에 해당하는 QScreen (못 찾으면 nullptr). monitor 가 0 이면 커서가 있는 화면
+QScreen* gameScreen(const GameCaptureArea& area);
 
 // 키 입력 주입 (Windows SendInput)
 // Ctrl+C / Ctrl+Alt+C. hotkeyVk = 누르고 있는 단축키 글자 키 (게임도 raw input 으로 받으므로 먼저 뗌)
