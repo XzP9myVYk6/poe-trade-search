@@ -6,6 +6,7 @@
 #include "core/ItemParser.h"
 #include "core/Keywords.h"
 #include "core/PriceEstimate.h"
+#include "core/RewardOcr.h"
 #include "core/TradeDb.h"
 #include "net/PriceSession.h"
 #include "net/TradeClient.h"
@@ -28,7 +29,9 @@ class DataManager;
 class HotkeyManager;
 class IconCache;
 class MainPopup;
+class NinjaPrices;
 class PopupPresence;
+class RewardScan;
 class SettingsDialog;
 class TradeClient;
 class Updater;
@@ -55,6 +58,7 @@ private:
     void handleItemText(const QString& text);
     std::optional<ParsedItem> parseItem(const QString& text, Game game);
     void showParsedItem(const ParsedItem& item);
+    void searchReward(const RewardHit& hit); // {OCR} 결과 줄 클릭 -> 거래소 검색
     void reopenLast(); // 실수로 닫았을 때
     void openTrade();
     void priceCheck();
@@ -113,6 +117,8 @@ private:
 
     TradeClient* m_client = nullptr;
     CurrencyExchange* m_exchange = nullptr;
+    NinjaPrices* m_ninja = nullptr;
+    RewardScan* m_rewardScan = nullptr;
     DataManager* m_data = nullptr;
     IconCache* m_icons = nullptr;
     Updater* m_updater = nullptr;

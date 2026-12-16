@@ -1,0 +1,5 @@
+scrap x2
+thaumaturgic-flux-16 x2
+lesser-charging-rune
+divine
+victorious-fate

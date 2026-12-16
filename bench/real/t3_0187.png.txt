@@ -1,0 +1,12 @@
+region 40 28 545 562
+saqawals-rune-of-erosion
+craiceanns-rune-of-warding
+masterwork-rune
+warding-rune-of-hollowing
+warding-rune-of-bodyguards
+warding-rune-of-equinox
+warding-rune-of-obsession
+warding-rune-of-armature
+ancient-rune-of-witchcraft
+ancient-rune-of-decay
+ancient-rune-of-discovery

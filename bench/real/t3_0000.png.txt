@@ -1,0 +1,6 @@
+region 40 30 550 580
+perfect-exalted-orb x3
+perfect-regal-orb x3
+annul x3
+thaumaturgic-flux-20
+divine x3

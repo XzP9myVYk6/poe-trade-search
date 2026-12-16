@@ -1,0 +1,8 @@
+region 40 30 550 585
+crackling-flux
+blazing-flux
+chilling-flux
+olroths-saga
+voranas-saga
+uhtreds-saga
+medveds-saga

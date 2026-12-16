@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app/Application.h"
 #include "app/PopupPresence.h"
+#include "app/RewardScan.h"
 
 #include "core/ErrorText.h"
 #include "core/PriceSummary.h"
@@ -10,6 +11,7 @@
 #include "net/DataManager.h"
 #include "net/Endpoints.h"
 #include "net/IconCache.h"
+#include "net/NinjaPrices.h"
 #include "net/TradeClient.h"
 #include "net/Updater.h"
 #include "platform/HotkeyManager.h"
@@ -44,6 +46,7 @@ const QString kEnter = QStringLiteral("{enter}");
 const QString kPause = QStringLiteral("{pause}");
 const QString kRestart = QStringLiteral("{restart}");
 const QString kLink = QStringLiteral("{link}");
+const QString kOcr = QStringLiteral("{ocr}");
 } // namespace
 
 Application::Application(const QString& dataDir, QObject* parent) : QObject(parent), m_dataDir(dataDir)
@@ -68,6 +71,8 @@ Application::~Application()
         m_popup->disconnect(this);
     if (m_exchange)
         m_exchange->disconnect(this);
+    delete m_rewardScan; // 결과 창(최상위 창)도 같이 지움
+    m_rewardScan = nullptr;
     delete m_popup;
     delete m_menu;
 }
@@ -188,6 +193,18 @@ bool Application::start(QString* error)
     connect(m_popup, &MainPopup::rememberToggled, this, &Application::onRemember);
     connect(m_popup, &MainPopup::copyPriceNoteRequested, this, &Application::copyPriceNote);
     connect(m_popup, &MainPopup::copyTextRequested, this, &Application::copyText);
+    // ---- 보상 목록 OCR ({OCR})
+    m_ninja = new NinjaPrices(this);
+    RewardScan::Deps rewardDeps;
+    rewardDeps.cfg = &m_cfg;
+    rewardDeps.saveConfig = [this]() { saveConfig(); };
+    rewardDeps.db = [this]() -> const GameDb* { return &m_dbs[gi(Game::Poe2)]; };
+    rewardDeps.ninja = m_ninja;
+    rewardDeps.dataDir = m_dataDir;
+    rewardDeps.search = [this](const RewardHit& hit) { searchReward(hit); };
+    rewardDeps.notify = [this](const QString& msg) { notify(msg); };
+    m_rewardScan = new RewardScan(std::move(rewardDeps), this);
+
     connect(m_popup, &MainPopup::popupHidden, this, [this]() {
         m_rateTimer.stop();
         m_price->onPopupHidden();
@@ -529,6 +546,15 @@ void Application::onHotkey(int id)
     }
     if (m_paused)
         return;
+    if (lower.startsWith(kOcr)) {
+        const platform::GameWindow w = platform::foregroundGame();
+        if (w.found && w.game != Game::Poe2) {
+            notify(QStringLiteral("{OCR} 보상 목록 인식은 PoE2 전용입니다."));
+            return;
+        }
+        m_rewardScan->trigger();
+        return;
+    }
     if (lower.startsWith(kRun)) {
         m_selfClipboardText.clear();
         m_runText.clear();
@@ -665,6 +691,18 @@ void Application::showParsedItem(const ParsedItem& it)
 
     if (m_cfg.autoPriceCheck)
         priceCheck();
+}
+
+void Application::searchReward(const RewardHit& hit)
+{
+    // OCR 로 맞춘 일괄 교환 아이템을 클립보드 텍스트처럼 만들어 기존 검색 창으로 (거래소 일괄 교환 시세)
+    const QString text = hit.lang == Lang::En
+                             ? QStringLiteral("Item Class: Stackable Currency\nRarity: Currency\n%1\n").arg(hit.name)
+                             : QStringLiteral("아이템 종류: 재화\n아이템 희귀도: 화폐\n%1\n").arg(hit.name);
+    platform::focusGame();
+    m_lastGame = Game::Poe2;
+    if (auto item = parseItem(text, Game::Poe2))
+        showParsedItem(*item);
 }
 
 void Application::reopenLast()

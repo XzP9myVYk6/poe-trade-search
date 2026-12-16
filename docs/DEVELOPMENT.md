@@ -104,6 +104,21 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 
 에이전트가 수정한 항목만 버전별로 기록한다. 다음 작업부터는 변경 내용, 검증 방법, 남은 확인을 여기에 이어서 적는다.
 
+### v0.0.80
+
+- PoE2 탐험 룬 조합(Runeshape Combinations) 보상 목록처럼 복사가 안 되는 화면의 시세를 글자 인식(OCR)으로 보여 주는 `{OCR}` 단축키를 추가했습니다 (사용자 요청). 기본은 PoE2 `Alt+Shift+V`입니다. 설정 버전 14에서 `{OCR}`이 없고 PoE2에서 `Alt+Shift+V`가 비어 있으면 `{Run}` 바로 뒤에 넣습니다. [앱](../src/app/RewardScan.cpp) · [설정](../src/core/Config.cpp)
+  - 흐름: 커서가 있는 화면 캡처 → 처음엔 영역 드래그([오버레이](../src/ui/RegionSelector.cpp)) → Windows.Media.Ocr → static(일괄 교환) 이름에 퍼지 매칭 → poe.ninja 값 → 영역 옆 결과 창([창](../src/ui/RewardPopup.cpp)). 줄을 누르면 클립보드 텍스트를 만들어 기존 검색 창(일괄 교환 시세)으로 엽니다.
+  - 영역은 게임 창 클라이언트 왼쪽 위 기준, 창 높이 단위로 저장합니다 (`ocr_region`). 창 모드에서 창을 옮기거나 크기를 바꿔도 따라갑니다 (사용자 요청). 룬 조합 창이 왼쪽 패널이라 높이에 맞춰 커진다고 봤습니다.
+  - 매칭([코어](../src/core/RewardOcr.cpp)): 수량은 `1x`/`lx`(1을 l/I/|로 읽음)/뒤 `x3`. 이름은 글자·숫자만 남기고 편집거리 유사도 0.74 이상, 다른 아이템 2등과 0.08 이상 차이(형제 이름 구분). 못 맞추면 줄 안에 통째로 든 가장 긴 이름을 대략값(`≈`)으로 씁니다. 거래소 목록 구분선(`sep`)은 뺍니다.
+  - 시세([poe.ninja](../src/net/NinjaPrices.cpp)): `poe.ninja/poe2/api/economy/exchange/current/overview?league=&type=`. type 은 static 그룹 id(`Verisium`, `Runes`, `Expedition` ...)와 같고 줄 id 도 static id 와 같습니다 (실서버 확인). 리그+종류별 15분 캐시, 실패 시 60초 뒤 재시도. 1 신성 이상은 `div`, 아래는 엑잘 환산 `ex`.
+  - OCR 옵션(테스트용): 언어 자동(한국어, 하나도 못 맞추면 영어로 한 번 더)/한국어/영어, 확대 1~3배(엔진 최대 변 길이 안에서), 전처리 원본/흑백 대비/흑백 반전. 결과 창 **OCR 비교**가 같은 캡처를 언어×배율×전처리 18조합으로 돌려 ms와 맞춘 개수를 표로 보여 주고, 고른 조합을 저장합니다. 마지막 캡처는 `data/ocr/last.png`에 남깁니다.
+  - Windows OCR은 [C++/WinRT 래퍼](../src/platform/win/WinOcr.cpp)로 작업 스레드(MTA)에서 부릅니다. C++/WinRT 헤더가 C++20 코루틴을 요구해서 `pts_winocr` 정적 라이브러리만 C++20으로 빌드하고 `windowsapp`을 링크합니다. 헤더가 Windows SDK에만 있어서 MSVC 빌드에서만 켜고(`PTS_WINOCR`), MinGW 빌드는 OCR 없이 안내만 합니다.
+- 참고한 도구: poe2tools 룬 오버레이(.NET 8 단일 exe)를 실행하지 않고 번들만 풀어 확인했습니다. 서드파티 OCR 라이브러리 없이 `Windows.Media.Ocr`(한/영/일 감지), `LevenshteinDistance`, poe.ninja + Poe2Scout를 씁니다. 그래서 Tesseract/Paddle은 넣지 않았습니다 (사용자 결정: Tesseract 제외).
+- README 사용 안내의 "화면을 캡처하지 않습니다"를 `{OCR}`을 누를 때만 한 장 캡처하고 외부로 보내지 않는다는 설명으로 바꿨습니다.
+- 테스트: `rewardOcrQuantityAndPrice`, `rewardOcrMatchesStaticNames`(OCR 오타, 형제 이름, 레벨 8/18, 구분선, 대략값), `ninjaOverviewParse`, `ocrConfigRoundTrip`, `runHotkeyMigration` v13 -> v14 사례 5가지. 실제 PoE2 데이터(신선본)로 스크린샷 문구 `1x Cadigan's Epiphany` 등과 한국어 보상 이름 16줄 매칭 확인. 합성 텍스트가 일괄 교환 id 로 잡히는지 `pts_cli`로 확인. Linux에서 빌드 및 `ctest` 6개 스위트 통과. `WinOcr.cpp`는 Windows SDK 26100 C++/WinRT 헤더 + MinGW GCC 13(C++20)으로, `WinPlatform.cpp`는 `PTS_WINOCR` 켬/끔 둘 다 MinGW로 문법 검사만 했습니다.
+
+**남은 확인.** MSVC CI 빌드(C++/WinRT, `windowsapp` 링크). Windows 실기에서 캡처·드래그·인식 속도·한국어 인식률, 고DPI(125%/150%)와 다중 모니터에서 영역 위치, 결과 창 바깥 클릭 닫힘. 인식이 틀리면 `data/ocr/last.png`와 로그의 `reward ocr` 줄로 원인을 봅니다. 수량이 다른 형식이면 `splitQuantity`를 고칩니다. 카카오 서버 리그는 poe.ninja에 없어서 시세가 비어 보일 수 있습니다.
+
 ### v0.0.79
 
 - PoE2 마법봉의 `주문 피해 #% 증폭`(`#% more Spell Damage`)을 넣고 검색하면 매물이 0개이던 문제 수정 (사용자 보고). 새 리그에 이 문구의 stat 이 지팡이(`stat_2886964002`)/마법봉(`stat_586295982`)/집중구(`stat_3217704906`) 셋으로 나뉘었는데 문구와 범위가 같아 첫 번째(지팡이)를 골랐음. 글로벌 거래소 확인: 마법봉 + 지팡이 id 0개, 마법봉 id 10000개 이상. [파서](../src/core/ItemParser.cpp) · [쿼리](../src/core/QueryBuilder.cpp)

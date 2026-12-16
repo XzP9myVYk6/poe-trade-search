@@ -1,0 +1,7 @@
+region 60 185 650 425
+cyclonic-alloy
+alch x3
+bauble x5
+expansive-alloy
+regal x3
+exalted x2

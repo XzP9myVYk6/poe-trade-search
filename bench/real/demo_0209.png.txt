@@ -1,0 +1,4 @@
+region 50 310 665 320
+greater-chaos-orb
+greater-exalted-orb
+greater-regal-orb

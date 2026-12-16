@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/RewardOcr.h"
+
+#include <QImage>
+#include <QObject>
+#include <QPointer>
+#include <QRect>
+#include <functional>
+
+namespace pts {
+
+struct Config;
+struct GameDb;
+class NinjaPrices;
+class OcrCompareDialog;
+class RegionSelector;
+class RewardPopup;
+
+// {OCR} 단축키: 화면 캡처 -> (처음엔 영역 드래그) -> 글자 인식 -> static 아이템 이름 맞춤 -> poe.ninja 시세 창.
+// 복사(Ctrl+C)가 안 되는 PoE2 탐험 룬 조합 보상 목록용
+class RewardScan : public QObject {
+    Q_OBJECT
+public:
+    struct Deps {
+        Config* cfg = nullptr;
+        std::function<void()> saveConfig;
+        std::function<const GameDb*()> db; // PoE2 데이터 (매번 가져옴: 갱신되면 바뀜)
+        NinjaPrices* ninja = nullptr;
+        QString dataDir; // 마지막 캡처 저장 (ocr/last.png)
+        std::function<void(const RewardHit&)> search;
+        std::function<void(const QString&)> notify;
+    };
+
+    RewardScan(Deps deps, QObject* parent = nullptr);
+    ~RewardScan() override;
+
+    void trigger(); // 저장한 영역이 있으면 바로 스캔, 없으면 영역 드래그
+    void reselect();
+    void compare(); // 마지막 캡처를 모든 OCR 조합으로
+
+private:
+    struct Shot {
+        QImage image;  // 커서가 있는 화면 전체 (물리 픽셀)
+        QRect client;  // 이미지 안 게임 창 클라이언트 영역 (모르면 이미지 전체)
+        QPoint origin; // 화면 왼쪽 위 (전역 논리 좌표)
+        double ratio = 1; // 이미지 픽셀 / 논리 픽셀
+    };
+
+    bool grab(Shot* shot);
+    void select(const Shot& shot);
+    void scan(const Shot& shot, const QRect& imageRect);
+    void recognize(int attempt);
+    void onRecognized(const OcrTrial& trial, int attempt);
+    void showResult();
+    QString resolveLang(const QString& want) const; // 설치된 언어 태그, 없으면 빈 문자열
+    QString league() const;
+
+    Deps m_d;
+    RewardPopup* m_popup = nullptr;
+    QPointer<RegionSelector> m_selector;
+    QPointer<OcrCompareDialog> m_compare;
+    bool m_busy = false;
+
+    QImage m_crop;   // 마지막 스캔 영역 이미지
+    QRect m_anchor;  // 그 영역의 전역 논리 좌표 (결과 창 위치)
+    OcrTrial m_trial;
+    QVector<RewardHit> m_hits;
+    QStringList m_unmatched;
+};
+
+} // namespace pts

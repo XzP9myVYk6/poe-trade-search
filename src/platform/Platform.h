@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/RewardOcr.h"
 #include "core/Types.h"
 
+#include <QRect>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <functional>
 
+class QImage;
 class QWidget;
 
 namespace pts::platform {
@@ -23,6 +27,9 @@ GameWindow foregroundGame();
 
 // PoE 창을 앞으로
 void focusGame();
+// 커서가 있는 모니터 기준 PoE 창 클라이언트 영역 (모니터 왼쪽 위 기준 물리 픽셀 = 그 화면 캡처 이미지 좌표).
+// 창이 없거나 다른 모니터에 있으면 빈 QRect
+QRect gameClientOnCursorMonitor();
 
 // 키 입력 주입 (Windows SendInput)
 // Ctrl+C / Ctrl+Alt+C. hotkeyVk = 누르고 있는 단축키 글자 키 (게임도 raw input 으로 받으므로 먼저 뗌)
@@ -55,6 +62,12 @@ void stopWatchingOutsideMousePress();
 // Qt 키 -> Windows VK (단축키 입력 상자용). Windows 에선 nativeVirtualKey 를 우선 씀
 int qtKeyToVk(int qtKey);
 QString vkName(int vk);
+
+// 화면 글자 인식 (Windows.Media.Ocr). 블로킹이라 작업 스레드에서 부를 것. lang 비우면 사용자 언어
+using OcrOutput = ::pts::OcrOutput;
+OcrOutput recognizeText(const QImage& image, const QString& lang);
+QStringList ocrLanguages(); // 설치된 OCR 언어 태그 ("ko", "en-US" ...)
+int ocrMaxImageDimension(); // 모르면 0
 
 // 테스트 제어용 훅 (StubPlatform.cpp 에서만 구현; WinPlatform.cpp 는 변경하지 않음)
 namespace stub {

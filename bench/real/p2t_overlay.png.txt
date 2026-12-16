@@ -1,0 +1,10 @@
+region 0 0 440 780
+thaumaturgic-flux-16
+thaumaturgic-flux-15
+thaumaturgic-flux-14
+thaumaturgic-flux-13
+thaumaturgic-flux-12
+thaumaturgic-flux-11
+thaumaturgic-flux-10
+thaumaturgic-flux-9
+thaumaturgic-flux-8

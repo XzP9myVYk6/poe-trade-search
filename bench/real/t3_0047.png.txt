@@ -1,0 +1,6 @@
+region 40 30 550 540
+perfect-regal-orb x3
+annul x3
+thaumaturgic-flux-20
+divine x3
+void-flux

@@ -1,0 +1,5 @@
+region 50 310 665 430
+thane-girts-rune-of-wildness
+thane-grannells-rune-of-mastery
+thane-lelds-rune-of-spring
+thane-myrks-rune-of-summer
