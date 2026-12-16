@@ -82,7 +82,7 @@ if(WIN32 AND MSVC)
     set_target_properties(pts_winocr PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_compile_options(pts_winocr PRIVATE /W4 /utf-8 /permissive-)
     target_compile_definitions(pts_winocr PUBLIC PTS_WINOCR=1)
-    target_link_libraries(pts_winocr PUBLIC windowsapp)
+    target_link_libraries(pts_winocr PUBLIC windowsapp ole32)
     set(PTS_WINOCR_LIB pts_winocr)
 endif()
 

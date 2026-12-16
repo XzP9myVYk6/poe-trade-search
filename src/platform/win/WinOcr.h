@@ -23,7 +23,7 @@ struct Result {
 };
 
 // bgra: 위에서 아래, 줄 여백 없이 width*4 바이트씩. lang 비우면 사용자 프로필 언어.
-// 블로킹: 부르는 스레드를 MTA 로 초기화하고 기다림 (UI 스레드에서 부르지 말 것)
+// 블로킹: 결과를 기다림 (STA/UI 스레드에서 부르지 말 것. 작업 스레드는 프로세스 MTA 에 암시적으로 들어감)
 Result recognize(const unsigned char* bgra, int width, int height, const std::wstring& lang);
 
 // 설치된 OCR 언어 태그 ("ko", "en-US" ...)

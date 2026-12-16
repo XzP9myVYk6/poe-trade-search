@@ -8,6 +8,8 @@
 #include <winrt/Windows.Media.Ocr.h>
 #include <winrt/Windows.Storage.Streams.h>
 
+#include <combaseapi.h>
+
 #include <algorithm>
 #include <chrono>
 
@@ -19,32 +21,17 @@ namespace Imaging = winrt::Windows::Graphics::Imaging;
 namespace Streams = winrt::Windows::Storage::Streams;
 using winrt::Windows::Globalization::Language;
 
-constexpr winrt::hresult kChangedMode{static_cast<int32_t>(0x80010106)}; // RPC_E_CHANGED_MODE
-
-// 이 스레드를 MTA 로. 이미 다른 방식으로 초기화된 스레드면 그대로 쓰고 해제도 안 함
-class Apartment {
-public:
-    Apartment()
-    {
-        try {
-            winrt::init_apartment(winrt::apartment_type::multi_threaded);
-            m_owned = true;
-        } catch (const winrt::hresult_error& e) {
-            if (e.code() != kChangedMode)
-                throw;
-        }
-    }
-    ~Apartment()
-    {
-        if (m_owned)
-            winrt::uninit_apartment();
-    }
-    Apartment(const Apartment&) = delete;
-    Apartment& operator=(const Apartment&) = delete;
-
-private:
-    bool m_owned = false;
-};
+// 프로세스에 MTA 를 하나 끝까지 살려둠. C++/WinRT 는 활성화 팩토리를 전역 캐시에 두는데,
+// 호출마다 CoInitializeEx/CoUninitialize 로 COM 을 다 내리면 캐시가 해제된 객체를 가리켜 다음 호출에서 죽음.
+// MTA 가 살아 있으면 COM 초기화 안 한 작업 스레드도 암시적 MTA 로 WinRT 를 씀 (STA 스레드는 그대로 STA)
+void ensureMta()
+{
+    static const bool ok = [] {
+        CO_MTA_USAGE_COOKIE cookie = nullptr;
+        return SUCCEEDED(CoIncrementMTAUsage(&cookie)); // 일부러 안 돌려줌
+    }();
+    (void)ok;
+}
 
 Ocr::OcrEngine createEngine(const std::wstring& lang)
 {
@@ -66,7 +53,7 @@ Result recognize(const unsigned char* bgra, int width, int height, const std::ws
         return out;
     }
     try {
-        Apartment apartment;
+        ensureMta();
         const Ocr::OcrEngine engine = createEngine(lang);
         if (!engine) {
             out.error = L"OCR language not installed: " + (lang.empty() ? std::wstring(L"user profile") : lang);
@@ -129,7 +116,7 @@ std::vector<std::wstring> languages()
 {
     std::vector<std::wstring> out;
     try {
-        Apartment apartment;
+        ensureMta();
         for (const Language& l : Ocr::OcrEngine::AvailableRecognizerLanguages())
             out.emplace_back(l.LanguageTag().c_str());
     } catch (...) {
@@ -140,7 +127,7 @@ std::vector<std::wstring> languages()
 unsigned maxImageDimension()
 {
     try {
-        Apartment apartment;
+        ensureMta();
         return Ocr::OcrEngine::MaxImageDimension();
     } catch (...) {
         return 0;
