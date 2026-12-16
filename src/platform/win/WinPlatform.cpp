@@ -11,8 +11,12 @@
 
 #include "platform/KeyNames.h"
 #include "platform/Platform.h"
+#ifdef PTS_WINOCR
+#include "platform/win/WinOcr.h"
+#endif
 
 #include <QDir>
+#include <QImage>
 #include <QWidget>
 #include <string>
 #include <utility>
@@ -125,6 +129,40 @@ void focusGame()
 {
     if (HWND h = FindWindowW(kPoeClass, nullptr))
         SetForegroundWindow(h);
+}
+
+GameCaptureArea gameCaptureArea()
+{
+    const HWND fg = GetForegroundWindow();
+    const bool fgPoe = isPoeWindow(fg);
+    DWORD fgPid = 0;
+    const bool fgSelf = fg && GetWindowThreadProcessId(fg, &fgPid) && fgPid == GetCurrentProcessId();
+    if (!fgPoe && !fgSelf)
+        return {};
+    const HWND h = fgPoe ? fg : FindWindowW(kPoeClass, nullptr);
+    RECT client{};
+    if (!h || !IsWindowVisible(h) || IsIconic(h) || !GetClientRect(h, &client))
+        return {};
+    const int cw = client.right - client.left;
+    const int ch = client.bottom - client.top;
+    if (cw <= 0 || ch <= 0)
+        return {};
+    POINT origin{0, 0};
+    if (!ClientToScreen(h, &origin))
+        return {};
+    const HMONITOR mon = MonitorFromWindow(h, MONITOR_DEFAULTTONULL);
+    if (!mon)
+        return {};
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi))
+        return {};
+    // 창 모드라 위치가 바뀌어도 매번 다시 구함. Qt6 는 모니터별 DPI 인식이라 모두 물리 픽셀
+    const QRect onMonitor(origin.x - mi.rcMonitor.left, origin.y - mi.rcMonitor.top, cw, ch);
+    const QRect monitor(0, 0, mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top);
+    if (!onMonitor.intersects(monitor))
+        return {};
+    return {true, QString::fromWCharArray(mi.szDevice), onMonitor};
 }
 
 void sendCopy(bool advanced, int hotkeyVk)
@@ -356,5 +394,57 @@ QString vkName(int vk)
 {
     return keys::vkName(vk);
 }
+
+#ifdef PTS_WINOCR
+OcrOutput recognizeText(const QImage& image, const QString& lang)
+{
+    OcrOutput out;
+    // ARGB32 는 리틀 엔디언 메모리에서 B,G,R,A 순서 = Bgra8. 32비트 형식이라 줄 여백 없음 (bytesPerLine == width*4)
+    const QImage img = image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    if (img.isNull() || img.bytesPerLine() != img.width() * 4) {
+        out.error = QStringLiteral("empty image");
+        return out;
+    }
+    const winocr::Result r = winocr::recognize(img.constBits(), img.width(), img.height(), lang.toStdWString());
+    out.ok = r.ok;
+    out.error = QString::fromStdWString(r.error);
+    out.lang = QString::fromStdWString(r.lang);
+    out.ms = r.ms;
+    for (const winocr::Line& l : r.lines)
+        out.lines.push_back({QString::fromStdWString(l.text), QRectF(l.x, l.y, l.w, l.h)});
+    return out;
+}
+
+QStringList ocrLanguages()
+{
+    QStringList out;
+    for (const std::wstring& l : winocr::languages())
+        out << QString::fromStdWString(l);
+    return out;
+}
+
+int ocrMaxImageDimension()
+{
+    return static_cast<int>(winocr::maxImageDimension());
+}
+#else
+// C++/WinRT 없는 빌드 (MinGW)
+OcrOutput recognizeText(const QImage&, const QString&)
+{
+    OcrOutput out;
+    out.error = QStringLiteral("이 빌드에는 글자 인식(OCR)이 없습니다 (MSVC 빌드 필요).");
+    return out;
+}
+
+QStringList ocrLanguages()
+{
+    return {};
+}
+
+int ocrMaxImageDimension()
+{
+    return 0;
+}
+#endif
 
 } // namespace pts::platform

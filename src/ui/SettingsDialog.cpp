@@ -252,6 +252,23 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     m_runAsAdmin->setVisible(false);
 #endif
     popup->addRow(m_runAsAdmin);
+    m_ocrEngine = new SettingsInput<QComboBox>(popup->parentWidget());
+    m_ocrEngine->addItem(QStringLiteral("자동 (Windows 먼저, 못 맞추면 PaddleOCR)"), QStringLiteral("auto"));
+    m_ocrEngine->addItem(QStringLiteral("Windows 내장 OCR만"), QStringLiteral("windows"));
+    m_ocrEngine->addItem(QStringLiteral("PaddleOCR만"), QStringLiteral("paddle"));
+    m_ocrEngine->setCurrentIndex(qMax(0, m_ocrEngine->findData(cfg.ocrEngine)));
+    m_ocrEngine->setToolTip(QStringLiteral("{OCR} 보상 목록 글자 인식 엔진입니다.\n"
+                                           "자동: Windows 내장 OCR을 먼저 씁니다. 인식할 수 없거나 못 맞춘 줄·유사도가 낮은 줄이 있으면 "
+                                           "PaddleOCR도 실행해 더 정확하게 맞춘 결과를 표시합니다.\n"
+                                           "Windows 내장: 한국어 클라이언트는 Windows 언어 설정에서 한국어 \"광학 문자 인식\"이 필요합니다.\n"
+                                           "PaddleOCR: 프로그램 안에서 읽습니다 (Windows 언어 설치 불필요, 조금 느림).\n"
+                                           "PaddleOCR 모델은 처음 필요할 때 한 번 받습니다 (약 18MB). "
+                                           "결과 창의 \"OCR 비교\"로 엔진을 비교할 수 있습니다."));
+    popup->addRow(QStringLiteral("글자 인식 엔진:"), m_ocrEngine);
+    m_ocrDebugSave = new QCheckBox(QStringLiteral("OCR 디버그용 캡처·원문 저장"), popup->parentWidget());
+    m_ocrDebugSave->setToolTip(QStringLiteral("인식 문제를 확인할 때만 켜세요. 켜면 스캔할 때 data/ocr/last.png 이미지와 로그에 인식 원문을 남깁니다."));
+    m_ocrDebugSave->setChecked(cfg.ocrDebugSave);
+    popup->addRow(m_ocrDebugSave);
 
     m_appUpdate = new SettingsInput<QComboBox>(updates->parentWidget());
     m_appUpdate->addItem(QStringLiteral("새 버전 알림만"), QStringLiteral("notify"));
@@ -331,6 +348,7 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     auto* kl = new QVBoxLayout(keys);
     auto* help = new QLabel(QStringLiteral("PoE 창이 활성 상태일 때만 동작합니다. 게임 열로 PoE1/PoE2 전용 단축키를 나눌 수 있습니다. 값 예시:\n"
                                            "  {Run} 아이템 검색 (기본 PoE1 Alt+D / PoE2 Alt+V, Ctrl+Alt+C 를 대신 눌러 가져옵니다)   {Last} 마지막 창 다시 열기\n"
+                                           "  {OCR} 복사 안 되는 보상 목록(탐험 룬 조합) 글자 인식 시세 (기본 PoE2 Alt+Shift+V, 처음엔 영역 드래그)\n"
                                            "  {Enter}/hideout{Enter} 은신처   {Enter}/exit{Enter} 로그아웃(캐릭터 선택)\n"
                                            "  ^{Enter}감사합니다{Enter} 마지막 귓속말에 답장 (키 한 번에 명령 하나)\n"
                                            "  {Pause} 일시정지   {Restart} 재시작   {Link}URL{Link} 링크 열기"),
@@ -496,6 +514,14 @@ Config SettingsDialog::result() const
     c.closeOnOutsideClick = m_outsideClose->isChecked();
     c.clipboardWatch = m_clipWatch->isChecked();
     c.runAsAdmin = m_runAsAdmin->isChecked();
+    const QString ocrEngine = m_ocrEngine->currentData().toString();
+    if (ocrEngine != c.ocrEngine) {
+        // 엔진을 바꾸면 배율/전처리도 그 엔진 기본값으로 (비교 창에서 다시 고를 수 있음)
+        c.ocrEngine = ocrEngine;
+        c.ocrScale = ocrEngine == QStringLiteral("paddle") ? 1 : Config::defaults().ocrScale;
+        c.ocrPreprocess = 0;
+    }
+    c.ocrDebugSave = m_ocrDebugSave->isChecked();
     c.searchAutoDelay = c.autoPriceCheck ? qMax(c.searchAutoDelay, 1) : 0;
     c.autoCheckUnique = m_unique->isChecked();
     c.autoSelectPseudo = m_pseudo->isChecked();

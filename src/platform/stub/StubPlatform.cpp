@@ -146,4 +146,27 @@ QString vkName(int vk)
     return keys::vkName(vk);
 }
 
+GameCaptureArea gameCaptureArea()
+{
+    const GameWindow fg = foregroundGame();
+    return {fg.found && fg.foreground, {}, {}};
+}
+
+OcrOutput recognizeText(const QImage&, const QString&)
+{
+    OcrOutput out;
+    out.error = QStringLiteral("글자 인식(OCR)은 Windows 에서만 됩니다.");
+    return out;
+}
+
+QStringList ocrLanguages()
+{
+    return {};
+}
+
+int ocrMaxImageDimension()
+{
+    return 0;
+}
+
 } // namespace pts::platform

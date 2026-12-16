@@ -39,6 +39,8 @@ QString formatShortcutKey(int vk, int mods)
     return parts.join(QLatin1Char('+'));
 }
 
+const QString kOcrShortcutText = QStringLiteral("{OCR} 보상 목록 시세 (글자 인식, 처음엔 영역 드래그)");
+
 } // namespace
 
 Config Config::defaults()
@@ -47,6 +49,7 @@ Config Config::defaults()
     c.shortcuts = {
         {0x44, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe1")}, // PoE1: Alt+D
         {0x56, 1, QStringLiteral("{Run} 아이템 검색 (Ctrl+Alt+C 를 대신 눌러서 가져옴)"), QStringLiteral("poe2")}, // PoE2: Alt+V (D 는 WASD 이동)
+        {0x56, 5, kOcrShortcutText, QStringLiteral("poe2")}, // PoE2: Alt+Shift+V (탐험 룬 조합 보상 OCR)
         {0, 0, QStringLiteral("{Last} 마지막 창 다시 열기"), {}},
         {116, 0, QStringLiteral("{Enter}/hideout{Enter}"), {}}, // F5 은신처
         {115, 0, QStringLiteral("{Enter}/exit{Enter}"), {}},    // F4 로그아웃 (캐릭터 선택)
@@ -202,6 +205,23 @@ void Config::migrate()
                 s.keycode = 0x56;
         }
     }
+    if (configVersion < 14) {
+        // v14: PoE2 탐험 룬 조합 보상 OCR 단축키 Alt+Shift+V 추가 ({OCR} 이 없고 PoE2 에서 Alt+Shift+V 가 비어 있을 때만)
+        bool hasOcr = false;
+        bool altShiftVUsed = false;
+        for (const Shortcut& s : shortcuts) {
+            hasOcr = hasOcr || s.value.trimmed().toLower().startsWith(QStringLiteral("{ocr}"));
+            altShiftVUsed = altShiftVUsed || (s.keycode == 0x56 && s.modifiers == 5 && s.matchesGame(Game::Poe2));
+        }
+        if (!hasOcr && !altShiftVUsed) {
+            int at = shortcuts.size();
+            for (int i = 0; i < shortcuts.size(); ++i) {
+                if (shortcuts[i].value.trimmed().toLower().startsWith(QStringLiteral("{run}")))
+                    at = i + 1;
+            }
+            shortcuts.insert(at, Shortcut{0x56, 5, kOcrShortcutText, QStringLiteral("poe2")});
+        }
+    }
     configVersion = kConfigVersion;
     migrated = true;
 }
@@ -321,6 +341,26 @@ bool Config::load(const QString& path, QString* error)
         appUpdate = QStringLiteral("notify");
     searchStatRange = qBound(0, i("search_stat_range", d.searchStatRange), 50);
     collapseListings = b("collapse_listings", d.collapseListings);
+    ocrEngine = s("ocr_engine", d.ocrEngine);
+    if (ocrEngine != QStringLiteral("windows") && ocrEngine != QStringLiteral("paddle"))
+        ocrEngine = QStringLiteral("auto");
+    ocrLang = s("ocr_lang", d.ocrLang);
+    if (ocrLang != QStringLiteral("ko") && ocrLang != QStringLiteral("en"))
+        ocrLang = QStringLiteral("auto");
+    ocrScale = qBound(1, i("ocr_scale", d.ocrScale), 3);
+    ocrPreprocess = qBound(0, i("ocr_preprocess", d.ocrPreprocess), 2);
+    ocrDebugSave = b("ocr_debug_save", d.ocrDebugSave);
+    ocrRegion.reset();
+    {
+        const QJsonArray r = o.value(QStringLiteral("ocr_region")).toArray();
+        if (r.size() == 4) {
+            const QRectF rect(r[0].toDouble(), r[1].toDouble(), r[2].toDouble(), r[3].toDouble());
+            // 높이 단위라 가로는 화면비만큼 (32:9 = 3.6) 넘을 수 있음
+            if (rect.x() >= 0 && rect.y() >= 0 && rect.width() > 0 && rect.height() > 0 && rect.bottom() <= 1.01
+                && rect.right() <= 4.0)
+                ocrRegion = rect;
+        }
+    }
 
     shortcuts.clear();
     const QJsonValue sv = root.value(QStringLiteral("shortcuts"));
@@ -373,6 +413,14 @@ bool Config::save(const QString& path, QString* error) const
     o.insert(QStringLiteral("search_list_count"), searchListCount);
     o.insert(QStringLiteral("search_stat_range"), searchStatRange);
     o.insert(QStringLiteral("collapse_listings"), collapseListings);
+    o.insert(QStringLiteral("ocr_engine"), ocrEngine);
+    o.insert(QStringLiteral("ocr_lang"), ocrLang);
+    o.insert(QStringLiteral("ocr_scale"), ocrScale);
+    o.insert(QStringLiteral("ocr_preprocess"), ocrPreprocess);
+    o.insert(QStringLiteral("ocr_debug_save"), ocrDebugSave);
+    if (ocrRegion)
+        o.insert(QStringLiteral("ocr_region"),
+                 QJsonArray{ocrRegion->x(), ocrRegion->y(), ocrRegion->width(), ocrRegion->height()});
     o.insert(QStringLiteral("search_price_minimum"), searchPriceMinimum);
     o.insert(QStringLiteral("search_before_day"), searchBeforeDay);
     o.insert(QStringLiteral("auto_check_unique"), autoCheckUnique);

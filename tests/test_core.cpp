@@ -14,10 +14,12 @@
 #include "core/PriceEstimate.h"
 #include "core/PriceSummary.h"
 #include "core/QueryBuilder.h"
+#include "core/RewardOcr.h"
 #include "core/TextUtil.h"
 #include "net/CurrencyExchange.h"
 #include "net/DataManager.h"
 #include "net/Endpoints.h"
+#include "net/NinjaPrices.h"
 #include "net/RateLimiter.h"
 #include "net/TradeClient.h"
 #include "net/Updater.h"
@@ -1885,15 +1887,18 @@ not json
             Config c;
             QVERIFY(c.load(path));
             if (key == 0) {
-                QCOMPARE(c.shortcuts.size(), 2);
+                QCOMPARE(c.shortcuts.size(), 3); // + v14 {OCR}
                 QCOMPARE(c.shortcuts[0].keycode, 0x44);
                 QCOMPARE(c.shortcuts[0].modifiers, 1);
                 QCOMPARE(c.shortcuts[0].game, QStringLiteral("poe1"));
                 QCOMPARE(c.shortcuts[1].keycode, 0x56);
                 QCOMPARE(c.shortcuts[1].modifiers, 1);
                 QCOMPARE(c.shortcuts[1].game, QStringLiteral("poe2"));
+                QCOMPARE(c.shortcuts[2].keycode, 0x56);
+                QCOMPARE(c.shortcuts[2].modifiers, 5);
+                QVERIFY(c.shortcuts[2].value.startsWith(QStringLiteral("{OCR}")));
             } else {
-                QCOMPARE(c.shortcuts.size(), 1);
+                QCOMPARE(c.shortcuts.size(), 2); // + v14 {OCR}
                 QCOMPARE(c.shortcuts[0].keycode, key);
                 QCOMPARE(c.shortcuts[0].modifiers, 0);
                 QVERIFY(c.shortcuts[0].game.isEmpty());
@@ -1910,15 +1915,20 @@ not json
         QCOMPARE(def.shortcuts[1].modifiers, 1);
         QCOMPARE(def.shortcuts[1].game, QStringLiteral("poe2"));
         QCOMPARE(def.runShortcutHint(), QStringLiteral("PoE1 Alt+D / PoE2 Alt+V (또는 Ctrl+C)"));
+        QCOMPARE(def.shortcuts[2].keycode, 0x56); // PoE2 Alt+Shift+V {OCR}
+        QCOMPARE(def.shortcuts[2].modifiers, 5);
+        QCOMPARE(def.shortcuts[2].game, QStringLiteral("poe2"));
+        QVERIFY(def.shortcuts[2].value.startsWith(QStringLiteral("{OCR}")));
 
         // v10 -> v11: 기본 Alt+E 단일 {Run} 은 PoE1 Alt+D + PoE2 Alt+E 로 분리, Alt+D 사용 중이거나 커스텀 키면 유지
         struct Case { int ver; int key; int mod; QString extra; int count; int firstKey; QString firstGame; };
+        // (개수는 v14 {OCR} 포함)
         const QVector<Case> cases = {
-            {9, 0x44, 1, QString(), 2, 0x44, QStringLiteral("poe1")},
-            {9, 0x44, 1, QStringLiteral(",{\"keycode\":69,\"modifiers\":1,\"value\":\"{Pause}\"}"), 2, 0x44, QString()},
-            {10, 0x45, 1, QString(), 2, 0x44, QStringLiteral("poe1")},
-            {10, 0x45, 1, QStringLiteral(",{\"keycode\":68,\"modifiers\":1,\"value\":\"{Pause}\"}"), 2, 0x45, QString()},
-            {10, 0x43, 2, QString(), 1, 0x43, QString()},
+            {9, 0x44, 1, QString(), 3, 0x44, QStringLiteral("poe1")},
+            {9, 0x44, 1, QStringLiteral(",{\"keycode\":69,\"modifiers\":1,\"value\":\"{Pause}\"}"), 3, 0x44, QString()},
+            {10, 0x45, 1, QString(), 3, 0x44, QStringLiteral("poe1")},
+            {10, 0x45, 1, QStringLiteral(",{\"keycode\":68,\"modifiers\":1,\"value\":\"{Pause}\"}"), 3, 0x45, QString()},
+            {10, 0x43, 2, QString(), 2, 0x43, QString()},
         };
         const QString path10 = QDir::temp().filePath(QStringLiteral("pts_cfg_v11.txt"));
         for (const Case& t : cases) {
@@ -1962,6 +1972,39 @@ not json
             QCOMPARE(c.shortcuts[0].game, t.runGame);
         }
         QFile::remove(path13);
+
+        // v13 -> v14: {OCR} Alt+Shift+V(PoE2) 추가. 이미 {OCR} 이 있거나 PoE2 에서 Alt+Shift+V 를 쓰면 안 넣음
+        struct Case14 { QString extra; bool added; };
+        const QVector<Case14> cases14 = {
+            {QString(), true},
+            {QStringLiteral(",{\"keycode\":79,\"modifiers\":2,\"value\":\"{ocr} 내 설정\"}"), false},
+            {QStringLiteral(",{\"keycode\":86,\"modifiers\":5,\"value\":\"{Pause}\"}"), false},
+            {QStringLiteral(",{\"keycode\":86,\"modifiers\":5,\"value\":\"{Pause}\",\"game\":\"poe2\"}"), false},
+            {QStringLiteral(",{\"keycode\":86,\"modifiers\":5,\"value\":\"{Pause}\",\"game\":\"poe1\"}"), true},
+        };
+        const QString path14 = QDir::temp().filePath(QStringLiteral("pts_cfg_v14.txt"));
+        for (const Case14& t : cases14) {
+            QFile f(path14);
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QStringLiteral("{\"config_version\":13,\"options\":{},\"shortcuts\":["
+                                   "{\"keycode\":68,\"modifiers\":1,\"value\":\"{Run}\",\"game\":\"poe1\"},"
+                                   "{\"keycode\":86,\"modifiers\":1,\"value\":\"{Run}\",\"game\":\"poe2\"}%1]}")
+                        .arg(t.extra).toUtf8());
+            f.close();
+            Config c;
+            QVERIFY(c.load(path14));
+            int ocr = 0;
+            for (const Shortcut& sc : c.shortcuts)
+                ocr += sc.value.startsWith(QStringLiteral("{OCR}")) ? 1 : 0;
+            QCOMPARE(ocr, t.added ? 1 : 0);
+            if (t.added) {
+                QVERIFY(c.shortcuts[2].value.startsWith(QStringLiteral("{OCR}"))); // {Run} 바로 뒤
+                QCOMPARE(c.shortcuts[2].keycode, 0x56);
+                QCOMPARE(c.shortcuts[2].modifiers, 5);
+                QCOMPARE(c.shortcuts[2].game, QStringLiteral("poe2"));
+            }
+        }
+        QFile::remove(path14);
 
         // 게임별 단축키·팝업 위치 저장/복원 + 시작 안내 문구
         const QString pathSave = QDir::temp().filePath(QStringLiteral("pts_cfg_pos_game.txt"));
@@ -2511,6 +2554,382 @@ not json
         QCOMPARE(life->tier, 5);
         QCOMPARE(*life->min, 64.0);
         QVERIFY(life->text.startsWith(QStringLiteral("T5 ")));
+    }
+
+    // ---------------- 보상 목록 OCR (탐험 룬 조합)
+    void rewardOcrQuantityAndPrice()
+    {
+        QString rest;
+        QCOMPARE(reward::splitQuantity(QStringLiteral("1x Cadigan's Epiphany"), &rest), 1);
+        QCOMPARE(rest, QStringLiteral("Cadigan's Epiphany"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("lx Aldur's Saga"), &rest), 1); // 1 을 l 로 읽음
+        QCOMPARE(rest, QStringLiteral("Aldur's Saga"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("12x 룬 합금"), &rest), 12);
+        QCOMPARE(rest, QStringLiteral("룬 합금"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("四 2x 알두르의 영웅담"), &rest), 2); // 룬 아이콘 잡음
+        QCOMPARE(rest, QStringLiteral("알두르의 영웅담"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("룬 합금 x3"), &rest), 3);
+        QCOMPARE(rest, QStringLiteral("룬 합금"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("무작위 화폐 5개"), &rest), 5);
+        QCOMPARE(rest, QStringLiteral("무작위 화폐"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("신성한 오브 12개"), &rest), 12);
+        QCOMPARE(rest, QStringLiteral("신성한 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("신성한 오브 123개"), &rest), 123);
+        QCOMPARE(rest, QStringLiteral("신성한 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("엑잘티드 오브 30개"), &rest), 30);
+        QCOMPARE(rest, QStringLiteral("엑잘티드 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("신성한 오브12개"), &rest), 12);
+        QCOMPARE(rest, QStringLiteral("신성한 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("신성한 오브 x12"), &rest), 12);
+        QCOMPARE(rest, QStringLiteral("신성한 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("신성한 오브 1000개"), &rest), 1);
+        QCOMPARE(rest, QStringLiteral("신성한 오브 1000개"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("완벽한 카오스 오브 x3"), &rest), 3);
+        QCOMPARE(rest, QStringLiteral("완벽한 카오스 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("3)( 제왕의 오브"), &rest), 3); // Windows OCR: x 를 ")(" 로 읽음
+        QCOMPARE(rest, QStringLiteral("제왕의 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("1)( 마석학 유동체 (16레벨)"), &rest), 1);
+        QCOMPARE(rest, QStringLiteral("마석학 유동체 (16레벨)"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("마석학 유동체 (20레벨)"), &rest), 1); // (20 은 수량 아님
+        QCOMPARE(rest, QStringLiteral("마석학 유동체 (20레벨)"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("Void Flux"), &rest), 1); // Flux 의 x 는 수량 아님
+        QCOMPARE(rest, QStringLiteral("Void Flux"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("Void Flux 18"), &rest), 1); // Flux 뒤 숫자도 수량 아님
+        QCOMPARE(rest, QStringLiteral("Void Flux 18"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("Void Flux x2"), &rest), 2);
+        QCOMPARE(rest, QStringLiteral("Void Flux"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("Thaumaturgic Flux (Level 18)"), &rest), 1);
+        QCOMPARE(rest, QStringLiteral("Thaumaturgic Flux (Level 18)"));
+
+        QCOMPARE(reward::nameKey(QStringLiteral("Cadigan's Epiphany")), QStringLiteral("cadigansepiphany"));
+        QCOMPARE(reward::nameKey(QStringLiteral("룬 합금")), QStringLiteral("룬합금"));
+        QCOMPARE(reward::similarity(QStringLiteral("abcd"), QStringLiteral("abcd")), 1.0);
+        QCOMPARE(reward::similarity(QStringLiteral("abcd"), QStringLiteral("abed")), 0.75);
+
+        QCOMPARE(reward::formatPrice(1.25, 200), QStringLiteral("1.25 div"));
+        QCOMPARE(reward::formatPrice(12.34, 200), QStringLiteral("12.3 div"));
+        QCOMPARE(reward::formatPrice(0.08, 195.7), QStringLiteral("16 ex"));
+        QCOMPARE(reward::formatPrice(0.005, 200), QStringLiteral("1.0 ex"));
+        QCOMPARE(reward::formatPrice(0.001, 200), QStringLiteral("0.20 ex"));
+        QCOMPARE(reward::formatPrice(0.5, 0), QStringLiteral("0.500 div"));
+        QCOMPARE(reward::formatPrice(0, 200), QStringLiteral("-"));
+
+        // 영역은 게임 창 기준 (창 높이 단위) -> 창을 옮기거나 크기를 바꿔도 따라감
+        const QRect client(100, 50, 1600, 900);
+        const QRect sel(120, 230, 400, 300);
+        const QRectF units = reward::toClientUnits(sel, client);
+        QCOMPARE(reward::fromClientUnits(units, client), sel);
+        QCOMPARE(reward::fromClientUnits(units, QRect(300, 80, 1600, 900)), QRect(320, 260, 400, 300));
+        QCOMPARE(reward::fromClientUnits(units, QRect(0, 0, 1920, 1080)), QRect(24, 216, 480, 360));
+    }
+
+    void rewardOcrMatchesStaticNames()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString stats = QStringLiteral(
+            "{\"result\":[{\"id\":\"explicit\",\"label\":\"Explicit\",\"entries\":"
+            "[{\"id\":\"explicit.stat_1\",\"text\":\"+# to maximum Life\",\"type\":\"explicit\"}]}]}");
+        struct E { const char* group; const char* id; QString ko; QString en; };
+        const QVector<E> entries = {
+            {"Verisium", "runic-alloy", QStringLiteral("룬 합금"), QStringLiteral("Runic Alloy")},
+            {"Verisium", "verisium", QStringLiteral("베리시움"), QStringLiteral("Verisium")},
+            {"Verisium", "exceptional-verisium", QStringLiteral("특출난 베리시움"), QStringLiteral("Exceptional Verisium")},
+            {"Runes", "cadigans-epiphany", QStringLiteral("캐디건의 통찰"), QStringLiteral("Cadigan's Epiphany")},
+            {"Runes", "astrids-creativity", QStringLiteral("아스트리드의 창의성"), QStringLiteral("Astrid's Creativity")},
+            {"Runes", "lesser-desert-rune", QStringLiteral("하위 사막 룬"), QStringLiteral("Lesser Desert Rune")},
+            {"Runes", "lesser-glacial-rune", QStringLiteral("하위 빙하 룬"), QStringLiteral("Lesser Glacial Rune")},
+            {"Expedition", "sep", QStringLiteral("미가공 스킬 젬"), QStringLiteral("Flux")}, // 거래소 목록 구분선
+            {"Expedition", "aldurs-saga", QStringLiteral("알두르의 영웅담"), QStringLiteral("Aldur's Saga")},
+            {"Expedition", "thaumaturgic-flux-8", QStringLiteral("마석학 유동체 (8레벨)"), QStringLiteral("Thaumaturgic Flux (Level 8)")},
+            {"Expedition", "thaumaturgic-flux-18", QStringLiteral("마석학 유동체 (18레벨)"), QStringLiteral("Thaumaturgic Flux (Level 18)")},
+            {"Fragments", "runic-splinter", QStringLiteral("룬 파편"), QStringLiteral("Runic Splinter")},
+            {"Runes", "iron-rune", QStringLiteral("철 룬"), QStringLiteral("Iron Rune")},
+            {"Ritual", "ox-idol", QStringLiteral("소 우상"), QStringLiteral("Ox Idol")},
+        };
+        GameDb db;
+        for (Lang l : {Lang::Ko, Lang::En}) {
+            QMap<QString, QJsonArray> groups;
+            for (const E& e : entries)
+                groups[QString::fromLatin1(e.group)].append(QJsonObject{{QStringLiteral("id"), QString::fromLatin1(e.id)},
+                                                                        {QStringLiteral("text"), l == Lang::Ko ? e.ko : e.en}});
+            QJsonArray result;
+            for (auto it = groups.cbegin(); it != groups.cend(); ++it)
+                result.append(QJsonObject{{QStringLiteral("id"), it.key()}, {QStringLiteral("label"), it.key()},
+                                          {QStringLiteral("entries"), it.value()}});
+            const QString dir = tmp.filePath(l == Lang::Ko ? QStringLiteral("ko") : QStringLiteral("en"));
+            QVERIFY(QDir().mkpath(dir));
+            QFile sf(dir + QStringLiteral("/stats.json"));
+            QVERIFY(sf.open(QIODevice::WriteOnly));
+            sf.write(stats.toUtf8());
+            sf.close();
+            QFile tf(dir + QStringLiteral("/static.json"));
+            QVERIFY(tf.open(QIODevice::WriteOnly));
+            tf.write(QJsonDocument(QJsonObject{{QStringLiteral("result"), result}}).toJson());
+            tf.close();
+            QString err;
+            QVERIFY2(db[l].load(dir, &err), qPrintable(err));
+        }
+
+        const QStringList texts = {
+            QStringLiteral("Runeshape Combinations"),        // 제목: 못 맞춤
+            QStringLiteral("1x Cadigan's Epiphany"),
+            QStringLiteral("lx Astrid's Creativlty"),        // OCR 오타 (l/i)
+            QStringLiteral("四 2x Aldur's Saga"),
+            QStringLiteral("1x 룬 합금"),
+            QStringLiteral("3x 특출난 베리시움"),            // "베리시움" 이 아니라 더 긴 이름
+            QStringLiteral("1x 하위 사먁 룬"),               // 한 글자 틀려도 형제 이름(빙하 룬)과 구분
+            QStringLiteral("1x Thaumaturgic Flux (Level 18)"), // 8 이 아니라 18
+            QStringLiteral("Flux"),                          // 구분선 이름에 맞으면 안 됨
+            QStringLiteral("1x 룬 파편"),
+        };
+        QVector<OcrLine> lines;
+        for (int i = 0; i < texts.size(); ++i)
+            lines.push_back({texts[i], QRectF(0, i * 20, 200, 16)});
+        QStringList unmatched;
+        const QVector<RewardHit> hits = reward::match(lines, db, &unmatched);
+        QStringList got;
+        for (const RewardHit& h : hits)
+            got << QStringLiteral("%1:%2:%3").arg(h.id).arg(h.qty).arg(h.lang == Lang::Ko ? QStringLiteral("ko") : QStringLiteral("en"));
+        QCOMPARE(got, (QStringList{QStringLiteral("cadigans-epiphany:1:en"), QStringLiteral("astrids-creativity:1:en"),
+                                   QStringLiteral("aldurs-saga:2:en"), QStringLiteral("runic-alloy:1:ko"),
+                                   QStringLiteral("exceptional-verisium:3:ko"), QStringLiteral("lesser-desert-rune:1:ko"),
+                                   QStringLiteral("thaumaturgic-flux-18:1:en"), QStringLiteral("runic-splinter:1:ko")}));
+        QCOMPARE(hits[0].group, QStringLiteral("Runes"));
+        QCOMPARE(hits[0].name, QStringLiteral("Cadigan's Epiphany"));
+        QCOMPARE(hits[3].name, QStringLiteral("룬 합금"));
+        QVERIFY(hits[1].score < 1.0);
+        QVERIFY(!hits[1].partial);
+
+        // 이름이 줄 안에 들어 있기만 하면 대략값으로 표시
+        QStringList um2;
+        const QVector<RewardHit> pile = reward::match({{QStringLiteral("1x 베리시움 더미"), {}}}, db, &um2);
+        QCOMPARE(pile.size(), 1);
+        QCOMPARE(pile[0].id, QStringLiteral("verisium"));
+        QVERIFY(pile[0].partial);
+        QCOMPARE(unmatched, (QStringList{QStringLiteral("Runeshape Combinations"), QStringLiteral("Flux")}));
+
+        // Windows 한국어 OCR: x 를 ")(" 로 읽고, 룬 아이콘을 한자로 읽음 -> 수량은 살리고 아이콘 줄은 못 맞춘 줄에도 안 넣음
+        QStringList um3;
+        const QVector<RewardHit> win =
+            reward::match({{QStringLiteral("3)( 룬 합금"), {}}, {QStringLiteral("囹변囹圄"), {}}, {QStringLiteral("㉧표晷目되"), {}}}, db, &um3);
+        QCOMPARE(win.size(), 1);
+        QCOMPARE(win[0].id, QStringLiteral("runic-alloy"));
+        QCOMPARE(win[0].qty, 3);
+        QVERIFY2(um3.isEmpty(), qPrintable(um3.join(QLatin1Char('|'))));
+
+        // 짧은 한글 이름: 3글자 이하("철 룬", "소 우상")는 자모 유사도로 헷갈리지 않게 정확 일치만 허용, 4글자 이상("배리시움")은 퍼지 허용
+        QStringList um4;
+        const QVector<RewardHit> shortHits = reward::match(
+            {{QStringLiteral("1x 철 룬"), {}}, {QStringLiteral("1x 절 룬"), {}}, {QStringLiteral("1x 손 우상"), {}},
+             {QStringLiteral("2x 배리시움"), {}}},
+            db, &um4);
+        QCOMPARE(shortHits.size(), 2);
+        QCOMPARE(shortHits[0].id, QStringLiteral("iron-rune"));
+        QCOMPARE(shortHits[1].id, QStringLiteral("verisium"));
+        QCOMPARE(shortHits[1].qty, 2);
+        QCOMPARE(um4, QStringList{QStringLiteral("1x 손 우상")});
+
+        // searchReward 가상 아이템 텍스트 파싱: stackSize > 0 과 exchangeId 설정 확인
+        GameDb dbs2[2];
+        dbs2[gi(Game::Poe2)] = db;
+        ItemParser parser2(kw, dbs2, &checked);
+        const auto synKo = parser2.parse(
+            QStringLiteral("아이템 종류: 재화\n아이템 희귀도: 화폐\n룬 합금\n--------\n중첩 개수: 1/10\n"), Game::Poe2, {});
+        QVERIFY(synKo);
+        QCOMPARE(synKo->stackSize, 1);
+        QCOMPARE(synKo->exchangeId, QStringLiteral("runic-alloy"));
+        const auto synEn = parser2.parse(
+            QStringLiteral("Item Class: Stackable Currency\nRarity: Currency\nRunic Alloy\n--------\nStack Size: 1/10\n"),
+            Game::Poe2, {});
+        QVERIFY(synEn);
+        QCOMPARE(synEn->stackSize, 1);
+        QCOMPARE(synEn->exchangeId, QStringLiteral("runic-alloy"));
+    }
+
+    void ninjaOverviewParse()
+    {
+        const QByteArray body = R"({"core":{"items":[],"rates":{"exalted":195.7,"chaos":32.15},"primary":"divine","secondary":"chaos"},
+            "lines":[{"id":"blazing-flux","primaryValue":0.08149},{"id":"runic-alloy","primaryValue":0.0052},{"id":"zero","primaryValue":0}]})";
+        const auto o = NinjaPrices::parse(body);
+        QVERIFY(o);
+        QCOMPARE(o->exaltedPerDivine, 195.7);
+        QCOMPARE(o->chaosPerDivine, 32.15);
+        QCOMPARE(o->divine.value(QStringLiteral("blazing-flux")), 0.08149);
+        QCOMPARE(o->divine.value(QStringLiteral("divine")), 1.0);
+        QVERIFY(!o->divine.contains(QStringLiteral("zero")));
+        QVERIFY(!NinjaPrices::parse(R"({"core":{"primary":"exalted"},"lines":[]})")); // 단위 모름
+        QVERIFY(!NinjaPrices::parse("not json"));
+
+        // 거래소 static 그룹과 poe.ninja 분류가 다른 항목 확장 및 ID 기준 조회 + 15분 만료
+        QCOMPARE(NinjaPrices::typesForGroup(QStringLiteral("Expedition")),
+                 (QStringList{QStringLiteral("Expedition"), QStringLiteral("Ritual"), QStringLiteral("Runes"),
+                              QStringLiteral("Idols")}));
+        QCOMPARE(NinjaPrices::typesForGroup(QStringLiteral("Vaal")),
+                 (QStringList{QStringLiteral("Currency"), QStringLiteral("SoulCores")}));
+        QCOMPARE(NinjaPrices::expandTypes({QStringLiteral("Expedition"), QStringLiteral("Runes")}),
+                 (QStringList{QStringLiteral("Expedition"), QStringLiteral("Ritual"), QStringLiteral("Runes"),
+                              QStringLiteral("Idols")}));
+
+        NinjaPrices np;
+        const QDateTime t0 = QDateTime::fromSecsSinceEpoch(1000000, QTimeZone::utc());
+        NinjaPrices::Overview ritual;
+        ritual.exaltedPerDivine = 200.0;
+        ritual.divine.insert(QStringLiteral("uhtreds-saga"), 0.16);
+        ritual.divine.insert(QStringLiteral("voranas-saga"), 0.09);
+        NinjaPrices::Overview runes;
+        runes.exaltedPerDivine = 210.0;
+        runes.divine.insert(QStringLiteral("emergent-vigour"), 0.25);
+        NinjaPrices::Overview idols;
+        idols.exaltedPerDivine = 205.0;
+        idols.divine.insert(QStringLiteral("carved-majesty"), 7.78);
+        np.seedCache(QStringLiteral("LeagueA"), QStringLiteral("Ritual"), ritual, t0);
+        np.seedCache(QStringLiteral("LeagueA"), QStringLiteral("Runes"), runes, t0.addSecs(60));
+        np.seedCache(QStringLiteral("LeagueA"), QStringLiteral("Idols"), idols, t0);
+
+        // 거래소 그룹은 Expedition 이지만 poe.ninja 의 Ritual / Runes / Idols 에서 ID 로 찾음
+        const QDateTime fresh = t0.addSecs(14 * 60 + 59);
+        QCOMPARE(np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("uhtreds-saga"), fresh),
+                 std::optional<double>(0.16));
+        QCOMPARE(np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("emergent-vigour"), fresh),
+                 std::optional<double>(0.25));
+        QCOMPARE(np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("carved-majesty"), fresh),
+                 std::optional<double>(7.78));
+        QCOMPARE(np.divine(QStringLiteral("LeagueA"), QStringLiteral("OtherGroup"), QStringLiteral("carved-majesty"), fresh),
+                 std::optional<double>(7.78));
+        QCOMPARE(np.exaltedPerDivine(QStringLiteral("LeagueA"), fresh), 210.0); // 가장 최근 fresh 캐시 환율
+
+        // 15분 경과 시 만료된 가격과 환율은 사용하지 않음 (Runes 는 60초 늦게 받아서 아직 유효)
+        const QDateTime at15 = t0.addSecs(15 * 60);
+        QVERIFY(!np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("uhtreds-saga"), at15));
+        QVERIFY(!np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("carved-majesty"), at15));
+        QCOMPARE(np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("emergent-vigour"), at15),
+                 std::optional<double>(0.25));
+        QCOMPARE(np.exaltedPerDivine(QStringLiteral("LeagueA"), at15), 210.0);
+
+        const QDateTime allExpired = t0.addSecs(16 * 60);
+        QVERIFY(!np.divine(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), QStringLiteral("emergent-vigour"), allExpired));
+        QCOMPARE(np.exaltedPerDivine(QStringLiteral("LeagueA"), allExpired), 0.0);
+
+        // 갱신 시각(fetchedAt) 및 조회 실패(hasError) 상태 구분
+        QCOMPARE(np.fetchedAt(QStringLiteral("LeagueA"), {QStringLiteral("Expedition")}, fresh), std::optional<QDateTime>(t0));
+        QVERIFY(!np.hasError(QStringLiteral("LeagueA"), {QStringLiteral("Expedition")}, fresh));
+        np.seedFailure(QStringLiteral("LeagueA"), QStringLiteral("Expedition"), fresh);
+        // Ritual/Runes/Idols 는 아직 fresh 지만 Expedition 타입 자체는 실패 상태
+        QVERIFY(np.hasError(QStringLiteral("LeagueA"), {QStringLiteral("Expedition")}, fresh));
+        QVERIFY(!np.fetchedAt(QStringLiteral("LeagueA"), {QStringLiteral("Expedition")}, allExpired).has_value());
+        np.seedFailure(QStringLiteral("LeagueA"), QStringLiteral("Ritual"), allExpired);
+        QVERIFY(np.hasError(QStringLiteral("LeagueA"), {QStringLiteral("Ritual")}, allExpired));
+    }
+
+    void rewardOcrReadingOrder()
+    {
+        // 비추이 비교자(A<C, C<B, B<A)에서 깨지던 3상자 계단 배치: 안전하게 정렬되고 모든 인덱스 보존
+        const QVector<QRectF> stair{
+            QRectF(100, 0, 40, 20),
+            QRectF(50, 8, 40, 20),
+            QRectF(10, 16, 40, 20),
+        };
+        const QVector<int> stairOrder = reward::readingOrder(stair);
+        QCOMPARE(stairOrder, (QVector<int>{1, 0, 2}));
+
+        // 2줄 x 3칸 섞인 상자 -> 위에서 아래, 같은 줄은 왼쪽에서 오른쪽
+        const QVector<QRectF> grid{
+            QRectF(200, 42, 40, 20), // row2 col3
+            QRectF(100, 11, 40, 20), // row1 col2
+            QRectF(10, 40, 40, 20),  // row2 col1
+            QRectF(200, 9, 40, 20),  // row1 col3
+            QRectF(100, 41, 40, 20), // row2 col2
+            QRectF(10, 10, 40, 20),  // row1 col1
+        };
+        QCOMPARE(reward::readingOrder(grid), (QVector<int>{5, 1, 3, 2, 4, 0}));
+
+        // 겹치는 대량 상자(100개): 크래시 없이 유효한 순열 반환
+        QVector<QRectF> many;
+        many.reserve(100);
+        for (int i = 0; i < 100; ++i)
+            many.push_back(QRectF((99 - i) * 7, i * 6, 40, 20));
+        const QVector<int> manyOrder = reward::readingOrder(many);
+        QCOMPARE(manyOrder.size(), 100);
+        QSet<int> uniq(manyOrder.begin(), manyOrder.end());
+        QCOMPARE(uniq.size(), 100);
+
+        // Windows 한국어 OCR 후 영어 재시도 판정 및 결과 우열 비교
+        RewardHit koHit;
+        koHit.id = QStringLiteral("runic-alloy");
+        koHit.lang = Lang::Ko;
+        koHit.score = 1.0;
+        RewardHit enHit;
+        enHit.id = QStringLiteral("runic-alloy");
+        enHit.lang = Lang::En;
+        enHit.score = 1.0;
+        RewardHit enLow = enHit;
+        enLow.score = 0.78;
+
+        // 0개 매칭 -> 영어 재시도
+        QVERIFY(reward::shouldRetryEnglishOcr({{QStringLiteral("1x Runic Alloy"), {}}}, {}, {QStringLiteral("1x Runic Alloy")}));
+        // 영문 1줄만 맞고 미매칭 줄 남음 -> 영어 재시도
+        QVERIFY(reward::shouldRetryEnglishOcr({{QStringLiteral("1x Runic Alloy"), {}}, {QStringLiteral("1x Cadigan's Epiphany"), {}}},
+                                              {enHit}, {QStringLiteral("1x Cadigan's Epiphany")}));
+        // 영문 전부 확실하게 맞고 미매칭 없음 -> 재시도 불필요
+        QVERIFY(!reward::shouldRetryEnglishOcr({{QStringLiteral("1x Runic Alloy"), {}}}, {enHit}, {}));
+        // 영문 저신뢰 매칭 존재 -> 영어 재시도
+        QVERIFY(reward::shouldRetryEnglishOcr({{QStringLiteral("1x Runlc Alloy"), {}}}, {enLow}, {}));
+        // 한글 화면에서 미매칭 1줄 남음 -> 영어 재시도 안 함 (Paddle 폴백으로 직행)
+        QVERIFY(!reward::shouldRetryEnglishOcr({{QStringLiteral("1x 룬 합금"), {}}, {QStringLiteral("1x 알 수 없는 보상"), {}}},
+                                               {koHit}, {QStringLiteral("1x 알 수 없는 보상")}));
+        // 영문 화면인데 한국어 OCR 이 1줄을 우연히 한글로 오매칭했어도 라틴 문자 비율이 압도적이면 영어 재시도
+        QVERIFY(reward::shouldRetryEnglishOcr({{QStringLiteral("1x 철 룬"), {}},
+                                               {QStringLiteral("1x Cadigan's Epiphany"), {}},
+                                               {QStringLiteral("2x Thaumaturgic Flux (Level 18)"), {}}},
+                                              {koHit}, {QStringLiteral("1x Cadigan's Epiphany")}));
+
+        // 우열 비교: 같은 1개 매칭이라도 확실한 매칭(score=1.0)이 저신뢰 매칭(score=0.78)보다 우선
+        QVERIFY(reward::isBetterOcrResult(true, {enHit}, {}, true, {enLow}, {}));
+        QVERIFY(!reward::isBetterOcrResult(true, {enLow}, {}, true, {enHit}, {}));
+        QVERIFY(!reward::isBetterOcrResult(true, {enHit}, {}, true, {enHit}, {})); // 동률이면 기존 결과 유지
+    }
+
+    void ocrConfigRoundTrip()
+    {
+        const QString path = QDir::temp().filePath(QStringLiteral("pts_cfg_ocr.txt"));
+        Config c = Config::defaults();
+        QCOMPARE(c.ocrEngine, QStringLiteral("auto"));
+        QCOMPARE(c.ocrLang, QStringLiteral("auto"));
+        QCOMPARE(c.ocrScale, 2);
+        QVERIFY(!c.ocrDebugSave);
+        QVERIFY(!c.ocrRegion);
+        c.ocrEngine = QStringLiteral("paddle");
+        c.ocrLang = QStringLiteral("en");
+        c.ocrScale = 3;
+        c.ocrPreprocess = 2;
+        c.ocrDebugSave = true;
+        c.ocrRegion = QRectF(0.02, 0.2, 0.5, 0.6);
+        QVERIFY(c.save(path));
+        Config r;
+        QVERIFY(r.load(path));
+        QCOMPARE(r.ocrEngine, QStringLiteral("paddle"));
+        QCOMPARE(r.ocrLang, QStringLiteral("en"));
+        QCOMPARE(r.ocrScale, 3);
+        QCOMPARE(r.ocrPreprocess, 2);
+        QVERIFY(r.ocrDebugSave);
+        QVERIFY(r.ocrRegion);
+        QCOMPARE(*r.ocrRegion, QRectF(0.02, 0.2, 0.5, 0.6));
+
+        // 깨진 값은 기본값/없음으로
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("{\"config_version\":14,\"options\":{\"ocr_engine\":\"tesseract\",\"ocr_lang\":\"jp\",\"ocr_scale\":9,\"ocr_preprocess\":-1,"
+                "\"ocr_region\":[-0.1,0.2,0.3,0.4]},\"shortcuts\":[]}");
+        f.close();
+        Config bad;
+        QVERIFY(bad.load(path));
+        QCOMPARE(bad.ocrEngine, QStringLiteral("auto"));
+        QCOMPARE(bad.ocrLang, QStringLiteral("auto"));
+        QCOMPARE(bad.ocrScale, 3);
+        QCOMPARE(bad.ocrPreprocess, 0);
+        QVERIFY(!bad.ocrRegion);
+        QFile::remove(path);
     }
 
     void configMigration()

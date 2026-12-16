@@ -6,8 +6,11 @@
 #include "core/TradeDb.h"
 #include "net/DataManager.h"
 #include "net/RateLimiter.h"
+#include "ocr/PaddleModels.h"
+#include "platform/Platform.h"
 #include "ui/FilterRow.h"
 #include "ui/MainPopup.h"
+#include "ui/RewardPopup.h"
 #include "ui/SettingsDialog.h"
 #include "ui/UiChoices.h"
 
@@ -2112,6 +2115,137 @@ private slots:
         QCoreApplication::processEvents();
         QVERIFY(!notice->isVisible());
         QVERIFY(!popup.usingFallbackDirectTrade());
+    }
+
+    void rewardOcrUiAndModels()
+    {
+        // 1) 비활성 창 툴팁 허용 + 모델 다운로드 중(busy=true) "영역 다시" / "OCR 비교" 비활성화
+        RewardPopup popup;
+        QVERIFY(popup.testAttribute(Qt::WA_AlwaysShowToolTips));
+        RewardPopup::View view;
+        view.title = QStringLiteral("보상 시세");
+        view.busy = true;
+        popup.showView(view, QRect(100, 100, 200, 200));
+        QCoreApplication::processEvents();
+        auto findBtn = [&](const QString& text) -> QToolButton* {
+            for (QToolButton* b : popup.findChildren<QToolButton*>()) {
+                if (b->isVisible() && b->text() == text)
+                    return b;
+            }
+            return nullptr;
+        };
+        QToolButton* reselect = findBtn(QStringLiteral("영역 다시"));
+        QToolButton* compare = findBtn(QStringLiteral("OCR 비교"));
+        QVERIFY(reselect != nullptr && compare != nullptr);
+        QVERIFY(!reselect->isEnabled());
+        QVERIFY(!compare->isEnabled());
+
+        QSignalSpy reselectSpy(&popup, &RewardPopup::reselectRequested);
+        QSignalSpy compareSpy(&popup, &RewardPopup::compareRequested);
+        reselect->click();
+        compare->click();
+        QCOMPARE(reselectSpy.count(), 0);
+        QCOMPARE(compareSpy.count(), 0);
+        QVERIFY(popup.isVisible());
+
+        // busy=false + 중복 보상 합산 + 낮은 신뢰도 주황색 구분 + 조회 실패 표시
+        view.busy = false;
+        view.exaltedPerDivine = 200.0;
+        RewardHit annul1;
+        annul1.id = QStringLiteral("annul");
+        annul1.name = QStringLiteral("소멸의 오브");
+        annul1.qty = 2;
+        annul1.score = 1.0;
+        annul1.raw = QStringLiteral("2x 소멸의 오브");
+        RewardHit annul2 = annul1;
+        annul2.qty = 1;
+        annul2.raw = QStringLiteral("1x 소멸의 오브");
+        RewardHit fuzzy;
+        fuzzy.id = QStringLiteral("verisium");
+        fuzzy.name = QStringLiteral("베리시움");
+        fuzzy.qty = 1;
+        fuzzy.score = 0.76; // 낮은 유사도 -> 주황색
+        fuzzy.raw = QStringLiteral("1x 배리시웅");
+        view.rows = {{annul1, 0.1}, {annul2, 0.1}, {fuzzy, std::nullopt}};
+        view.priceFailed = true;
+        popup.updateView(view);
+        QCoreApplication::processEvents();
+
+        reselect = findBtn(QStringLiteral("영역 다시"));
+        compare = findBtn(QStringLiteral("OCR 비교"));
+        QVERIFY(reselect && reselect->isEnabled());
+        QVERIFY(compare && compare->isEnabled());
+        reselect->click();
+        QCOMPARE(reselectSpy.count(), 1);
+        QVERIFY(popup.isVisible());
+
+        QLabel* dupSummary = nullptr;
+        bool sawOrangeLowConf = false;
+        bool sawPriceFailed = false;
+        for (QLabel* l : popup.findChildren<QLabel*>()) {
+            if (!l->isVisible())
+                continue;
+            if (l->objectName() == QStringLiteral("rewardDupSummary"))
+                dupSummary = l;
+            if (l->objectName() == QStringLiteral("rewardRowName") && l->text().contains(QStringLiteral("베리시움")))
+                sawOrangeLowConf = l->styleSheet().contains(QStringLiteral("#e09050"));
+            if (l->text() == QStringLiteral("조회 실패"))
+                sawPriceFailed = l->styleSheet().contains(QStringLiteral("#e08060"));
+        }
+        QVERIFY(dupSummary != nullptr);
+        QCOMPARE(dupSummary->text(), QStringLiteral("중복 합산: 소멸의 오브 ×3 = 60 ex"));
+        QVERIFY(sawOrangeLowConf);
+        QVERIFY(sawPriceFailed);
+        popup.hide();
+
+        // SettingsDialog: OCR 디버그 저장 체크박스 왕복 확인
+        Config cfg = Config::defaults();
+        cfg.ocrDebugSave = true;
+        GameDb dbs[2];
+        CheckedStore checked;
+        SettingsDialog sdlg(cfg, dbs, &checked, {}, QStringLiteral("v0.0.80"));
+        QVERIFY(sdlg.result().ocrDebugSave);
+
+        // 2) OCR 비교 창: setRunning 호출 시 이전 캡처 행이 즉시 비워짐
+        OcrCompareDialog cmp;
+        OcrCompareDialog::Entry e;
+        e.trial.ok = true;
+        e.trial.engine = QStringLiteral("windows");
+        e.trial.lang = QStringLiteral("ko");
+        e.trial.scale = 2;
+        RewardHit hit;
+        hit.name = QStringLiteral("신성한 오브");
+        hit.qty = 1;
+        e.hits.push_back(hit);
+        cmp.setEntries({e});
+        auto* tbl = cmp.findChild<QTableWidget*>();
+        QVERIFY(tbl != nullptr);
+        QCOMPARE(tbl->rowCount(), 1);
+        cmp.setRunning(QStringLiteral("다시 인식하는 중…"));
+        QCOMPARE(tbl->rowCount(), 0);
+
+        // 3) PaddleModels: 파일 크기만 같고 내용이 손상된 모델은 ready()=false
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        auto writeZeros = [&](const QString& name, qint64 bytes) {
+            QFile f(tmp.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(f.resize(bytes));
+        };
+        writeZeros(QStringLiteral("det.onnx"), 4826518);
+        writeZeros(QStringLiteral("rec.onnx"), 13418787);
+        PaddleModels models(tmp.path());
+        QVERIFY(!models.ready());
+
+#ifndef Q_OS_WIN
+        // 4) 게임 창이 비활성이면 캡처 불가
+        platform::stub::reset();
+        platform::stub::setForeground(false, Game::Poe2);
+        QVERIFY(!platform::gameCaptureArea().available);
+        platform::stub::setForeground(true, Game::Poe2);
+        QVERIFY(platform::gameCaptureArea().available);
+        platform::stub::reset();
+#endif
     }
 };
 

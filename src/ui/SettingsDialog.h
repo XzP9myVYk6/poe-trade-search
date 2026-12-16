@@ -72,6 +72,8 @@ private:
     QCheckBox* m_outsideClose;
     QCheckBox* m_clipWatch;
     QCheckBox* m_runAsAdmin;
+    QComboBox* m_ocrEngine;
+    QCheckBox* m_ocrDebugSave;
     QCheckBox* m_unique;
     QCheckBox* m_pseudo;
     QCheckBox* m_totalres;

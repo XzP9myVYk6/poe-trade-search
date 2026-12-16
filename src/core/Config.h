@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVector>
+#include <QRectF>
 #include <optional>
 
 namespace pts {
@@ -62,10 +63,21 @@ struct Config {
     int searchStatRange = 0;     // 옵션 최소값을 값의 N% 낮춰서 채움 (0 = 일치)
     bool collapseListings = true; // 시세 조회 시 계정별 묶기
     bool runAsAdmin = false;      // 시작할 때 관리자 권한으로 다시 실행 (Windows, 매번 UAC 확인)
+    // 복사 안 되는 보상 목록 글자 인식 ({OCR} 단축키, PoE2 탐험 룬 조합 보상)
+    // auto(Windows 먼저, 못 맞춘 게 있으면 PaddleOCR 로 한 번 더) / windows(Windows 내장만) / paddle(PaddleOCR 만).
+    // PaddleOCR 모델은 처음 필요할 때 받음 (약 18MB)
+    QString ocrEngine = QStringLiteral("auto");
+    QString ocrLang = QStringLiteral("auto"); // auto(한국어, 못 맞추면 영어) / ko / en
+    int ocrScale = 2;                         // 인식 전에 확대 (1~3배)
+    int ocrPreprocess = 0;                    // 0 원본 / 1 흑백 대비 / 2 흑백 반전
+    bool ocrDebugSave = false;                // 디버깅용 마지막 캡처(data/ocr/last.png) 및 OCR 원문 로그 저장
+    // 마지막으로 지정한 영역. 게임 창(클라이언트) 왼쪽 위 기준, 창 높이를 1 로 한 단위
+    // (창 모드로 위치가 바뀌어도 따라가고, 왼쪽 패널이라 크기는 높이에 맞춰 변함)
+    std::optional<QRectF> ocrRegion;
 
     QVector<Shortcut> shortcuts;
 
-    static constexpr int kConfigVersion = 13;
+    static constexpr int kConfigVersion = 14;
     int configVersion = kConfigVersion;
     bool migrated = false; // load 때 마이그레이션 했으면 true -> 저장 필요
 
