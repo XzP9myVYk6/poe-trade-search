@@ -267,6 +267,7 @@ RewardScan::~RewardScan()
         delete thread;
     }
     delete m_popup;
+    delete m_highlight;
     if (m_selector)
         m_selector->deleteLater();
     if (m_compare)
@@ -396,6 +397,9 @@ void RewardScan::scan(const Shot& shot, const QRect& r)
     const double k = shot.ratio > 0 ? shot.ratio : 1.0;
     m_anchor = QRect(shot.origin + QPoint(qRound(r.x() / k), qRound(r.y() / k)),
                      QSize(qRound(r.width() / k), qRound(r.height() / k)));
+    if (!m_highlight)
+        m_highlight = new RegionHighlight;
+    m_highlight->flash(m_anchor, 1200);
     if (m_d.cfg->ocrDebugSave) {
         const QString dir = m_d.dataDir + QStringLiteral("/ocr");
         if (QDir().mkpath(dir))

@@ -4,6 +4,7 @@
 #include <QImage>
 #include <QPoint>
 #include <QRect>
+#include <QTimer>
 #include <QWidget>
 
 class QScreen;
@@ -38,6 +39,20 @@ private:
     QPoint m_to;
     bool m_dragging = false;
     bool m_done = false;
+};
+
+// 글자 인식할 영역을 잠깐 테두리로 보여 줌. 클릭·포커스를 가져가지 않고, 테두리는 영역 바깥에 그려서 캡처에 안 들어감
+class RegionHighlight : public QWidget {
+    Q_OBJECT
+public:
+    RegionHighlight();
+    void flash(const QRect& globalRect, int ms); // 전역 논리 좌표
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+
+private:
+    QTimer m_timer;
 };
 
 } // namespace pts

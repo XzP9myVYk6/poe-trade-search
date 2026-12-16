@@ -22,6 +22,7 @@ class NinjaPrices;
 class OcrCompareDialog;
 class PaddleModels;
 class PaddleOcr;
+class RegionHighlight;
 class RegionSelector;
 class RewardPopup;
 
@@ -80,6 +81,7 @@ private:
     Deps m_d;
     RewardPopup* m_popup = nullptr;
     QPointer<RegionSelector> m_selector;
+    RegionHighlight* m_highlight = nullptr; // 스캔 영역 테두리 (잠깐)
     QPointer<OcrCompareDialog> m_compare;
     bool m_busy = false;
 

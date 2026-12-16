@@ -112,4 +112,42 @@ void RegionSelector::finish(bool ok)
     close();
 }
 
+namespace {
+constexpr int kHighlightGap = 3; // 영역과 테두리 사이 (캡처 영역에 안 겹치게)
+constexpr int kHighlightPen = 2;
+} // namespace
+
+RegionHighlight::RegionHighlight()
+    : QWidget(nullptr, Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint | Qt::Tool | Qt::WindowTransparentForInput
+                           | Qt::WindowDoesNotAcceptFocus)
+{
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_timer.setSingleShot(true);
+    connect(&m_timer, &QTimer::timeout, this, &QWidget::hide);
+}
+
+void RegionHighlight::flash(const QRect& globalRect, int ms)
+{
+    if (globalRect.isEmpty())
+        return;
+    const int pad = kHighlightGap + kHighlightPen;
+    setGeometry(globalRect.adjusted(-pad, -pad, pad, pad));
+    show();
+    raise();
+    update();
+    m_timer.start(ms);
+}
+
+void RegionHighlight::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, false);
+    p.setPen(QPen(QColor(0xe0, 0xb0, 0x50, 220), kHighlightPen));
+    p.setBrush(Qt::NoBrush);
+    const int half = kHighlightPen / 2;
+    p.drawRect(rect().adjusted(half, half, -half, -half));
+}
+
 } // namespace pts
