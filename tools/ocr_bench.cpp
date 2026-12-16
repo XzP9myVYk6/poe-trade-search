@@ -233,23 +233,25 @@ int main(int argc, char** argv)
             std::function<OcrOutput(const QImage&)> run;
         };
         QVector<Engine> engines;
-    #ifdef PTS_PADDLE
+#ifdef PTS_PADDLE
         static PaddleOcr paddle;
         if (!ortLib.isEmpty()) {
+            out() << "paddle loading" << Qt::endl;
             if (paddle.load(ortLib, modelDir, &err)) {
+                out() << "paddle loaded" << Qt::endl;
                 engines.push_back({QStringLiteral("paddle"), [](const QImage& img) { return paddle.recognize(img); }});
                 paddle.recognize(QImage(64, 64, QImage::Format_RGB888)); // 첫 실행 준비 시간은 빼고 잼
             } else {
-                out() << "paddle load failed: " << err << "\n";
+                out() << "paddle load failed: " << err << Qt::endl;
             }
         }
-    #endif
-    #ifdef PTS_WINOCR
+#endif
+#ifdef PTS_WINOCR
         if (useWindows) {
             QStringList langs;
             for (const std::wstring& l : winocr::languages())
                 langs << QString::fromStdWString(l);
-            out() << "windows ocr languages: " << langs.join(QStringLiteral(", ")) << "\n";
+            out() << "windows ocr languages: " << langs.join(QStringLiteral(", ")) << Qt::endl;
             for (const QString& want : winLangs) {
                 QString tag;
                 for (const QString& l : langs)
@@ -271,7 +273,7 @@ int main(int argc, char** argv)
                                    }});
             }
         }
-    #endif
+#endif
         Q_UNUSED(useWindows);
     Q_UNUSED(winLangs);
         if (engines.isEmpty()) {
@@ -310,7 +312,7 @@ int main(int argc, char** argv)
                         }
                         if (!scoring)
                             out() << QFileInfo(s.path).fileName() << "\t" << label << "\t" << (o.ok ? QStringLiteral("ok") : o.error) << "\t"
-                                  << qRound(o.ms) << "ms\t" << o.lines.size() << " lines\n";
+                                  << qRound(o.ms) << "ms\t" << o.lines.size() << " lines" << Qt::endl;
                     }
                 }
             }

@@ -68,16 +68,34 @@ jobs:
         continue-on-error: true
         run: ctest --test-dir build --output-on-failure
 
-      # 1) 영어 Windows OCR + Paddle (한국어 OCR 설치 전에 먼저 받아둠)
-      - name: Bench (windows-en + paddle)
+      # 죽으면 덤프 남김 (out/dumps)
+      - name: Crash dumps
+        shell: pwsh
+        run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\ocr_bench.exe'
+          New-Item -Force $k | Out-Null
+          New-ItemProperty -Force $k -Name DumpFolder -PropertyType ExpandString -Value "$PWD\out\dumps" | Out-Null
+          New-ItemProperty -Force $k -Name DumpType -PropertyType DWord -Value 1 | Out-Null
+          New-Item -ItemType Directory -Force out/dumps | Out-Null
+          Copy-Item ext/onnxruntime-win-x64-1.32.0/lib/onnxruntime*.dll build/
+          Get-ChildItem C:\Windows\System32\onnxruntime*.dll -ErrorAction SilentlyContinue | Format-Table Name, Length, @{n='Version';e={$_.VersionInfo.FileVersion}}
+
+      # 1) 엔진 하나씩 (하나가 죽어도 나머지 결과는 받게)
+      - name: Bench (paddle)
+        continue-on-error: true
         shell: bash
         run: |
-          set -euo pipefail
-          cp ext/onnxruntime-win-x64-1.32.0/lib/onnxruntime*.dll build/
-          mkdir -p out
+          set -o pipefail
+          ./build/ocr_bench.exe --paddle "$(cygpath -m "$PWD/build/onnxruntime.dll")" "$(cygpath -m "$PWD/ext/pm")" \
+            --dump out/dump_paddle.json bench/synth/*.png bench/real/*.png 2>&1 | tee out/log_paddle.txt
+
+      - name: Bench (windows-en)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
           ./build/ocr_bench.exe --windows --winlangs en \
-            --paddle "$(cygpath -m "$PWD/build/onnxruntime.dll")" "$(cygpath -m "$PWD/ext/pm")" \
-            --dump out/dump_en_paddle.json bench/synth/*.png bench/real/*.png | tee out/log_en_paddle.txt
+            --dump out/dump_en.json bench/synth/*.png bench/real/*.png 2>&1 | tee out/log_en.txt
 
       # 2) 한국어 OCR 은 기본으로 없음 (Windows Update 에서 받음, 오래 걸릴 수 있음)
       - name: Korean OCR language
@@ -95,9 +113,9 @@ jobs:
         if: steps.ko.outcome == 'success'
         shell: bash
         run: |
-          set -euo pipefail
+          set -o pipefail
           ./build/ocr_bench.exe --windows --winlangs ko \
-            --dump out/dump_ko.json bench/synth/*.png bench/real/*.png | tee out/log_ko.txt
+            --dump out/dump_ko.json bench/synth/*.png bench/real/*.png 2>&1 | tee out/log_ko.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
