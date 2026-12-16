@@ -81,10 +81,13 @@ bool PaddleOcr::load(const QString& runtimeLibrary, const QString& modelDir, QSt
         return false;
     };
     const QDir dir(modelDir);
-    for (const char* f : {"det.onnx", "rec.onnx", "rec_dict.txt"}) {
+    for (const char* f : {"det.onnx", "rec.onnx"}) {
         if (!dir.exists(QLatin1String(f)))
             return fail(QStringLiteral("PaddleOCR 모델 파일이 없습니다: %1").arg(dir.filePath(QLatin1String(f))));
     }
+    // 사전: 모델 폴더에 있으면 그것, 없으면 앱 리소스 (korean_PP-OCRv5_mobile_rec 의 inference.yml character_dict)
+    const QString dictPath = dir.exists(QStringLiteral("rec_dict.txt")) ? dir.filePath(QStringLiteral("rec_dict.txt"))
+                                                                        : QStringLiteral(":/data/paddle_rec_dict.txt");
     auto impl = std::make_unique<Impl>();
     impl->runtime.setFileName(runtimeLibrary);
     if (!impl->runtime.load())
@@ -96,9 +99,9 @@ bool PaddleOcr::load(const QString& runtimeLibrary, const QString& modelDir, QSt
         return fail(QStringLiteral("ONNX Runtime 버전이 맞지 않습니다 (API %1 필요).").arg(ORT_API_VERSION));
     Ort::InitApi(api);
 
-    QFile df(dir.filePath(QStringLiteral("rec_dict.txt")));
+    QFile df(dictPath);
     if (!df.open(QIODevice::ReadOnly | QIODevice::Text))
-        return fail(QStringLiteral("rec_dict.txt 를 읽지 못했습니다."));
+        return fail(QStringLiteral("PaddleOCR 사전을 읽지 못했습니다: %1").arg(dictPath));
     QTextStream ts(&df);
     ts.setEncoding(QStringConverter::Utf8);
     while (!ts.atEnd()) {

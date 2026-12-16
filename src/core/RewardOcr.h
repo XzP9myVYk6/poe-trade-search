@@ -43,7 +43,8 @@ struct RewardHit {
 
 // OCR 설정 하나로 돌린 결과 (비교 모드 표 한 줄)
 struct OcrTrial {
-    QString lang; // 요청한 언어 ("ko", "en" ...)
+    QString engine = QStringLiteral("windows"); // windows / paddle
+    QString lang; // 요청한 언어 ("ko", "en" ..., Paddle 은 비움)
     int scale = 1;
     int preprocess = 0; // 0 원본 / 1 흑백 대비 / 2 흑백 반전
     bool ok = false;

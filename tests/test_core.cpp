@@ -2574,6 +2574,12 @@ not json
         QCOMPARE(rest, QStringLiteral("무작위 화폐"));
         QCOMPARE(reward::splitQuantity(QStringLiteral("완벽한 카오스 오브 x3"), &rest), 3);
         QCOMPARE(rest, QStringLiteral("완벽한 카오스 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("3)( 제왕의 오브"), &rest), 3); // Windows OCR: x 를 ")(" 로 읽음
+        QCOMPARE(rest, QStringLiteral("제왕의 오브"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("1)( 마석학 유동체 (16레벨)"), &rest), 1);
+        QCOMPARE(rest, QStringLiteral("마석학 유동체 (16레벨)"));
+        QCOMPARE(reward::splitQuantity(QStringLiteral("마석학 유동체 (20레벨)"), &rest), 1); // (20 은 수량 아님
+        QCOMPARE(rest, QStringLiteral("마석학 유동체 (20레벨)"));
         QCOMPARE(reward::splitQuantity(QStringLiteral("Void Flux"), &rest), 1); // Flux 의 x 는 수량 아님
         QCOMPARE(rest, QStringLiteral("Void Flux"));
         QCOMPARE(reward::splitQuantity(QStringLiteral("Thaumaturgic Flux (Level 18)"), &rest), 1);
@@ -2684,6 +2690,15 @@ not json
         QCOMPARE(pile[0].id, QStringLiteral("verisium"));
         QVERIFY(pile[0].partial);
         QCOMPARE(unmatched, (QStringList{QStringLiteral("Runeshape Combinations"), QStringLiteral("Flux")}));
+
+        // Windows 한국어 OCR: x 를 ")(" 로 읽고, 룬 아이콘을 한자로 읽음 -> 수량은 살리고 아이콘 줄은 못 맞춘 줄에도 안 넣음
+        QStringList um3;
+        const QVector<RewardHit> win =
+            reward::match({{QStringLiteral("3)( 룬 합금"), {}}, {QStringLiteral("囹변囹圄"), {}}, {QStringLiteral("㉧표晷目되"), {}}}, db, &um3);
+        QCOMPARE(win.size(), 1);
+        QCOMPARE(win[0].id, QStringLiteral("runic-alloy"));
+        QCOMPARE(win[0].qty, 3);
+        QVERIFY2(um3.isEmpty(), qPrintable(um3.join(QLatin1Char('|'))));
     }
 
     void ninjaOverviewParse()
@@ -2705,9 +2720,11 @@ not json
     {
         const QString path = QDir::temp().filePath(QStringLiteral("pts_cfg_ocr.txt"));
         Config c = Config::defaults();
+        QCOMPARE(c.ocrEngine, QStringLiteral("windows"));
         QCOMPARE(c.ocrLang, QStringLiteral("auto"));
         QCOMPARE(c.ocrScale, 2);
         QVERIFY(!c.ocrRegion);
+        c.ocrEngine = QStringLiteral("paddle");
         c.ocrLang = QStringLiteral("en");
         c.ocrScale = 3;
         c.ocrPreprocess = 2;
@@ -2715,6 +2732,7 @@ not json
         QVERIFY(c.save(path));
         Config r;
         QVERIFY(r.load(path));
+        QCOMPARE(r.ocrEngine, QStringLiteral("paddle"));
         QCOMPARE(r.ocrLang, QStringLiteral("en"));
         QCOMPARE(r.ocrScale, 3);
         QCOMPARE(r.ocrPreprocess, 2);
@@ -2724,11 +2742,12 @@ not json
         // 깨진 값은 기본값/없음으로
         QFile f(path);
         QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        f.write("{\"config_version\":14,\"options\":{\"ocr_lang\":\"jp\",\"ocr_scale\":9,\"ocr_preprocess\":-1,"
+        f.write("{\"config_version\":14,\"options\":{\"ocr_engine\":\"tesseract\",\"ocr_lang\":\"jp\",\"ocr_scale\":9,\"ocr_preprocess\":-1,"
                 "\"ocr_region\":[-0.1,0.2,0.3,0.4]},\"shortcuts\":[]}");
         f.close();
         Config bad;
         QVERIFY(bad.load(path));
+        QCOMPARE(bad.ocrEngine, QStringLiteral("windows"));
         QCOMPARE(bad.ocrLang, QStringLiteral("auto"));
         QCOMPARE(bad.ocrScale, 3);
         QCOMPARE(bad.ocrPreprocess, 0);

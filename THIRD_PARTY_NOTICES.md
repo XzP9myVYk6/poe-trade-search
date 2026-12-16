@@ -21,6 +21,13 @@ Poe Trade Search는 [GPL-3.0](LICENSE) 자유 소프트웨어입니다. 이 문�
 
 - 배포 파일의 `msvcp140*.dll`, `vcruntime140*.dll` 등은 Microsoft Visual C++ 재배포 가능 패키지입니다. Visual Studio 라이선스의 재배포 조건에 따라 함께 넣었습니다.
 
+## ONNX Runtime (PaddleOCR 엔진)
+
+- **ONNX Runtime** 1.32.0 (Microsoft) - MIT. 배포 파일의 `onnxruntime.dll`입니다. {OCR} 글자 인식 엔진을 PaddleOCR로 골랐을 때만 불러옵니다.
+  - 라이선스와 함께 들어간 다른 저작물의 고지는 배포 파일의 `onnxruntime-LICENSE.txt`, `onnxruntime-ThirdPartyNotices.txt`에 있습니다.
+  - <https://github.com/microsoft/onnxruntime>
+- **PaddleOCR 한국어 인식 사전** (PaddlePaddle) - Apache-2.0. 프로그램 안에 들어 있습니다(`resources/paddle/korean_rec_dict.txt`, `korean_PP-OCRv5_mobile_rec_onnx`의 `inference.yml`에서 뽑음). <https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx>
+
 ## 프로그램이 내려받는 데이터
 
 설치 파일에는 들어 있지 않고, 실행 중에 내려받아 `data` 폴더에 저장합니다.
@@ -28,6 +35,8 @@ Poe Trade Search는 [GPL-3.0](LICENSE) 자유 소프트웨어입니다. 이 문�
 - **Awakened PoE Trade** (SnosMe) - MIT. PoE1 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/SnosMe/awakened-poe-trade>
 - **Exiled Exchange 2** (Kvan7) - MIT. PoE2 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/Kvan7/Exiled-Exchange-2>
 - **거래소 데이터와 아이콘** - Grinding Gear Games, 카카오게임즈의 거래소 API와 이미지 서버에서 받습니다. 저작권은 각 회사에 있습니다.
+- **PaddleOCR 모델** (PaddlePaddle) - Apache-2.0. 글자 인식 엔진을 PaddleOCR로 고르고 처음 쓸 때만 Hugging Face에서 받아 `data/ocr/paddle`에 저장합니다(`PP-OCRv5_mobile_det_onnx`, `korean_PP-OCRv5_mobile_rec_onnx`). <https://github.com/PaddlePaddle/PaddleOCR>
+- **보상 시세** - [poe.ninja](https://poe.ninja) PoE2 화폐 시세 API에서 받습니다({OCR}, 파일로 저장하지 않음).
 
 ## 화폐거래소
 

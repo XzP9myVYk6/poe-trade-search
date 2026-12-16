@@ -64,6 +64,7 @@ struct Config {
     bool collapseListings = true; // 시세 조회 시 계정별 묶기
     bool runAsAdmin = false;      // 시작할 때 관리자 권한으로 다시 실행 (Windows, 매번 UAC 확인)
     // 복사 안 되는 보상 목록 글자 인식 ({OCR} 단축키, PoE2 탐험 룬 조합 보상)
+    QString ocrEngine = QStringLiteral("windows"); // windows(Windows 내장 OCR) / paddle(PaddleOCR, 처음 쓸 때 모델 내려받음)
     QString ocrLang = QStringLiteral("auto"); // auto(한국어, 못 맞추면 영어) / ko / en
     int ocrScale = 2;                         // 인식 전에 확대 (1~3배)
     int ocrPreprocess = 0;                    // 0 원본 / 1 흑백 대비 / 2 흑백 반전

@@ -4,6 +4,7 @@
 //   ocr_bench [--data <데이터 폴더>] [--paddle <onnxruntime 라이브러리> <모델 폴더>] [--windows]
 //             [--winlangs ko,en] [--scales 1,2,3] [--preps 0,1,2] [--verbose] [--dump <out.json>] <image.png>...
 //   ocr_bench --data <데이터 폴더> --replay <dump.json> [--verbose] <image.png>...
+//   ocr_bench --fetch-paddle <모델 폴더>   (앱과 같은 방식으로 PaddleOCR 모델 받기)
 //
 // 이미지 옆 <image.png>.txt: 첫 줄 "region x y w h" (선택, 없으면 전체), 나머지 줄 = 정답 static id (한 줄에 하나, "id x2" 처럼 수량 가능)
 // --dump: 읽은 글자를 JSON 으로 저장 (거래소 데이터 없이 돌릴 때, 예: Windows CI 러너). --replay: 그 JSON 을 다시 채점
@@ -12,6 +13,7 @@
 #include "core/TradeDb.h"
 #include "net/DataManager.h"
 #include "ocr/OcrPrep.h"
+#include "ocr/PaddleModels.h"
 #ifdef PTS_PADDLE
 #include "ocr/PaddleOcr.h"
 #endif
@@ -20,6 +22,7 @@
 #endif
 
 #include <QCoreApplication>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
@@ -147,6 +150,8 @@ int main(int argc, char** argv)
             modelDir = args[++i];
         } else if (a == QStringLiteral("--windows"))
             useWindows = true;
+        else if (a == QStringLiteral("--winlangs") && i + 1 < args.size())
+            winLangs = args[++i].split(QLatin1Char(','), Qt::SkipEmptyParts);
         else if (a == QStringLiteral("--scales") && i + 1 < args.size())
             scales = ints(args[++i]);
         else if (a == QStringLiteral("--preps") && i + 1 < args.size())
@@ -157,6 +162,28 @@ int main(int argc, char** argv)
             dumpPath = args[++i];
         else if (a == QStringLiteral("--replay") && i + 1 < args.size())
             replayPath = args[++i];
+        else if (a == QStringLiteral("--fetch-paddle") && i + 1 < args.size()) {
+            PaddleModels models(args[++i]);
+            QEventLoop loop;
+            int rc = 1;
+            QObject::connect(&models, &PaddleModels::progress, [](qint64 got, qint64 total) {
+                static qint64 last = -1;
+                if (got / 2000000 != last) {
+                    last = got / 2000000;
+                    out() << got << " / " << total << Qt::endl;
+                }
+            });
+            QObject::connect(&models, &PaddleModels::finished, [&](bool ok, const QString& error) {
+                out() << (ok ? QStringLiteral("ok") : error) << Qt::endl;
+                rc = ok ? 0 : 1;
+                loop.quit();
+            });
+            models.download();
+            if (models.isDownloading())
+                loop.exec();
+            out() << "ready " << models.ready() << Qt::endl;
+            return rc;
+        }
         else
             images << a;
     }

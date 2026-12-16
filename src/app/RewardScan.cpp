@@ -5,13 +5,19 @@
 #include "core/TradeDb.h"
 #include "net/NinjaPrices.h"
 #include "ocr/OcrPrep.h"
+#include "ocr/PaddleModels.h"
+#ifdef PTS_PADDLE
+#include "ocr/PaddleOcr.h"
+#endif
 #include "platform/Platform.h"
 #include "ui/RegionSelector.h"
 #include "ui/RewardPopup.h"
 
+#include <QCoreApplication>
 #include <QCursor>
 #include <QDebug>
 #include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QPixmap>
 #include <QScreen>
@@ -26,17 +32,60 @@
 namespace pts {
 namespace {
 
-// 작업 스레드에서 실행 (Windows OCR 은 블로킹으로 기다림)
-OcrTrial runTrial(const QImage& crop, const QString& lang, const QString& tag, int scale, int preprocess, int maxDim)
+const QString kWindows = QStringLiteral("windows");
+const QString kPaddle = QStringLiteral("paddle");
+
+QString paddleRuntimePath()
+{
+#ifdef Q_OS_WIN
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/onnxruntime.dll");
+#else
+    return QCoreApplication::applicationDirPath() + QStringLiteral("/libonnxruntime.so");
+#endif
+}
+
+struct TrialSpec {
+    QString engine; // windows / paddle
+    QString lang;   // windows: ko / en
+    QString tag;    // windows: 설치된 언어 태그
+    int scale = 1;
+    int prep = 0;
+};
+
+struct PaddleCtx {
+    std::shared_ptr<PaddleOcr> ocr;
+    QString runtime;
+    QString modelDir;
+};
+
+// 작업 스레드에서 실행 (둘 다 블로킹으로 기다림)
+OcrTrial runTrial(const QImage& crop, const TrialSpec& spec, int maxDim, const PaddleCtx& paddle)
 {
     OcrTrial t;
-    t.lang = lang;
-    t.preprocess = preprocess;
-    int s = std::max(1, scale);
-    while (s > 1 && maxDim > 0 && (crop.width() * s > maxDim || crop.height() * s > maxDim))
+    t.engine = spec.engine;
+    t.lang = spec.lang;
+    t.preprocess = spec.prep;
+    const bool isPaddle = spec.engine == kPaddle;
+    int s = std::max(1, spec.scale);
+    while (!isPaddle && s > 1 && maxDim > 0 && (crop.width() * s > maxDim || crop.height() * s > maxDim))
         --s;
     t.scale = s;
-    const platform::OcrOutput out = platform::recognizeText(ocr::prepare(crop, s, preprocess), tag);
+    const QImage image = ocr::prepare(crop, s, spec.prep);
+    platform::OcrOutput out;
+    if (isPaddle) {
+#ifdef PTS_PADDLE
+        QString err;
+        if (paddle.ocr && paddle.ocr->load(paddle.runtime, paddle.modelDir, &err))
+            out = paddle.ocr->recognize(image);
+        else
+            out.error = err;
+#else
+        Q_UNUSED(paddle);
+        out.error = QStringLiteral("이 빌드에는 PaddleOCR 이 없습니다.");
+#endif
+    } else {
+        out = platform::recognizeText(image, spec.tag);
+    }
     t.ok = out.ok;
     t.error = out.error;
     t.usedLang = out.lang;
@@ -81,6 +130,62 @@ RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::m
             if (m_popup->isVisible())
                 showResult();
         });
+#ifdef PTS_PADDLE
+    m_paddle = std::make_shared<PaddleOcr>();
+#endif
+    m_paddleModels = new PaddleModels(m_d.dataDir + QStringLiteral("/ocr/paddle"), this);
+    connect(m_paddleModels, &PaddleModels::finished, this, [this](bool ok, const QString& error) {
+        if (ok) {
+            m_d.notify(QStringLiteral("PaddleOCR 모델을 받았습니다."));
+        } else {
+            qWarning().noquote() << "paddle models:" << error;
+            m_paddleFailedOnce = true;
+            m_d.notify(error + QStringLiteral(" 이번에는 Windows OCR 로 인식합니다."));
+        }
+        if (!m_crop.isNull() && !m_busy)
+            recognize(0);
+    });
+}
+
+bool RewardScan::paddleAvailable(QString* why)
+{
+#ifdef PTS_PADDLE
+    if (QFileInfo::exists(paddleRuntimePath()))
+        return true;
+    if (why)
+        *why = QStringLiteral("PaddleOCR 런타임(%1)이 프로그램 폴더에 없습니다.").arg(QFileInfo(paddleRuntimePath()).fileName());
+    return false;
+#else
+    if (why)
+        *why = QStringLiteral("이 빌드에는 PaddleOCR 이 없습니다.");
+    return false;
+#endif
+}
+
+RewardScan::PaddleState RewardScan::paddleState()
+{
+    if (m_d.cfg->ocrEngine != kPaddle)
+        return PaddleState::Off;
+    QString why;
+    if (!paddleAvailable(&why)) {
+        if (!m_paddleWarned) {
+            m_paddleWarned = true;
+            m_d.notify(why + QStringLiteral(" Windows OCR 로 인식합니다."));
+        }
+        return PaddleState::Off;
+    }
+    if (m_paddleModels->ready())
+        return PaddleState::Ready;
+    if (m_paddleFailedOnce) {
+        m_paddleFailedOnce = false; // 다음 스캔 때 다시 받아봄
+        return PaddleState::Off;
+    }
+    if (!m_paddleModels->isDownloading()) {
+        m_d.notify(QStringLiteral("PaddleOCR 모델을 처음 한 번 내려받습니다 (약 %1MB). 끝나면 바로 인식합니다.")
+                       .arg(qRound(PaddleModels::totalBytes() / 1e6)));
+        m_paddleModels->download();
+    }
+    return PaddleState::Downloading;
 }
 
 RewardScan::~RewardScan()
@@ -197,6 +302,25 @@ void RewardScan::scan(const Shot& shot, const QRect& r)
 
 void RewardScan::recognize(int attempt)
 {
+    const int scale = m_d.cfg->ocrScale;
+    const int prep = m_d.cfg->ocrPreprocess;
+    const int maxDim = platform::ocrMaxImageDimension();
+    const QImage crop = m_crop;
+    const PaddleCtx paddle{m_paddle, paddleRuntimePath(), m_paddleModels->dir()};
+    switch (paddleState()) {
+    case PaddleState::Downloading:
+        return;
+    case PaddleState::Ready: {
+        m_busy = true;
+        const TrialSpec spec{kPaddle, {}, {}, std::min(scale, 2), prep};
+        runInThread<OcrTrial>(
+            this, [crop, spec, paddle] { return runTrial(crop, spec, 0, paddle); },
+            [this, attempt](const OcrTrial& t) { onRecognized(t, attempt); });
+        return;
+    }
+    case PaddleState::Off:
+        break;
+    }
     const QString mode = m_d.cfg->ocrLang;
     QString want = mode == QStringLiteral("auto") ? (attempt == 0 ? QStringLiteral("ko") : QStringLiteral("en")) : mode;
     QString tag = resolveLang(want);
@@ -205,7 +329,8 @@ void RewardScan::recognize(int attempt)
         if (!warned && !resolveLang(QStringLiteral("en")).isEmpty()) {
             warned = true;
             m_d.notify(QStringLiteral("한국어 OCR 이 설치돼 있지 않아 영어로 인식합니다. Windows 설정 > 시간 및 언어 > 언어 및 지역 > "
-                                      "한국어 > 언어 옵션에서 \"광학 문자 인식\"을 설치하면 한국어 클라이언트도 읽습니다."));
+                                      "한국어 > 언어 옵션에서 \"광학 문자 인식\"을 설치하거나, 설정에서 글자 인식 엔진을 "
+                                      "PaddleOCR 로 바꾸면 한국어 클라이언트도 읽습니다."));
         }
         attempt = 1;
         want = QStringLiteral("en");
@@ -215,18 +340,16 @@ void RewardScan::recognize(int attempt)
         const QStringList installed = platform::ocrLanguages();
         m_d.notify(installed.isEmpty()
                        ? QStringLiteral("설치된 OCR 언어가 없습니다. Windows 설정 > 시간 및 언어 > 언어 및 지역에서 "
-                                        "한국어/영어 언어 옵션의 \"광학 문자 인식\"을 설치해 주세요.")
+                                        "한국어/영어 언어 옵션의 \"광학 문자 인식\"을 설치하거나, 설정에서 글자 인식 엔진을 "
+                                        "PaddleOCR 로 바꿔 주세요.")
                        : QStringLiteral("%1 OCR 언어가 없습니다 (설치됨: %2).")
                              .arg(want, installed.join(QStringLiteral(", "))));
         return;
     }
     m_busy = true;
-    const QImage crop = m_crop;
-    const int scale = m_d.cfg->ocrScale;
-    const int prep = m_d.cfg->ocrPreprocess;
-    const int maxDim = platform::ocrMaxImageDimension();
+    const TrialSpec spec{kWindows, want, tag, scale, prep};
     runInThread<OcrTrial>(
-        this, [crop, want, tag, scale, prep, maxDim] { return runTrial(crop, want, tag, scale, prep, maxDim); },
+        this, [crop, spec, maxDim, paddle] { return runTrial(crop, spec, maxDim, paddle); },
         [this, attempt](const OcrTrial& t) { onRecognized(t, attempt); });
 }
 
@@ -241,10 +364,10 @@ void RewardScan::onRecognized(const OcrTrial& t, int attempt)
     const GameDb* db = m_d.db ? m_d.db() : nullptr;
     QStringList unmatched;
     const QVector<RewardHit> hits = db ? reward::match(t.lines, *db, &unmatched) : QVector<RewardHit>{};
-    qInfo().noquote() << "reward ocr" << t.usedLang << QStringLiteral("x%1").arg(t.scale) << reward::preprocessName(t.preprocess)
+    qInfo().noquote() << "reward ocr" << t.engine << t.usedLang << QStringLiteral("x%1").arg(t.scale) << reward::preprocessName(t.preprocess)
                       << qRound(t.ms) << "ms, hits" << hits.size() << "lines:" << lineTexts(t.lines).join(QStringLiteral(" | "));
     // 자동: 한국어로 하나도 못 맞추면 영어 클라이언트일 수 있으니 영어로 한 번 더
-    if (hits.isEmpty() && m_d.cfg->ocrLang == QStringLiteral("auto") && attempt == 0
+    if (hits.isEmpty() && t.engine == kWindows && m_d.cfg->ocrLang == QStringLiteral("auto") && attempt == 0
         && !t.usedLang.toLower().startsWith(QStringLiteral("en")) && !resolveLang(QStringLiteral("en")).isEmpty()) {
         recognize(1);
         return;
@@ -299,48 +422,59 @@ void RewardScan::compare()
     }
     auto* dlg = new OcrCompareDialog;
     m_compare = dlg;
-    connect(dlg, &OcrCompareDialog::applyRequested, this, [this](const QString& lang, int scale, int prep) {
-        m_d.cfg->ocrLang = lang;
-        m_d.cfg->ocrScale = scale;
-        m_d.cfg->ocrPreprocess = prep;
-        if (m_d.saveConfig)
-            m_d.saveConfig();
-        m_d.notify(QStringLiteral("OCR 설정을 저장했습니다: %1 / %2배 / %3")
-                       .arg(lang == QStringLiteral("ko") ? QStringLiteral("한국어") : QStringLiteral("영어"))
-                       .arg(scale)
-                       .arg(reward::preprocessName(prep)));
-    });
+    connect(dlg, &OcrCompareDialog::applyRequested, this,
+            [this](const QString& engine, const QString& lang, int scale, int prep) {
+                m_d.cfg->ocrEngine = engine;
+                if (engine == kWindows)
+                    m_d.cfg->ocrLang = lang;
+                m_d.cfg->ocrScale = scale;
+                m_d.cfg->ocrPreprocess = prep;
+                if (m_d.saveConfig)
+                    m_d.saveConfig();
+                const QString name = engine == kPaddle             ? QStringLiteral("PaddleOCR")
+                                     : lang == QStringLiteral("ko") ? QStringLiteral("Windows 한국어")
+                                                                    : QStringLiteral("Windows 영어");
+                m_d.notify(QStringLiteral("OCR 설정을 저장했습니다: %1 / %2배 / %3")
+                               .arg(name)
+                               .arg(scale)
+                               .arg(reward::preprocessName(prep)));
+            });
     dlg->show();
     platform::activateWindow(dlg);
 
-    struct Spec {
-        QString lang, tag;
-        int scale, prep;
-    };
-    QVector<Spec> specs;
+    QVector<TrialSpec> specs;
     for (const QString& want : {QStringLiteral("ko"), QStringLiteral("en")}) {
         const QString tag = resolveLang(want);
         if (tag.isEmpty())
             continue;
         for (int scale = 1; scale <= 3; ++scale) {
             for (int prep = 0; prep <= 2; ++prep)
-                specs.push_back({want, tag, scale, prep});
+                specs.push_back({kWindows, want, tag, scale, prep});
+        }
+    }
+    // PaddleOCR 은 모델을 받아둔 경우만 (3배는 느리고 오히려 덜 맞아서 뺌)
+    if (paddleAvailable() && m_paddleModels->ready()) {
+        for (int scale = 1; scale <= 2; ++scale) {
+            for (int prep = 0; prep <= 2; ++prep)
+                specs.push_back({kPaddle, {}, {}, scale, prep});
         }
     }
     if (specs.isEmpty()) {
-        dlg->setRunning(QStringLiteral("설치된 한국어/영어 OCR 언어가 없습니다. Windows 설정 > 언어에서 \"광학 문자 인식\"을 설치해 주세요."));
+        dlg->setRunning(QStringLiteral("설치된 한국어/영어 OCR 언어가 없습니다. Windows 설정 > 언어에서 \"광학 문자 인식\"을 설치하거나 "
+                                       "설정에서 OCR 엔진을 PaddleOCR 로 바꿔 주세요."));
         return;
     }
     dlg->setRunning(QStringLiteral("%1가지 조합으로 인식하는 중…").arg(specs.size()));
     m_busy = true;
     const QImage crop = m_crop;
     const int maxDim = platform::ocrMaxImageDimension();
+    const PaddleCtx paddle{m_paddle, paddleRuntimePath(), m_paddleModels->dir()};
     runInThread<QVector<OcrTrial>>(
         this,
-        [crop, specs, maxDim] {
+        [crop, specs, maxDim, paddle] {
             QVector<OcrTrial> out;
-            for (const Spec& s : specs)
-                out.push_back(runTrial(crop, s.lang, s.tag, s.scale, s.prep, maxDim));
+            for (const TrialSpec& s : specs)
+                out.push_back(runTrial(crop, s, maxDim, paddle));
             return out;
         },
         [this](const QVector<OcrTrial>& trials) {
@@ -354,7 +488,7 @@ void RewardScan::compare()
                 e.trial = t;
                 if (db && t.ok)
                     e.hits = reward::match(t.lines, *db, &e.unmatched);
-                qInfo().noquote() << "ocr compare" << t.lang << QStringLiteral("x%1").arg(t.scale)
+                qInfo().noquote() << "ocr compare" << t.engine << t.lang << QStringLiteral("x%1").arg(t.scale)
                                   << reward::preprocessName(t.preprocess) << qRound(t.ms) << "ms hits" << e.hits.size();
                 entries.push_back(e);
             }

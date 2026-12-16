@@ -71,7 +71,7 @@ public:
     void setEntries(const QVector<Entry>& entries);
 
 signals:
-    void applyRequested(const QString& lang, int scale, int preprocess);
+    void applyRequested(const QString& engine, const QString& lang, int scale, int preprocess);
 
 private:
     QLabel* m_status = nullptr;

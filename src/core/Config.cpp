@@ -341,6 +341,9 @@ bool Config::load(const QString& path, QString* error)
         appUpdate = QStringLiteral("notify");
     searchStatRange = qBound(0, i("search_stat_range", d.searchStatRange), 50);
     collapseListings = b("collapse_listings", d.collapseListings);
+    ocrEngine = s("ocr_engine", d.ocrEngine);
+    if (ocrEngine != QStringLiteral("paddle"))
+        ocrEngine = QStringLiteral("windows");
     ocrLang = s("ocr_lang", d.ocrLang);
     if (ocrLang != QStringLiteral("ko") && ocrLang != QStringLiteral("en"))
         ocrLang = QStringLiteral("auto");
@@ -409,6 +412,7 @@ bool Config::save(const QString& path, QString* error) const
     o.insert(QStringLiteral("search_list_count"), searchListCount);
     o.insert(QStringLiteral("search_stat_range"), searchStatRange);
     o.insert(QStringLiteral("collapse_listings"), collapseListings);
+    o.insert(QStringLiteral("ocr_engine"), ocrEngine);
     o.insert(QStringLiteral("ocr_lang"), ocrLang);
     o.insert(QStringLiteral("ocr_scale"), ocrScale);
     o.insert(QStringLiteral("ocr_preprocess"), ocrPreprocess);

@@ -24,9 +24,31 @@ int parseCount(QString s)
 
 struct Candidate {
     QString key;
+    QString jamo; // 한글을 자모로 푼 key
     const StaticEntry* entry = nullptr;
     Lang lang = Lang::Ko;
 };
+
+// 한글 음절을 초성/중성/종성 자모로 풂. OCR 은 한 획 차이(소멸 -> 소열)로 틀리는 일이 많아서
+// 음절 단위로는 "분열" 과 "소멸" 이 똑같이 한 글자 차이지만 자모로는 소멸이 훨씬 가까움
+QString jamoKey(const QString& key)
+{
+    QString out;
+    out.reserve(key.size() * 3);
+    for (QChar c : key) {
+        const char16_t u = c.unicode();
+        if (u < 0xAC00 || u > 0xD7A3) {
+            out.append(c);
+            continue;
+        }
+        const int i = u - 0xAC00;
+        out.append(QChar(char16_t(0x1100 + i / 588)));
+        out.append(QChar(char16_t(0x1161 + (i % 588) / 28)));
+        if (i % 28)
+            out.append(QChar(char16_t(0x11A7 + i % 28)));
+    }
+    return out;
+}
 
 std::vector<Candidate> candidates(const GameDb& db)
 {
@@ -39,7 +61,7 @@ std::vector<Candidate> candidates(const GameDb& db)
                 continue;
             const QString key = nameKey(e.text);
             if (key.size() >= 2)
-                out.push_back({key, &e, l});
+                out.push_back({key, jamoKey(key), &e, l});
         }
     }
     return out;
@@ -53,12 +75,24 @@ int letterCount(const QString& key)
     return n;
 }
 
+// 아이템 이름에 쓰이는 글자 (한글 음절, 라틴 문자). 룬 아이콘은 한자/기호로 잘못 읽힘
+int readableCount(const QString& key)
+{
+    int n = 0;
+    for (QChar c : key) {
+        const char16_t u = c.unicode();
+        n += (u >= 0xAC00 && u <= 0xD7A3) || (u < 0x80 && c.isLetter()) ? 1 : 0;
+    }
+    return n;
+}
+
 } // namespace
 
 int splitQuantity(const QString& line, QString* rest)
 {
-    // 앞: "1x 이름", "lx 이름", 앞에 룬 아이콘을 잘못 읽은 글자가 붙어 있어도 됨 ("四 1x 이름")
-    static const QRegularExpression lead(QStringLiteral("(?:^|\\s)([0-9lI|]{1,3})\\s*[xX×]\\s*(\\S.*)$"));
+    // 앞: "1x 이름", "lx 이름", 앞에 룬 아이콘을 잘못 읽은 글자가 붙어 있어도 됨 ("四 1x 이름").
+    // Windows 한국어 OCR 은 x 를 ")(" 로 자주 읽음 ("3)( 제왕의 오브")
+    static const QRegularExpression lead(QStringLiteral("(?:^|\\s)([0-9lI|]{1,3})\\s*(?:[xX×]|\\)\\(|[()])\\s*(\\S.*)$"));
     // 뒤: "이름 x3", "무작위 화폐 5개"
     static const QRegularExpression tail(QStringLiteral("^(.*\\S)\\s*(?:[xX×]\\s*([0-9lI|]{1,3})|([0-9lI|]{1,3})\\s*개)\\s*$"));
     const QString t = line.trimmed();
@@ -129,12 +163,14 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
         const QString key = nameKey(rest);
         if (letterCount(key) < 2)
             continue;
+        const QString jamo = jamoKey(key);
 
         const Candidate* best = nullptr;
         double bestScore = 0;
         double secondScore = 0; // best 와 다른 아이템 중 최고
         for (const Candidate& c : cands) {
-            const double s = key == c.key ? 1.0 : similarity(key, c.key);
+            // 음절/자모 중 가까운 쪽 (자모는 획 하나 틀린 글자를 덜 벌점)
+            const double s = key == c.key ? 1.0 : std::max(similarity(key, c.key), similarity(jamo, c.jamo));
             if (s > bestScore) {
                 if (best && best->entry->id != c.entry->id)
                     secondScore = std::max(secondScore, bestScore);
@@ -158,7 +194,9 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
             bestScore = best ? static_cast<double>(best->key.size()) / key.size() : 0;
         }
         if (!best) {
-            if (unmatched && letterCount(key) >= 3)
+            // 못 맞춘 줄은 이름처럼 보이는 것만 (아이콘을 읽은 한자/기호 줄은 버림)
+            const int readable = readableCount(key);
+            if (unmatched && readable >= 3 && readable * 10 >= letterCount(key) * 7)
                 unmatched->append(line.text.trimmed());
             continue;
         }

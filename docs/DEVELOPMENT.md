@@ -107,17 +107,36 @@ Release에는 태그가 붙은 `PoeTradeSearch-Setup-v0.0.69.exe`, `PoeTradeSear
 ### v0.0.80
 
 - PoE2 탐험 룬 조합(Runeshape Combinations) 보상 목록처럼 복사가 안 되는 화면의 시세를 글자 인식(OCR)으로 보여 주는 `{OCR}` 단축키를 추가했습니다 (사용자 요청). 기본은 PoE2 `Alt+Shift+V`입니다. 설정 버전 14에서 `{OCR}`이 없고 PoE2에서 `Alt+Shift+V`가 비어 있으면 `{Run}` 바로 뒤에 넣습니다. [앱](../src/app/RewardScan.cpp) · [설정](../src/core/Config.cpp)
-  - 흐름: 커서가 있는 화면 캡처 → 처음엔 영역 드래그([오버레이](../src/ui/RegionSelector.cpp)) → Windows.Media.Ocr → static(일괄 교환) 이름에 퍼지 매칭 → poe.ninja 값 → 영역 옆 결과 창([창](../src/ui/RewardPopup.cpp)). 줄을 누르면 클립보드 텍스트를 만들어 기존 검색 창(일괄 교환 시세)으로 엽니다.
+  - 흐름: 커서가 있는 화면 캡처 → 처음엔 영역 드래그([오버레이](../src/ui/RegionSelector.cpp)) → OCR(Windows 내장 또는 PaddleOCR) → static(일괄 교환) 이름에 퍼지 매칭 → poe.ninja 값 → 영역 옆 결과 창([창](../src/ui/RewardPopup.cpp)). 줄을 누르면 클립보드 텍스트를 만들어 기존 검색 창(일괄 교환 시세)으로 엽니다.
   - 영역은 게임 창 클라이언트 왼쪽 위 기준, 창 높이 단위로 저장합니다 (`ocr_region`). 창 모드에서 창을 옮기거나 크기를 바꿔도 따라갑니다 (사용자 요청). 룬 조합 창이 왼쪽 패널이라 높이에 맞춰 커진다고 봤습니다.
   - 매칭([코어](../src/core/RewardOcr.cpp)): 수량은 `1x`/`lx`(1을 l/I/|로 읽음)/뒤 `x3`. 이름은 글자·숫자만 남기고 편집거리 유사도 0.74 이상, 다른 아이템 2등과 0.08 이상 차이(형제 이름 구분). 못 맞추면 줄 안에 통째로 든 가장 긴 이름을 대략값(`≈`)으로 씁니다. 거래소 목록 구분선(`sep`)은 뺍니다.
   - 시세([poe.ninja](../src/net/NinjaPrices.cpp)): `poe.ninja/poe2/api/economy/exchange/current/overview?league=&type=`. type 은 static 그룹 id(`Verisium`, `Runes`, `Expedition` ...)와 같고 줄 id 도 static id 와 같습니다 (실서버 확인). 리그+종류별 15분 캐시, 실패 시 60초 뒤 재시도. 1 신성 이상은 `div`, 아래는 엑잘 환산 `ex`.
-  - OCR 옵션(테스트용): 언어 자동(한국어, 하나도 못 맞추면 영어로 한 번 더)/한국어/영어, 확대 1~3배(엔진 최대 변 길이 안에서), 전처리 원본/흑백 대비/흑백 반전. 결과 창 **OCR 비교**가 같은 캡처를 언어×배율×전처리 18조합으로 돌려 ms와 맞춘 개수를 표로 보여 주고, 고른 조합을 저장합니다. 마지막 캡처는 `data/ocr/last.png`에 남깁니다.
-  - Windows OCR은 [C++/WinRT 래퍼](../src/platform/win/WinOcr.cpp)로 작업 스레드(MTA)에서 부릅니다. C++/WinRT 헤더가 C++20 코루틴을 요구해서 `pts_winocr` 정적 라이브러리만 C++20으로 빌드하고 `windowsapp`을 링크합니다. 헤더가 Windows SDK에만 있어서 MSVC 빌드에서만 켜고(`PTS_WINOCR`), MinGW 빌드는 OCR 없이 안내만 합니다.
-- 참고한 도구: poe2tools 룬 오버레이(.NET 8 단일 exe)를 실행하지 않고 번들만 풀어 확인했습니다. 서드파티 OCR 라이브러리 없이 `Windows.Media.Ocr`(한/영/일 감지), `LevenshteinDistance`, poe.ninja + Poe2Scout를 씁니다. 그래서 Tesseract/Paddle은 넣지 않았습니다 (사용자 결정: Tesseract 제외).
-- README 사용 안내의 "화면을 캡처하지 않습니다"를 `{OCR}`을 누를 때만 한 장 캡처하고 외부로 보내지 않는다는 설명으로 바꿨습니다.
-- 테스트: `rewardOcrQuantityAndPrice`, `rewardOcrMatchesStaticNames`(OCR 오타, 형제 이름, 레벨 8/18, 구분선, 대략값), `ninjaOverviewParse`, `ocrConfigRoundTrip`, `runHotkeyMigration` v13 -> v14 사례 5가지. 실제 PoE2 데이터(신선본)로 스크린샷 문구 `1x Cadigan's Epiphany` 등과 한국어 보상 이름 16줄 매칭 확인. 합성 텍스트가 일괄 교환 id 로 잡히는지 `pts_cli`로 확인. Linux에서 빌드 및 `ctest` 6개 스위트 통과. `WinOcr.cpp`는 Windows SDK 26100 C++/WinRT 헤더 + MinGW GCC 13(C++20)으로, `WinPlatform.cpp`는 `PTS_WINOCR` 켬/끔 둘 다 MinGW로 문법 검사만 했습니다.
+  - 엔진 두 가지 (사용자 요청: 엔진 선택 + 속도/정확도 비교, Tesseract 제외):
+    - **Windows 내장**(기본, `ocr_engine: windows`): `Windows.Media.Ocr`. 언어 자동(한국어, 하나도 못 맞추면 영어로 한 번 더)/한국어/영어. 한국어는 Windows 한국어 "광학 문자 인식" 기능이 있어야 합니다.
+    - **PaddleOCR**(`ocr_engine: paddle`): PP-OCRv5 mobile det + 한국어 rec(영문·숫자도 읽음)을 ONNX Runtime 1.32.0으로 돌립니다([엔진](../src/ocr/PaddleOcr.cpp)). `onnxruntime.dll`은 배포 파일에 넣고 실행 중에 `QLibrary`로 불러옵니다(`ORT_API_MANUAL_INIT`, 링크 안 함). 모델(det 4.8MB + rec 13.4MB)은 처음 쓸 때 Hugging Face에서 커밋 고정 주소로 받아 크기와 sha256을 확인하고 `data/ocr/paddle`에 저장합니다([모델](../src/ocr/PaddleModels.cpp)). 받기 실패면 그 스캔만 Windows OCR로 읽고 다음 스캔 때 다시 받습니다. 인식 사전은 앱 리소스(`resources/paddle/korean_rec_dict.txt`, rec 모델 `inference.yml`의 `character_dict`)에 넣었습니다.
+  - 확대 1~3배(Windows: 엔진 최대 변 길이 안에서, Paddle: 2배까지), 전처리 원본/흑백 대비/흑백 반전. 결과 창 **OCR 비교**가 같은 캡처를 Windows 한/영 × 배율 × 전처리 18조합 + Paddle(모델이 있으면) 6조합으로 돌려 ms와 맞춘 개수를 표로 보여 주고, 고른 조합(엔진 포함)을 저장합니다. 설정에서 엔진을 바꾸면 배율/전처리는 그 엔진 기본값(Windows 2배 원본, Paddle 1배 원본)으로 돌아갑니다. 마지막 캡처는 `data/ocr/last.png`에 남깁니다.
+  - Windows OCR은 [C++/WinRT 래퍼](../src/platform/win/WinOcr.cpp)로 작업 스레드에서 부릅니다. C++/WinRT 헤더가 C++20 코루틴을 요구해서 `pts_winocr` 정적 라이브러리만 C++20으로 빌드하고 `windowsapp`, `ole32`를 링크합니다. 헤더가 Windows SDK에만 있어서 MSVC 빌드에서만 켜고(`PTS_WINOCR`), MinGW 빌드는 OCR 없이 안내만 합니다.
+  - Windows 러너에서 처음엔 두 번째 OCR 호출에서 죽었습니다(segfault). 호출마다 `init_apartment`/`uninit_apartment`로 COM을 다 내렸는데 C++/WinRT 활성화 팩토리 캐시는 남아서 해제된 팩토리를 썼습니다(`uninit_apartment`는 `clear_factory_cache`를 부르지 않음). `CoIncrementMTAUsage`로 프로세스 MTA를 끝까지 살려두고, 작업 스레드는 암시적 MTA로 부르게 고쳤습니다.
+  - Windows 한국어 OCR이 실제 화면에서 `1x`를 `1)(`로 자주 읽어서 수량 앞 표기에 `)(`, `)`, `(`도 받습니다. 룬 아이콘은 `囹변囹` 같은 한자 줄로 읽혀서, 못 맞춘 줄은 한글 음절·라틴 문자가 3자 이상이고 70% 이상인 줄만 보여 줍니다. `소멸`을 `소열`로 읽으면 음절 거리로는 `분열의 오브`와 동점이라 버려져서, 한글을 자모로 푼 거리도 같이 봅니다(둘 중 큰 값).
+- 참고한 도구: poe2tools 룬 오버레이(.NET 8 단일 exe)를 실행하지 않고 번들만 풀어 확인했습니다. 서드파티 OCR 라이브러리 없이 `Windows.Media.Ocr`(한/영/일 감지), `LevenshteinDistance`, poe.ninja + Poe2Scout를 씁니다. 수량 정규식에 `)(`가 들어 있는 것도 같은 문제 때문으로 보입니다.
+- README 사용 안내의 "화면을 캡처하지 않습니다"를 `{OCR}`을 누를 때만 한 장 캡처하고 외부로 보내지 않는다는 설명으로 바꿨습니다. 엔진 선택과 Paddle 모델 다운로드를 안내했습니다. [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md)에 ONNX Runtime(MIT, 배포 파일에 `onnxruntime-LICENSE.txt`, `onnxruntime-ThirdPartyNotices.txt` 동봉), PaddleOCR 모델/사전(Apache-2.0), poe.ninja를 적었습니다.
+- 배포: [빌드](../.github/workflows/build.yml)가 ONNX Runtime 1.32.0 win-x64 zip(sha256 고정)을 받아 헤더로 빌드(`PTS_ONNXRUNTIME_DIR`)하고 `onnxruntime.dll`(약 20MB, 압축 7MB)을 넣습니다.
+- 엔진 비교 도구 [`ocr_bench`](../tools/ocr_bench.cpp)(`PTS_BUILD_TOOLS`): 이미지 옆 `.txt`의 정답 id로 엔진 × 배율 × 전처리를 채점합니다. `--dump`로 읽은 글자만 JSON으로 남기고 `--replay`로 거래소 데이터가 있는 곳에서 채점합니다. `--fetch-paddle`은 앱과 같은 코드로 모델을 받습니다. Windows 결과는 테스트 브랜치(`ocr-bench`)의 GitHub Actions Windows 러너(Server, 한국어 OCR은 `Add-WindowsCapability`로 설치, 약 12분)에서 받았습니다. 실제 한국어 화면은 poe2tools 소개 페이지 스크린샷 2장 + 애니메이션 webp 프레임 6장(저장소에 안 올리고 러너가 원래 주소에서 받음), 합성은 Nanum 글꼴로 그린 36장입니다.
 
-**남은 확인.** MSVC CI 빌드(C++/WinRT, `windowsapp` 링크). Windows 실기에서 캡처·드래그·인식 속도·한국어 인식률, 고DPI(125%/150%)와 다중 모니터에서 영역 위치, 결과 창 바깥 클릭 닫힘. 인식이 틀리면 `data/ocr/last.png`와 로그의 `reward ocr` 줄로 원인을 봅니다. 수량이 다른 형식이면 `splitQuantity`를 고칩니다. 카카오 서버 리그는 poe.ninja에 없어서 시세가 비어 보일 수 있습니다.
+  | 엔진 (러너) | 실제 화면 8장, 정답 50 | 합성 36장, 정답 135 | 오답 |
+  |---|---|---|---|
+  | Windows 한국어 2배 원본 (기본) | 50 (수량까지 50), 88ms | 128, 45ms | 0 |
+  | Windows 한국어 3배 원본 | 50 (50), 114ms | 129 (125), 54ms | 0 |
+  | Windows 한국어 1배 원본 | 49 (49), 70ms | 121 (118), 41ms | 0 |
+  | PaddleOCR 1배 원본 | 50 (50), 230ms | 134 (134), 94ms | 0 |
+  | PaddleOCR 2배 원본 | 50 (50), 345ms | 135 (135), 144ms | 0 |
+  | PaddleOCR 3배 | 50, 352ms | 112, 221ms | 6~7 |
+  | Windows 영어 (한국어 화면) | 0 | 0 | 0 |
+
+  러너마다 CPU가 달라 Paddle 시간은 2배까지 차이 났습니다(다른 러너에서 실제 화면 446ms). 그래서 기본은 Windows 내장(빠르고 설치할 게 없음)으로 두고, Paddle은 한국어 OCR을 설치할 수 없거나 Windows가 자주 틀릴 때 고르게 했습니다.
+- 테스트: `rewardOcrQuantityAndPrice`(`3)(` 수량, `(20레벨)`은 수량 아님), `rewardOcrMatchesStaticNames`(OCR 오타, 형제 이름, 레벨 8/18, 구분선, 대략값, 아이콘 한자 줄 버림), `ninjaOverviewParse`, `ocrConfigRoundTrip`(엔진 포함), `runHotkeyMigration` v13 -> v14 사례 5가지. Linux에서 빌드 및 `ctest` 6개 스위트 통과. Windows 러너(MSVC)에서 앱 + 테스트 + `ocr_bench` 빌드, `ctest` 통과. Paddle 모델 받기(`--fetch-paddle`, sha256 일치)와 리소스 사전으로 인식 확인.
+
+**남은 확인.** Windows 실기에서 캡처·드래그·결과 창, 고DPI(125%/150%)와 다중 모니터에서 영역 위치, 결과 창 바깥 클릭 닫힘. 앱 안에서 Paddle 모델 받기와 첫 인식(러너에서는 `ocr_bench`로만 확인). 인식이 틀리면 `data/ocr/last.png`와 로그의 `reward ocr` 줄로 원인을 봅니다. 카카오 서버 리그는 poe.ninja에 없어서 시세가 비어 보일 수 있습니다.
 
 ### v0.0.79
 

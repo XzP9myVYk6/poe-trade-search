@@ -252,6 +252,14 @@ SettingsDialog::SettingsDialog(const Config& cfg, const GameDb* dbs, CheckedStor
     m_runAsAdmin->setVisible(false);
 #endif
     popup->addRow(m_runAsAdmin);
+    m_ocrEngine = new SettingsInput<QComboBox>(popup->parentWidget());
+    m_ocrEngine->addItem(QStringLiteral("Windows 내장 OCR"), QStringLiteral("windows"));
+    m_ocrEngine->addItem(QStringLiteral("PaddleOCR (처음 쓸 때 모델 약 18MB 받음)"), QStringLiteral("paddle"));
+    m_ocrEngine->setCurrentIndex(qMax(0, m_ocrEngine->findData(cfg.ocrEngine)));
+    m_ocrEngine->setToolTip(QStringLiteral("{OCR} 보상 목록 글자 인식 엔진입니다.\n"
+                                           "Windows 내장: 한국어 클라이언트는 Windows 언어 설정에서 한국어 \"광학 문자 인식\"이 필요합니다.\n"
+                                           "PaddleOCR: 프로그램 안에서 인식합니다. 결과 창의 \"OCR 비교\"로 두 엔진을 비교할 수 있습니다."));
+    popup->addRow(QStringLiteral("글자 인식 엔진:"), m_ocrEngine);
 
     m_appUpdate = new SettingsInput<QComboBox>(updates->parentWidget());
     m_appUpdate->addItem(QStringLiteral("새 버전 알림만"), QStringLiteral("notify"));
@@ -497,6 +505,13 @@ Config SettingsDialog::result() const
     c.closeOnOutsideClick = m_outsideClose->isChecked();
     c.clipboardWatch = m_clipWatch->isChecked();
     c.runAsAdmin = m_runAsAdmin->isChecked();
+    const QString ocrEngine = m_ocrEngine->currentData().toString();
+    if (ocrEngine != c.ocrEngine) {
+        // 엔진을 바꾸면 배율/전처리도 그 엔진 기본값으로 (비교 창에서 다시 고를 수 있음)
+        c.ocrEngine = ocrEngine;
+        c.ocrScale = ocrEngine == QStringLiteral("paddle") ? 1 : Config::defaults().ocrScale;
+        c.ocrPreprocess = 0;
+    }
     c.searchAutoDelay = c.autoPriceCheck ? qMax(c.searchAutoDelay, 1) : 0;
     c.autoCheckUnique = m_unique->isChecked();
     c.autoSelectPseudo = m_pseudo->isChecked();

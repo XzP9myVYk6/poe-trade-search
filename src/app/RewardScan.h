@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QRect>
 #include <functional>
+#include <memory>
 
 namespace pts {
 
@@ -15,6 +16,8 @@ struct Config;
 struct GameDb;
 class NinjaPrices;
 class OcrCompareDialog;
+class PaddleModels;
+class PaddleOcr;
 class RegionSelector;
 class RewardPopup;
 
@@ -40,6 +43,9 @@ public:
     void reselect();
     void compare(); // 마지막 캡처를 모든 OCR 조합으로
 
+    // PaddleOCR 엔진: 이 빌드에 들어 있고 런타임(onnxruntime) 파일이 있으면 true. 아니면 why 에 이유
+    static bool paddleAvailable(QString* why = nullptr);
+
 private:
     struct Shot {
         QImage image;  // 커서가 있는 화면 전체 (물리 픽셀)
@@ -52,6 +58,9 @@ private:
     void select(const Shot& shot);
     void scan(const Shot& shot, const QRect& imageRect);
     void recognize(int attempt);
+    enum class PaddleState { Off, Ready, Downloading };
+    // 설정이 paddle 이고 쓸 수 있으면 Ready. 모델이 없으면 내려받기 시작하고 Downloading (끝나면 다시 인식)
+    PaddleState paddleState();
     void onRecognized(const OcrTrial& trial, int attempt);
     void showResult();
     QString resolveLang(const QString& want) const; // 설치된 언어 태그, 없으면 빈 문자열
@@ -68,6 +77,10 @@ private:
     OcrTrial m_trial;
     QVector<RewardHit> m_hits;
     QStringList m_unmatched;
+    std::shared_ptr<PaddleOcr> m_paddle; // 작업 스레드도 같이 잡고 있음 (처음 쓸 때 불러옴)
+    PaddleModels* m_paddleModels = nullptr;
+    bool m_paddleWarned = false;
+    bool m_paddleFailedOnce = false; // 방금 모델 받기 실패 -> 이번 인식은 Windows OCR 로
 };
 
 } // namespace pts

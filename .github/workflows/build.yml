@@ -42,6 +42,17 @@ jobs:
         with:
           arch: x64
 
+      # PaddleOCR 엔진({OCR})용 ONNX Runtime: 헤더는 빌드에, onnxruntime.dll 은 배포 파일에. 모델은 앱이 처음 쓸 때 받음
+      # 올릴 땐 주소와 sha256 을 같이 바꾸고, ORT_API_VERSION 이 맞는지 확인 (src/ocr/PaddleOcr.cpp)
+      - name: ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL -o ort.zip https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-win-x64-1.32.0.zip
+          echo "aaa1d04fcf86bd31e84b90bc0cbde80e632bd0720dcc5d8ba05c4fe45c09d127  ort.zip" | sha256sum -c -
+          7z x -y -oext ort.zip > /dev/null
+          rm ort.zip
+
       - name: Version
         id: ver
         shell: bash
@@ -65,6 +76,7 @@ jobs:
           "-DPTS_VERSION_OVERRIDE=${{ steps.ver.outputs.version }}"
           "-DPTS_RELEASE_BUILD=${{ steps.ver.outputs.release }}"
           "-DPTS_UPDATE_REPO=${{ github.repository }}"
+          "-DPTS_ONNXRUNTIME_DIR=$(cygpath -m "$PWD/ext/onnxruntime-win-x64-1.32.0")"
 
       - name: Build
         run: cmake --build build
@@ -93,6 +105,11 @@ jobs:
           if ($crt) { Copy-Item "$($crt.FullName)\*.dll" $out/ }
           Copy-Item LICENSE, README.md, THIRD_PARTY_NOTICES.md $out/
           Copy-Item packaging/licenses/LGPL-3.0.txt $out/
+          # PaddleOCR 엔진 런타임 (MIT)
+          $ort = "ext/onnxruntime-win-x64-1.32.0"
+          Copy-Item "$ort/lib/onnxruntime.dll" $out/
+          Copy-Item "$ort/LICENSE" "$out/onnxruntime-LICENSE.txt"
+          Copy-Item "$ort/ThirdPartyNotices.txt" "$out/onnxruntime-ThirdPartyNotices.txt"
           $zip = "PoeTradeSearch-win64-${{ steps.ver.outputs.tag }}.zip"
           Compress-Archive -Path "$out/*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()

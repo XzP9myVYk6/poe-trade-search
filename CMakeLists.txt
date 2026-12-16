@@ -89,7 +89,7 @@ endif()
 # ---- OCR 공통 (이미지 손질) + 선택: PaddleOCR (ONNX Runtime). PTS_ONNXRUNTIME_DIR = 압축 푼 onnxruntime 배포본
 # (include/onnxruntime_cxx_api.h). 런타임 라이브러리는 실행 중에 직접 불러오므로 링크하지 않음
 set(PTS_ONNXRUNTIME_DIR "" CACHE PATH "onnxruntime 배포본 폴더 (PaddleOCR 엔진, 비우면 빼고 빌드)")
-add_library(pts_ocr STATIC src/ocr/OcrPrep.h src/ocr/OcrPrep.cpp)
+add_library(pts_ocr STATIC src/ocr/OcrPrep.h src/ocr/OcrPrep.cpp src/ocr/PaddleModels.h src/ocr/PaddleModels.cpp)
 target_link_libraries(pts_ocr PUBLIC pts_core Qt6::Gui)
 if(PTS_ONNXRUNTIME_DIR AND EXISTS "${PTS_ONNXRUNTIME_DIR}/include/onnxruntime_cxx_api.h")
     target_sources(pts_ocr PRIVATE src/ocr/PaddleOcr.h src/ocr/PaddleOcr.cpp)

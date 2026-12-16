@@ -13,7 +13,8 @@ namespace pts {
 
 // PaddleOCR PP-OCRv5 (줄 찾기 det + 한국어 인식 rec) 를 ONNX Runtime 으로 돌림.
 // 런타임 라이브러리(onnxruntime.dll / libonnxruntime.so)는 처음 쓸 때 직접 불러옴 -> 없으면 이 엔진만 못 씀.
-// 모델 폴더: det.onnx, rec.onnx, rec_dict.txt (PaddlePaddle/PP-OCRv5_mobile_det_onnx, korean_PP-OCRv5_mobile_rec_onnx)
+// 모델 폴더: det.onnx, rec.onnx (PaddlePaddle/PP-OCRv5_mobile_det_onnx, korean_PP-OCRv5_mobile_rec_onnx),
+// rec_dict.txt 는 선택 (없으면 앱 리소스 사전)
 class PaddleOcr {
 public:
     struct Timing {

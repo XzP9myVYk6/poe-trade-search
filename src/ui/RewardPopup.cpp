@@ -33,13 +33,15 @@ QLabel* label(const QString& text, QWidget* parent, const QString& css = {})
     return l;
 }
 
-QString langName(const QString& lang)
+QString engineName(const OcrTrial& t)
 {
-    if (lang == QStringLiteral("ko"))
-        return QStringLiteral("한국어");
-    if (lang == QStringLiteral("en"))
-        return QStringLiteral("영어");
-    return QStringLiteral("자동");
+    if (t.engine == QStringLiteral("paddle"))
+        return QStringLiteral("PaddleOCR");
+    if (t.lang == QStringLiteral("ko"))
+        return QStringLiteral("Windows 한국어");
+    if (t.lang == QStringLiteral("en"))
+        return QStringLiteral("Windows 영어");
+    return QStringLiteral("Windows");
 }
 
 } // namespace
@@ -260,7 +262,7 @@ OcrCompareDialog::OcrCompareDialog(QWidget* parent) : QDialog(parent)
     m_status->setWordWrap(true);
     v->addWidget(m_status);
     m_table = new QTableWidget(0, 6, this);
-    m_table->setHorizontalHeaderLabels({QStringLiteral("언어"), QStringLiteral("배율"), QStringLiteral("전처리"),
+    m_table->setHorizontalHeaderLabels({QStringLiteral("엔진"), QStringLiteral("배율"), QStringLiteral("전처리"),
                                         QStringLiteral("ms"), QStringLiteral("맞춤"), QStringLiteral("결과 (못 맞춘 줄은 [ ])")});
     m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -278,7 +280,7 @@ OcrCompareDialog::OcrCompareDialog(QWidget* parent) : QDialog(parent)
         if (row < 0 || row >= m_entries.size())
             return;
         const OcrTrial& t = m_entries[row].trial;
-        emit applyRequested(t.lang, t.scale, t.preprocess);
+        emit applyRequested(t.engine, t.lang, t.scale, t.preprocess);
         accept();
     });
     connect(m_table, &QTableWidget::cellDoubleClicked, apply, &QPushButton::click);
@@ -304,7 +306,9 @@ void OcrCompareDialog::setEntries(const QVector<Entry>& entries)
         for (const QString& u : e.unmatched)
             parts << QStringLiteral("[%1]").arg(u);
         const QString result = t.ok ? parts.join(QStringLiteral(", ")) : QStringLiteral("실패: %1").arg(t.error);
-        const QStringList cells{langName(t.lang) + (t.usedLang.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(t.usedLang)),
+        const QStringList cells{engineName(t) + (t.usedLang.isEmpty() || t.engine == QStringLiteral("paddle")
+                                                     ? QString()
+                                                     : QStringLiteral(" (%1)").arg(t.usedLang)),
                                 QStringLiteral("%1x").arg(t.scale), reward::preprocessName(t.preprocess),
                                 t.ok ? QString::number(qRound(t.ms)) : QStringLiteral("-"),
                                 QString::number(e.hits.size()), result};
