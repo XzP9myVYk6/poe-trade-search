@@ -30,15 +30,6 @@ jobs:
         with:
           arch: x64
 
-      # 한국어 OCR 은 기본으로 없음. 실패해도 영어/Paddle 결과는 받게 계속 진행
-      - name: Korean OCR language
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Get-WindowsCapability -Online | Where-Object Name -like 'Language.OCR*' | Format-Table Name, State -AutoSize
-          Add-WindowsCapability -Online -Name 'Language.OCR~~~ko-KR~0.0.1.0'
-          Get-WindowsCapability -Online | Where-Object { $_.Name -like 'Language.OCR*' -and $_.State -eq 'Installed' } | Format-Table Name -AutoSize
-
       - name: onnxruntime + PaddleOCR models
         shell: bash
         run: |
@@ -77,15 +68,36 @@ jobs:
         continue-on-error: true
         run: ctest --test-dir build --output-on-failure
 
-      - name: Bench
+      # 1) 영어 Windows OCR + Paddle (한국어 OCR 설치 전에 먼저 받아둠)
+      - name: Bench (windows-en + paddle)
         shell: bash
         run: |
           set -euo pipefail
           cp ext/onnxruntime-win-x64-1.32.0/lib/onnxruntime*.dll build/
           mkdir -p out
-          ./build/ocr_bench.exe --windows \
+          ./build/ocr_bench.exe --windows --winlangs en \
             --paddle "$(cygpath -m "$PWD/build/onnxruntime.dll")" "$(cygpath -m "$PWD/ext/pm")" \
-            --dump out/dump.json bench/synth/*.png bench/real/*.png | tee out/log.txt
+            --dump out/dump_en_paddle.json bench/synth/*.png bench/real/*.png | tee out/log_en_paddle.txt
+
+      # 2) 한국어 OCR 은 기본으로 없음 (Windows Update 에서 받음, 오래 걸릴 수 있음)
+      - name: Korean OCR language
+        id: ko
+        continue-on-error: true
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          Get-Date -Format o
+          Add-WindowsCapability -Online -Name 'Language.OCR~~~ko-KR~0.0.1.0' | Format-List
+          Get-Date -Format o
+          Get-WindowsCapability -Online -Name 'Language.OCR~~~ko-KR~0.0.1.0' | Format-List Name, State
+
+      - name: Bench (windows-ko)
+        if: steps.ko.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build/ocr_bench.exe --windows --winlangs ko \
+            --dump out/dump_ko.json bench/synth/*.png bench/real/*.png | tee out/log_ko.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

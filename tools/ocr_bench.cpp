@@ -2,7 +2,7 @@
 // OCR 엔진 비교 (보상 목록 {OCR} 용). 이미지마다 엔진 x 언어 x 배율 x 전처리로 읽고, 정답 아이템을 몇 개 맞췄는지와 시간을 냄.
 //
 //   ocr_bench [--data <데이터 폴더>] [--paddle <onnxruntime 라이브러리> <모델 폴더>] [--windows]
-//             [--scales 1,2,3] [--preps 0,1,2] [--verbose] [--dump <out.json>] <image.png>...
+//             [--winlangs ko,en] [--scales 1,2,3] [--preps 0,1,2] [--verbose] [--dump <out.json>] <image.png>...
 //   ocr_bench --data <데이터 폴더> --replay <dump.json> [--verbose] <image.png>...
 //
 // 이미지 옆 <image.png>.txt: 첫 줄 "region x y w h" (선택, 없으면 전체), 나머지 줄 = 정답 static id (한 줄에 하나, "id x2" 처럼 수량 가능)
@@ -129,6 +129,7 @@ int main(int argc, char** argv)
     QString ortLib, modelDir;
     bool useWindows = false, verbose = false;
     QList<int> scales{1, 2, 3}, preps{0, 1, 2};
+    QStringList winLangs{QStringLiteral("ko"), QStringLiteral("en")};
     QStringList images;
     const QStringList args = app.arguments();
     auto ints = [](const QString& s) {
@@ -249,7 +250,7 @@ int main(int argc, char** argv)
             for (const std::wstring& l : winocr::languages())
                 langs << QString::fromStdWString(l);
             out() << "windows ocr languages: " << langs.join(QStringLiteral(", ")) << "\n";
-            for (const QString& want : {QStringLiteral("ko"), QStringLiteral("en")}) {
+            for (const QString& want : winLangs) {
                 QString tag;
                 for (const QString& l : langs)
                     if (l.toLower() == want || l.toLower().startsWith(want + QLatin1Char('-')))
@@ -272,6 +273,7 @@ int main(int argc, char** argv)
         }
     #endif
         Q_UNUSED(useWindows);
+    Q_UNUSED(winLangs);
         if (engines.isEmpty()) {
             out() << "no engine (빌드에 PTS_PADDLE / PTS_WINOCR 가 없거나 불러오기 실패)\n";
             return 1;
