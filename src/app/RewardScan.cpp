@@ -107,6 +107,12 @@ void runInThread(QObject* context, Work work, Done done)
     thread->start();
 }
 
+QString installHelp()
+{
+    return QStringLiteral("Windows 설정 > 시간 및 언어 > 언어 및 지역 > 한국어 > 언어 옵션에서 \"광학 문자 인식\"을 설치하거나 "
+                          "PaddleOCR 로 바꾸세요.");
+}
+
 QStringList lineTexts(const QVector<OcrLine>& lines)
 {
     QStringList out;
@@ -125,6 +131,7 @@ RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::m
     });
     connect(m_popup, &RewardPopup::reselectRequested, this, &RewardScan::reselect);
     connect(m_popup, &RewardPopup::compareRequested, this, &RewardScan::compare);
+    connect(m_popup, &RewardPopup::usePaddleRequested, this, &RewardScan::usePaddle);
     if (m_d.ninja)
         connect(m_d.ninja, &NinjaPrices::updated, this, [this] {
             if (m_popup->isVisible())
@@ -134,17 +141,62 @@ RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::m
     m_paddle = std::make_shared<PaddleOcr>();
 #endif
     m_paddleModels = new PaddleModels(m_d.dataDir + QStringLiteral("/ocr/paddle"), this);
+    connect(m_paddleModels, &PaddleModels::progress, this, [this](qint64 got, qint64 total) {
+        const qint64 mb = got / 1000000;
+        if (mb == m_shownProgressMb || !m_popup->isVisible())
+            return;
+        m_shownProgressMb = mb;
+        m_popup->updateView([&] {
+            RewardPopup::View view;
+            view.title = QStringLiteral("보상 시세 · poe.ninja");
+            view.notice = QStringLiteral("PaddleOCR 모델을 처음 한 번 받는 중입니다… %1 / %2MB\n끝나면 바로 인식합니다.")
+                              .arg(QString::number(got / 1e6, 'f', 1))
+                              .arg(qRound(total / 1e6));
+            view.status = league();
+            return view;
+        }());
+    });
     connect(m_paddleModels, &PaddleModels::finished, this, [this](bool ok, const QString& error) {
-        if (ok) {
-            m_d.notify(QStringLiteral("PaddleOCR 모델을 받았습니다."));
-        } else {
+        m_notice.clear();
+        m_offerPaddle = false;
+        m_koMissing = false;
+        if (!ok) {
             qWarning().noquote() << "paddle models:" << error;
             m_paddleFailedOnce = true;
-            m_d.notify(error + QStringLiteral(" 이번에는 Windows OCR 로 인식합니다."));
+            addNotice(error + QStringLiteral(" 이번에는 Windows OCR 로 읽었습니다 (다음 스캔 때 다시 받습니다)."));
         }
         if (!m_crop.isNull() && !m_busy)
             recognize(0);
     });
+}
+
+void RewardScan::addNotice(const QString& notice)
+{
+    if (!m_notice.contains(notice))
+        m_notice += (m_notice.isEmpty() ? QString() : QStringLiteral("\n")) + notice;
+}
+
+void RewardScan::showNotice(const QString& notice)
+{
+    addNotice(notice);
+    m_trial = OcrTrial{};
+    m_hits.clear();
+    m_unmatched.clear();
+    showResult();
+}
+
+void RewardScan::usePaddle()
+{
+    m_d.cfg->ocrEngine = kPaddle;
+    m_d.cfg->ocrScale = 1; // Paddle 기본 (비교 창에서 다시 고를 수 있음)
+    m_d.cfg->ocrPreprocess = 0;
+    if (m_d.saveConfig)
+        m_d.saveConfig();
+    m_notice.clear();
+    m_offerPaddle = false;
+    m_koMissing = false;
+    if (!m_crop.isNull() && !m_busy)
+        recognize(0);
 }
 
 bool RewardScan::paddleAvailable(QString* why)
@@ -168,10 +220,7 @@ RewardScan::PaddleState RewardScan::paddleState()
         return PaddleState::Off;
     QString why;
     if (!paddleAvailable(&why)) {
-        if (!m_paddleWarned) {
-            m_paddleWarned = true;
-            m_d.notify(why + QStringLiteral(" Windows OCR 로 인식합니다."));
-        }
+        addNotice(why + QStringLiteral(" Windows OCR 로 읽었습니다."));
         return PaddleState::Off;
     }
     if (m_paddleModels->ready())
@@ -181,10 +230,12 @@ RewardScan::PaddleState RewardScan::paddleState()
         return PaddleState::Off;
     }
     if (!m_paddleModels->isDownloading()) {
-        m_d.notify(QStringLiteral("PaddleOCR 모델을 처음 한 번 내려받습니다 (약 %1MB). 끝나면 바로 인식합니다.")
-                       .arg(qRound(PaddleModels::totalBytes() / 1e6)));
+        m_shownProgressMb = -1;
         m_paddleModels->download();
     }
+    showNotice(QStringLiteral("PaddleOCR 모델을 처음 한 번 받는 중입니다 (약 %1MB).\n끝나면 바로 인식합니다.")
+                   .arg(qRound(PaddleModels::totalBytes() / 1e6)));
+    m_notice.clear(); // 받는 중 안내는 이번 화면에만
     return PaddleState::Downloading;
 }
 
@@ -297,6 +348,9 @@ void RewardScan::scan(const Shot& shot, const QRect& r)
     const QString dir = m_d.dataDir + QStringLiteral("/ocr");
     if (QDir().mkpath(dir))
         m_crop.save(dir + QStringLiteral("/last.png"));
+    m_notice.clear();
+    m_offerPaddle = false;
+    m_koMissing = false;
     recognize(0);
 }
 
@@ -325,25 +379,20 @@ void RewardScan::recognize(int attempt)
     QString want = mode == QStringLiteral("auto") ? (attempt == 0 ? QStringLiteral("ko") : QStringLiteral("en")) : mode;
     QString tag = resolveLang(want);
     if (tag.isEmpty() && mode == QStringLiteral("auto") && attempt == 0) {
-        static bool warned = false;
-        if (!warned && !resolveLang(QStringLiteral("en")).isEmpty()) {
-            warned = true;
-            m_d.notify(QStringLiteral("한국어 OCR 이 설치돼 있지 않아 영어로 인식합니다. Windows 설정 > 시간 및 언어 > 언어 및 지역 > "
-                                      "한국어 > 언어 옵션에서 \"광학 문자 인식\"을 설치하거나, 설정에서 글자 인식 엔진을 "
-                                      "PaddleOCR 로 바꾸면 한국어 클라이언트도 읽습니다."));
-        }
+        // 한국어 OCR 이 없으면 영어로라도 읽음. 하나도 못 맞추면 결과 창에 이유를 같이 보여 줌 (onRecognized)
+        m_koMissing = true;
         attempt = 1;
         want = QStringLiteral("en");
         tag = resolveLang(want);
     }
     if (tag.isEmpty()) {
         const QStringList installed = platform::ocrLanguages();
-        m_d.notify(installed.isEmpty()
-                       ? QStringLiteral("설치된 OCR 언어가 없습니다. Windows 설정 > 시간 및 언어 > 언어 및 지역에서 "
-                                        "한국어/영어 언어 옵션의 \"광학 문자 인식\"을 설치하거나, 설정에서 글자 인식 엔진을 "
-                                        "PaddleOCR 로 바꿔 주세요.")
-                       : QStringLiteral("%1 OCR 언어가 없습니다 (설치됨: %2).")
-                             .arg(want, installed.join(QStringLiteral(", "))));
+        m_offerPaddle = paddleAvailable();
+        showNotice(installed.isEmpty() ? QStringLiteral("Windows 에 설치된 OCR 언어가 없습니다. ") + installHelp()
+                                       : QStringLiteral("Windows %1 OCR 이 없습니다 (설치됨: %2). ")
+                                                 .arg(want == QStringLiteral("ko") ? QStringLiteral("한국어") : QStringLiteral("영어"),
+                                                      installed.join(QStringLiteral(", ")))
+                                             + installHelp());
         return;
     }
     m_busy = true;
@@ -357,8 +406,9 @@ void RewardScan::onRecognized(const OcrTrial& t, int attempt)
 {
     m_busy = false;
     if (!t.ok) {
-        qWarning().noquote() << "reward ocr failed:" << t.error;
-        m_d.notify(QStringLiteral("글자 인식 실패: %1").arg(t.error));
+        qWarning().noquote() << "reward ocr failed:" << t.engine << t.error;
+        showNotice(QStringLiteral("글자 인식 실패 (%1): %2")
+                       .arg(t.engine == kPaddle ? QStringLiteral("PaddleOCR") : QStringLiteral("Windows OCR"), t.error));
         return;
     }
     const GameDb* db = m_d.db ? m_d.db() : nullptr;
@@ -371,6 +421,11 @@ void RewardScan::onRecognized(const OcrTrial& t, int attempt)
         && !t.usedLang.toLower().startsWith(QStringLiteral("en")) && !resolveLang(QStringLiteral("en")).isEmpty()) {
         recognize(1);
         return;
+    }
+    // 한국어 OCR 이 없어 영어로 읽었는데 하나도 못 맞춤 -> 한국어 클라이언트일 것 (알림은 게임 중에 안 보일 수 있어 창에)
+    if (m_koMissing && hits.isEmpty()) {
+        addNotice(QStringLiteral("Windows 한국어 OCR 이 없어 영어로 읽었습니다. 한국어 클라이언트라면 ") + installHelp());
+        m_offerPaddle = paddleAvailable();
     }
     m_trial = t;
     m_hits = hits;
@@ -401,7 +456,9 @@ void RewardScan::showResult()
     view.loading = m_d.ninja && m_d.ninja->isLoading(lg, types);
     view.exaltedPerDivine = m_d.ninja ? m_d.ninja->exaltedPerDivine(lg) : 0;
     view.title = QStringLiteral("보상 시세 · poe.ninja");
-    view.status = QStringLiteral("%1 · OCR %2 %3ms").arg(lg, m_trial.usedLang).arg(qRound(m_trial.ms));
+    view.status = m_trial.usedLang.isEmpty() ? lg : QStringLiteral("%1 · OCR %2 %3ms").arg(lg, m_trial.usedLang).arg(qRound(m_trial.ms));
+    view.notice = m_notice;
+    view.offerPaddle = m_offerPaddle && m_d.cfg->ocrEngine != kPaddle;
     if (m_popup->isVisible())
         m_popup->updateView(view);
     else

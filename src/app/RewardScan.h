@@ -63,6 +63,9 @@ private:
     PaddleState paddleState();
     void onRecognized(const OcrTrial& trial, int attempt);
     void showResult();
+    void showNotice(const QString& notice); // 인식 결과 없이 이유만 결과 창에 (새 스캔 결과는 비움)
+    void addNotice(const QString& notice);  // 이번 스캔 결과 창에 같이 보일 안내
+    void usePaddle();                       // 결과 창 버튼: 엔진을 PaddleOCR 로 바꾸고 다시 인식
     QString resolveLang(const QString& want) const; // 설치된 언어 태그, 없으면 빈 문자열
     QString league() const;
 
@@ -79,7 +82,10 @@ private:
     QStringList m_unmatched;
     std::shared_ptr<PaddleOcr> m_paddle; // 작업 스레드도 같이 잡고 있음 (처음 쓸 때 불러옴)
     PaddleModels* m_paddleModels = nullptr;
-    bool m_paddleWarned = false;
+    QString m_notice;          // 이번 스캔 안내 (한국어 OCR 없음, 모델 받는 중 ...)
+    bool m_offerPaddle = false; // 안내 옆에 "PaddleOCR 로 바꾸기"
+    bool m_koMissing = false;   // 이번 스캔: 한국어 OCR 이 없어 영어로 읽음
+    qint64 m_shownProgressMb = -1;
     bool m_paddleFailedOnce = false; // 방금 모델 받기 실패 -> 이번 인식은 Windows OCR 로
 };
 

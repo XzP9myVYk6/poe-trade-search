@@ -29,6 +29,8 @@ public:
         bool loading = false; // 시세 받는 중
         QString title;
         QString status; // OCR 언어/시간 등
+        QString notice;           // 못 읽은 이유나 할 일 (결과 위에 강조)
+        bool offerPaddle = false; // notice 옆에 "PaddleOCR 로 바꾸기" 버튼
     };
 
     explicit RewardPopup(QWidget* parent = nullptr);
@@ -40,6 +42,7 @@ signals:
     void searchRequested(const pts::RewardHit& hit);
     void reselectRequested();
     void compareRequested();
+    void usePaddleRequested();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;

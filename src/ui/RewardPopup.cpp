@@ -123,7 +123,26 @@ void RewardPopup::rebuild(const View& view)
         }
     }
 
-    if (view.rows.isEmpty()) {
+    if (!view.notice.isEmpty()) {
+        auto* notice = label(view.notice, m_content, QStringLiteral("color:#e08060;"));
+        notice->setWordWrap(true);
+        // 창 크기(adjustSize)는 줄바꿈 높이를 못 따라가서 너비를 고정하고 높이를 미리 잡음
+        notice->ensurePolished();
+        notice->setFixedWidth(340);
+        notice->setMinimumHeight(notice->heightForWidth(340));
+        v->addWidget(notice);
+        if (view.offerPaddle) {
+            auto* row = new QHBoxLayout;
+            auto* paddle = new QToolButton(m_content);
+            paddle->setText(QStringLiteral("PaddleOCR 로 바꾸기"));
+            paddle->setToolTip(QStringLiteral("Windows 언어 설치 없이 프로그램 안에서 읽습니다. 처음 한 번 모델(약 18MB)을 받습니다.\n"
+                                              "설정 > 글자 인식 엔진에서 다시 바꿀 수 있습니다."));
+            connect(paddle, &QToolButton::clicked, this, &RewardPopup::usePaddleRequested);
+            row->addWidget(paddle);
+            row->addStretch();
+            v->addLayout(row);
+        }
+    } else if (view.rows.isEmpty()) {
         v->addWidget(label(QStringLiteral("목록에서 아는 아이템 이름을 못 찾았습니다."), m_content,
                            QStringLiteral("color:#e08060;")));
     }
@@ -192,7 +211,7 @@ void RewardPopup::rebuild(const View& view)
     foot->addWidget(reselect);
     auto* compare = new QToolButton(m_content);
     compare->setText(QStringLiteral("OCR 비교"));
-    compare->setToolTip(QStringLiteral("같은 캡처를 언어·배율·전처리 조합마다 인식해서 속도와 결과를 비교합니다."));
+    compare->setToolTip(QStringLiteral("같은 캡처를 엔진·언어·배율·전처리 조합마다 인식해서 속도와 결과를 비교합니다."));
     connect(compare, &QToolButton::clicked, this, [this] {
         hide();
         emit compareRequested();
