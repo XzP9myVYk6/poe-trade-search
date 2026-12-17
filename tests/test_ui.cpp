@@ -2119,7 +2119,7 @@ private slots:
 
     void rewardOcrUiAndModels()
     {
-        // 1) 비활성 창 툴팁 허용 + 모델 다운로드 중(busy=true) "영역 다시" / "OCR 비교" 비활성화
+        // 1) 비활성 창 툴팁 허용 + 모델 다운로드 중(busy=true) "영역 재지정" / "OCR 비교" 비활성화
         RewardPopup popup;
         QVERIFY(popup.testAttribute(Qt::WA_AlwaysShowToolTips));
         RewardPopup::View view;
@@ -2134,7 +2134,7 @@ private slots:
             }
             return nullptr;
         };
-        QToolButton* reselect = findBtn(QStringLiteral("영역 다시"));
+        QToolButton* reselect = findBtn(QStringLiteral("영역 재지정"));
         QToolButton* compare = findBtn(QStringLiteral("OCR 비교"));
         QVERIFY(reselect != nullptr && compare != nullptr);
         QVERIFY(!reselect->isEnabled());
@@ -2171,7 +2171,7 @@ private slots:
         popup.updateView(view);
         QCoreApplication::processEvents();
 
-        reselect = findBtn(QStringLiteral("영역 다시"));
+        reselect = findBtn(QStringLiteral("영역 재지정"));
         compare = findBtn(QStringLiteral("OCR 비교"));
         QVERIFY(reselect && reselect->isEnabled());
         QVERIFY(compare && compare->isEnabled());

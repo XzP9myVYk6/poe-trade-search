@@ -5,14 +5,17 @@
 
 #include <QCursor>
 #include <QDialogButtonBox>
-#include <QGridLayout>
+#include <QFont>
+#include <QFontMetrics>
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QScreen>
+#include <QStyle>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -23,7 +26,35 @@ namespace pts {
 namespace {
 
 const QString kGold = QStringLiteral("#e0b050");
+const QString kGoldSoft = QStringLiteral("#c89e48");
+const QString kText = QStringLiteral("#e4e0d8");
+const QString kSubText = QStringLiteral("#9a9186");
+const QString kMuted = QStringLiteral("#7e776e");
 const QString kWarn = QStringLiteral("#e09050");
+const QString kErr = QStringLiteral("#e08060");
+const QString kDivider = QStringLiteral("#2c2620");
+
+constexpr int kPopupMinWidth = 300;
+constexpr int kMaxNameHintWidth = 216;
+constexpr int kMaxStatusHintWidth = 340;
+constexpr int kWrapContentWidth = 344;
+
+QFont sizedFont(const QFont& base, qreal deltaPt, bool bold = false, bool tabular = false)
+{
+    QFont f = base;
+    const qreal pt = f.pointSizeF();
+    if (pt > 0 && deltaPt != 0)
+        f.setPointSizeF(std::max<qreal>(7.5, pt + deltaPt));
+    if (bold)
+        f.setBold(true);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+    if (tabular)
+        f.setFeature(QFont::Tag("tnum"), 1);
+#else
+    Q_UNUSED(tabular);
+#endif
+    return f;
+}
 
 QLabel* label(const QString& text, QWidget* parent, const QString& css = {})
 {
@@ -32,6 +63,63 @@ QLabel* label(const QString& text, QWidget* parent, const QString& css = {})
     if (!css.isEmpty())
         l->setStyleSheet(css);
     return l;
+}
+
+class ElidedLabel : public QLabel {
+public:
+    explicit ElidedLabel(const QString& text, int maxHintWidth, QWidget* parent = nullptr)
+        : QLabel(text, parent), m_maxHintWidth(maxHintWidth)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setWordWrap(false);
+    }
+
+    QSize sizeHint() const override
+    {
+        QSize s = QLabel::sizeHint();
+        if (m_maxHintWidth > 0 && s.width() > m_maxHintWidth)
+            s.setWidth(m_maxHintWidth);
+        return s;
+    }
+
+    QSize minimumSizeHint() const override
+    {
+        QSize s = QLabel::minimumSizeHint();
+        s.setWidth(std::min(s.width(), 48));
+        return s;
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QRect cr = contentsRect();
+        const QString elided = fontMetrics().elidedText(text(), Qt::ElideRight, cr.width());
+        style()->drawItemText(&p, cr, alignment(), palette(), isEnabled(), elided, foregroundRole());
+    }
+
+private:
+    int m_maxHintWidth = 0;
+};
+
+QFrame* divider(QWidget* parent)
+{
+    auto* line = new QFrame(parent);
+    line->setFixedHeight(1);
+    line->setStyleSheet(QStringLiteral("background:%1; border:none;").arg(kDivider));
+    return line;
+}
+
+// adjustSize() 는 wordWrap QLabel 높이를 놓칠 수 있어, 줄바꿈이 필요할 때만 폭과 높이를 미리 잡음
+void configureWrappedWidth(QLabel* lbl, int maxWidth)
+{
+    lbl->setWordWrap(true);
+    lbl->ensurePolished();
+    const int natural = lbl->fontMetrics().horizontalAdvance(lbl->text()) + 4;
+    if (lbl->text().contains(QLatin1Char('\n')) || natural > maxWidth) {
+        lbl->setFixedWidth(maxWidth);
+        lbl->setMinimumHeight(lbl->heightForWidth(maxWidth));
+    }
 }
 
 QString engineName(const OcrTrial& t)
@@ -53,17 +141,27 @@ RewardPopup::RewardPopup(QWidget* parent)
     setObjectName(QStringLiteral("rewardPopup"));
     setAttribute(Qt::WA_ShowWithoutActivating);
     setAttribute(Qt::WA_AlwaysShowToolTips);
+    setMinimumWidth(kPopupMinWidth);
     setStyleSheet(QStringLiteral(
-        "QFrame#rewardPopup{background:#1a1816; border:1px solid #5a4a30; border-radius:4px;}"
-        "QLabel{color:#ddd; background:transparent;}"
-        "QFrame[rewardRow=\"true\"]{background:transparent; border-radius:3px;}"
-        "QFrame[rewardRow=\"true\"]:hover{background:#2c2722;}"
-        "QToolButton{color:#bbb; background:#26221e; border:1px solid #3a342c; border-radius:3px; padding:2px 6px;}"
-        "QToolButton:hover{color:#fff; border-color:#7a6440;}"
-        "QToolButton:disabled{color:#666; border-color:#2a2620;}"));
+        "QFrame#rewardPopup{background:#181614; border:1px solid #5a4a30; border-radius:6px;}"
+        "QLabel{color:#e4e0d8; background:transparent;}"
+        "QFrame#rewardNotice{background:rgba(224,128,96,0.10); border:1px solid rgba(224,128,96,0.34); border-radius:4px;}"
+        "QFrame#rewardNotice[noticeInfo=\"true\"]{background:rgba(224,176,80,0.09); border:1px solid rgba(224,176,80,0.34);}"
+        "QFrame[rewardRow=\"true\"]{background:transparent; border:1px solid transparent; border-radius:4px;}"
+        "QFrame[rewardRow=\"true\"]:hover{background:#29241e; border-color:#3d352a;}"
+        "QFrame[rewardRow=\"true\"][rewardBest=\"true\"]{background:rgba(224,176,80,0.08); border-color:rgba(224,176,80,0.22);}"
+        "QFrame[rewardRow=\"true\"][rewardBest=\"true\"]:hover{background:rgba(224,176,80,0.15); border-color:rgba(224,176,80,0.42);}"
+        "QFrame#rewardDupBox{background:#201d19; border:1px solid #2d2720; border-radius:4px;}"
+        "QToolButton{color:#cbc4b8; background:#25211d; border:1px solid #3d362d; border-radius:4px; padding:3px 9px;}"
+        "QToolButton:hover{color:#f5f0e6; background:#2f2a24; border-color:#7a6440;}"
+        "QToolButton:disabled{color:#5e5850; background:#1e1b18; border-color:#2b2722;}"
+        "QToolButton#rewardCloseBtn{color:#8a8278; background:transparent; border:none; border-radius:4px; padding:0px;}"
+        "QToolButton#rewardCloseBtn:hover{color:#f5f0e6; background:#2c2721;}"
+        "QToolButton#rewardPaddleBtn{color:#f0c870; background:#2c2419; border:1px solid #8a6c3a; padding:3px 10px;}"
+        "QToolButton#rewardPaddleBtn:hover{color:#fff0c8; background:#382e20; border-color:#b8904e;}"));
     auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(8, 6, 8, 6);
-    outer->setSpacing(4);
+    outer->setContentsMargins(12, 10, 12, 10);
+    outer->setSpacing(0);
     m_body = outer;
     m_clickTimer.setInterval(40);
     connect(&m_clickTimer, &QTimer::timeout, this, &RewardPopup::checkOutsideClick);
@@ -101,18 +199,51 @@ void RewardPopup::rebuild(const View& view)
     m_content = new QWidget(this);
     auto* v = new QVBoxLayout(m_content);
     v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(3);
+    v->setSpacing(0);
     m_hits.clear();
 
+    const QFont baseFont = font();
+    const QFont titleFont = sizedFont(baseFont, 0.5, true);
+    const QFont metaFont = sizedFont(baseFont, -1.0);
+    const QFont rowFont = sizedFont(baseFont, 0.0, false);
+    const QFont rowBoldFont = sizedFont(baseFont, 0.0, true);
+    const QFont numFont = sizedFont(baseFont, 0.0, false, true);
+    const QFont numBoldFont = sizedFont(baseFont, 0.0, true, true);
+    const QFont unitFont = sizedFont(baseFont, -0.5, false, true);
+    const QFont badgeFont = sizedFont(baseFont, -1.5, true);
+
+    // ---- 헤더: 제목 + 상태 요약 + 닫기
     auto* head = new QHBoxLayout;
-    head->addWidget(label(view.title, m_content, QStringLiteral("color:%1; font-weight:bold;").arg(kGold)));
-    head->addStretch();
+    head->setContentsMargins(0, 0, 0, 0);
+    head->setSpacing(8);
+    auto* titleCol = new QVBoxLayout;
+    titleCol->setContentsMargins(0, 0, 0, 0);
+    titleCol->setSpacing(2);
+    auto* titleLabel = label(view.title, m_content, QStringLiteral("color:%1;").arg(kGold));
+    titleLabel->setFont(titleFont);
+    titleCol->addWidget(titleLabel);
+    if (!view.status.isEmpty()) {
+        auto* statusLabel = new ElidedLabel(view.status, kMaxStatusHintWidth, m_content);
+        statusLabel->setFont(metaFont);
+        statusLabel->setStyleSheet(QStringLiteral("color:%1;").arg(kMuted));
+        statusLabel->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        statusLabel->setToolTip(view.status);
+        titleCol->addWidget(statusLabel);
+    }
+    head->addLayout(titleCol, 1);
+
     auto* close = new QToolButton(m_content);
+    close->setObjectName(QStringLiteral("rewardCloseBtn"));
     close->setText(QStringLiteral("✕"));
+    close->setFixedSize(22, 22);
+    close->setCursor(Qt::PointingHandCursor);
     close->setToolTip(QStringLiteral("닫기"));
     connect(close, &QToolButton::clicked, this, &QWidget::hide);
-    head->addWidget(close);
+    head->addWidget(close, 0, Qt::AlignTop | Qt::AlignRight);
     v->addLayout(head);
+    v->addSpacing(8);
+    v->addWidget(divider(m_content));
+    v->addSpacing(8);
 
     // 합계가 가장 큰 줄 강조
     int best = -1;
@@ -126,30 +257,88 @@ void RewardPopup::rebuild(const View& view)
         }
     }
 
+    // ---- 안내 / 경고 블록
     if (!view.notice.isEmpty()) {
-        auto* notice = label(view.notice, m_content, QStringLiteral("color:#e08060;"));
-        notice->setWordWrap(true);
-        // 창 크기(adjustSize)는 줄바꿈 높이를 못 따라가서 너비를 고정하고 높이를 미리 잡음
-        notice->ensurePolished();
-        notice->setFixedWidth(340);
-        notice->setMinimumHeight(notice->heightForWidth(340));
-        v->addWidget(notice);
+        auto* noticeBox = new QFrame(m_content);
+        noticeBox->setObjectName(QStringLiteral("rewardNotice"));
+        if (view.busy)
+            noticeBox->setProperty("noticeInfo", true);
+        auto* nv = new QVBoxLayout(noticeBox);
+        nv->setContentsMargins(10, 8, 10, 8);
+        nv->setSpacing(7);
+        const QString noticeColor = view.busy ? QStringLiteral("#e8c478") : QStringLiteral("#eba082");
+        auto* notice = label(view.notice, noticeBox, QStringLiteral("color:%1;").arg(noticeColor));
+        notice->setFont(rowFont);
+        configureWrappedWidth(notice, kWrapContentWidth - 20);
+        nv->addWidget(notice);
         if (view.offerPaddle) {
             auto* row = new QHBoxLayout;
-            auto* paddle = new QToolButton(m_content);
+            row->setContentsMargins(0, 0, 0, 0);
+            auto* paddle = new QToolButton(noticeBox);
+            paddle->setObjectName(QStringLiteral("rewardPaddleBtn"));
             paddle->setText(QStringLiteral("PaddleOCR 같이 쓰기"));
+            paddle->setCursor(Qt::PointingHandCursor);
             paddle->setToolTip(QStringLiteral("글자 인식 엔진을 자동으로 바꿉니다: Windows로 못 맞추면 PaddleOCR로 한 번 더 읽습니다.\n"
                                               "PaddleOCR은 Windows 언어 설치 없이 프로그램 안에서 읽고, 처음 한 번 모델(약 18MB)을 받습니다.\n"
                                               "설정 > 글자 인식 엔진에서 다시 바꿀 수 있습니다."));
             connect(paddle, &QToolButton::clicked, this, &RewardPopup::usePaddleRequested);
             row->addWidget(paddle);
             row->addStretch();
-            v->addLayout(row);
+            nv->addLayout(row);
         }
+        v->addWidget(noticeBox);
+        if (!view.rows.isEmpty() || !view.unmatched.isEmpty())
+            v->addSpacing(7);
     } else if (view.rows.isEmpty()) {
-        v->addWidget(label(QStringLiteral("목록에서 아는 아이템 이름을 못 찾았습니다."), m_content,
-                           QStringLiteral("color:#e08060;")));
+        auto* empty = label(QStringLiteral("목록에서 아는 아이템 이름을 못 찾았습니다."), m_content,
+                            QStringLiteral("color:%1; padding:4px 2px;").arg(kErr));
+        empty->setFont(rowFont);
+        v->addWidget(empty);
+        if (!view.unmatched.isEmpty())
+            v->addSpacing(6);
     }
+
+    // ---- 매칭된 보상 행: 열 폭(수량 | 이름 | 단가 | 합계)을 행 간 정렬
+    struct RowDisplay {
+        QString qtyText;
+        QString unitText;
+        QString totalText;
+        bool hasPrice = false;
+        bool lowConf = false;
+        bool isBest = false;
+    };
+    QVector<RowDisplay> displays;
+    displays.reserve(view.rows.size());
+    bool hasUnitCol = false;
+    int qtyColWidth = QFontMetrics(numFont).horizontalAdvance(QStringLiteral("9×")) + 2;
+    int unitColWidth = 0;
+    int totalColWidth = 0;
+
+    for (int i = 0; i < view.rows.size(); ++i) {
+        const Row& r = view.rows[i];
+        RowDisplay d;
+        d.isBest = (i == best);
+        d.lowConf = reward::isLowConfidence(r.hit);
+        d.hasPrice = r.unitDivine.has_value();
+        d.qtyText = QStringLiteral("%1×").arg(r.hit.qty);
+        if (r.unitDivine) {
+            d.totalText = reward::formatPrice(*r.unitDivine * r.hit.qty, view.exaltedPerDivine);
+            if (r.hit.qty > 1) {
+                d.unitText = QStringLiteral("%1/개").arg(reward::formatPrice(*r.unitDivine, view.exaltedPerDivine));
+                hasUnitCol = true;
+            }
+        } else {
+            d.totalText = view.loading ? QStringLiteral("…")
+                                       : (view.priceFailed ? QStringLiteral("조회 실패") : QStringLiteral("시세 없음"));
+        }
+        const QFont& priceFont = d.isBest ? numBoldFont : numFont;
+        qtyColWidth = std::max(qtyColWidth, QFontMetrics(numFont).horizontalAdvance(d.qtyText) + 2);
+        if (!d.unitText.isEmpty())
+            unitColWidth = std::max(unitColWidth, QFontMetrics(unitFont).horizontalAdvance(d.unitText) + 2);
+        totalColWidth = std::max(totalColWidth, QFontMetrics(priceFont).horizontalAdvance(d.totalText) + 2);
+        displays.push_back(d);
+    }
+
     struct DupGroup {
         QString id;
         QString name;
@@ -160,70 +349,115 @@ void RewardPopup::rebuild(const View& view)
     };
     QVector<DupGroup> dups;
 
-    for (int i = 0; i < view.rows.size(); ++i) {
-        const Row& r = view.rows[i];
-        const bool lowConf = reward::isLowConfidence(r.hit);
-        QString confNote;
-        if (r.hit.partial) {
-            confNote = QStringLiteral("\n(이름 일부만 맞음: %1 시세로 표시 · 오인식 확인)").arg(r.hit.name);
-        } else if (r.hit.score < 1.0) {
-            confNote = QStringLiteral("\n(유사도 %1%%2)")
-                           .arg(qRound(r.hit.score * 100))
-                           .arg(lowConf ? QStringLiteral(" · 오인식 가능") : QString());
-        }
-        auto* row = new QFrame(m_content);
-        row->setProperty("rewardRow", true);
-        row->setProperty("rewardIndex", i);
-        row->setCursor(Qt::PointingHandCursor);
-        row->setToolTip(QStringLiteral("클릭: 거래소 검색\nOCR: %1%2").arg(r.hit.raw, confNote));
-        row->installEventFilter(this);
-        auto* g = new QGridLayout(row);
-        g->setContentsMargins(4, 2, 4, 2);
-        g->setHorizontalSpacing(12);
-        const QString color = i == best ? kGold : QStringLiteral("#ddd");
-        const QString nameColor = lowConf ? kWarn : color;
-        const QString weight = i == best ? QStringLiteral("font-weight:bold;") : QString();
-        QString name = r.hit.partial ? QStringLiteral("≈ %1").arg(r.hit.name) : r.hit.name; // 이름 일부만 맞음: 대략값
-        if (r.hit.qty > 1)
-            name += QStringLiteral(" ×%1").arg(r.hit.qty);
-        auto* nameLabel = label(name, row, QStringLiteral("color:%1;%2").arg(nameColor, weight));
-        nameLabel->setObjectName(QStringLiteral("rewardRowName"));
-        g->addWidget(nameLabel, 0, 0);
-        QString unit, total;
-        if (r.unitDivine) {
-            unit = reward::formatPrice(*r.unitDivine, view.exaltedPerDivine);
-            total = r.hit.qty > 1 ? reward::formatPrice(*r.unitDivine * r.hit.qty, view.exaltedPerDivine) : QString();
-        } else {
-            unit = view.loading ? QStringLiteral("…") : (view.priceFailed ? QStringLiteral("조회 실패") : QStringLiteral("시세 없음"));
-        }
-        const QString unitColor = r.unitDivine ? color : (view.priceFailed && !view.loading ? QStringLiteral("#e08060")
-                                                                                            : QStringLiteral("#888"));
-        auto* unitLabel = label(unit, row, QStringLiteral("color:%1;%2").arg(unitColor, weight));
-        unitLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        g->addWidget(unitLabel, 0, 1);
-        if (!total.isEmpty()) {
-            auto* totalLabel = label(QStringLiteral("= %1").arg(total), row, QStringLiteral("color:%1;%2").arg(color, weight));
-            totalLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            g->addWidget(totalLabel, 0, 2);
-        }
-        g->setColumnStretch(0, 1);
-        v->addWidget(row);
-        m_hits.push_back(r.hit);
+    if (!view.rows.isEmpty()) {
+        auto* rowsLayout = new QVBoxLayout;
+        rowsLayout->setContentsMargins(0, 0, 0, 0);
+        rowsLayout->setSpacing(2);
 
-        if (!r.hit.id.isEmpty()) {
-            auto it = std::find_if(dups.begin(), dups.end(), [&](const DupGroup& d) { return d.id == r.hit.id; });
-            if (it == dups.end()) {
-                dups.push_back({r.hit.id, r.hit.name, 1, r.hit.qty, r.hit.partial, r.unitDivine});
-            } else {
-                ++it->count;
-                it->qty += r.hit.qty;
-                it->anyPartial = it->anyPartial || r.hit.partial;
-                if (!it->unitDivine && r.unitDivine)
-                    it->unitDivine = r.unitDivine;
+        for (int i = 0; i < view.rows.size(); ++i) {
+            const Row& r = view.rows[i];
+            const RowDisplay& d = displays[i];
+            QString confNote;
+            if (r.hit.partial) {
+                confNote = QStringLiteral("\n(이름 일부만 맞음: %1 시세로 표시 · 오인식 확인)").arg(r.hit.name);
+            } else if (r.hit.score < 1.0) {
+                confNote = QStringLiteral("\n(유사도 %1%%2)")
+                               .arg(qRound(r.hit.score * 100))
+                               .arg(d.lowConf ? QStringLiteral(" · 오인식 가능") : QString());
+            }
+
+            auto* row = new QFrame(m_content);
+            row->setProperty("rewardRow", true);
+            if (d.isBest)
+                row->setProperty("rewardBest", true);
+            row->setProperty("rewardIndex", i);
+            row->setCursor(Qt::PointingHandCursor);
+            row->setToolTip(QStringLiteral("클릭: 거래소 검색\nOCR: %1%2").arg(r.hit.raw, confNote));
+            row->installEventFilter(this);
+
+            auto* h = new QHBoxLayout(row);
+            h->setContentsMargins(6, 5, 6, 5);
+            h->setSpacing(0);
+
+            // 수량 열
+            const QString qtyColor = d.isBest ? kGoldSoft : (r.hit.qty > 1 ? QStringLiteral("#bdb4a6") : kMuted);
+            auto* qtyLabel = label(d.qtyText, row, QStringLiteral("color:%1;").arg(qtyColor));
+            qtyLabel->setFont(numFont);
+            qtyLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            qtyLabel->setFixedWidth(qtyColWidth);
+            h->addWidget(qtyLabel);
+            h->addSpacing(8);
+
+            // 이름 열 (+ 낮은 신뢰도 표시)
+            auto* nameWrap = new QHBoxLayout;
+            nameWrap->setContentsMargins(0, 0, 0, 0);
+            nameWrap->setSpacing(5);
+
+            const QString rowColor = d.isBest ? kGold : kText;
+            const QString nameColor = d.lowConf ? kWarn : rowColor;
+            const QFont& nameFont = d.isBest ? rowBoldFont : rowFont;
+            auto* nameLabel = new ElidedLabel(r.hit.name, kMaxNameHintWidth, row);
+            nameLabel->setObjectName(QStringLiteral("rewardRowName"));
+            nameLabel->setFont(nameFont);
+            nameLabel->setStyleSheet(QStringLiteral("color:%1;").arg(nameColor));
+            const int naturalNameW = QFontMetrics(nameFont).horizontalAdvance(r.hit.name) + 4;
+            nameLabel->setMaximumWidth(naturalNameW);
+            nameLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            nameWrap->addWidget(nameLabel, 100);
+
+            if (d.lowConf) {
+                auto* badge = label(r.hit.partial ? QStringLiteral("≈") : QStringLiteral("?"), row,
+                                    QStringLiteral("color:%1; background:rgba(224,144,80,0.12); "
+                                                   "border:1px solid rgba(224,144,80,0.30); border-radius:3px; padding:0px 3px;")
+                                        .arg(kWarn));
+                badge->setFont(badgeFont);
+                badge->setAlignment(Qt::AlignCenter);
+                badge->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+                nameWrap->addWidget(badge, 0, Qt::AlignVCenter);
+            }
+            nameWrap->addStretch(1);
+            h->addLayout(nameWrap, 1);
+            h->addSpacing(12);
+
+            // 단가 열 (수량 2개 이상인 시세 행이 있을 때만)
+            if (hasUnitCol) {
+                const QString unitColor = d.isBest ? kGoldSoft : kSubText;
+                auto* unitLabel = label(d.unitText, row, QStringLiteral("color:%1;").arg(unitColor));
+                unitLabel->setFont(unitFont);
+                unitLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                unitLabel->setFixedWidth(unitColWidth);
+                h->addWidget(unitLabel);
+                h->addSpacing(10);
+            }
+
+            // 합계(대표 가격) 열
+            const QString totalColor = d.hasPrice ? rowColor : (view.priceFailed && !view.loading ? kErr : kMuted);
+            auto* totalLabel = label(d.totalText, row, QStringLiteral("color:%1;").arg(totalColor));
+            totalLabel->setFont(d.isBest ? numBoldFont : numFont);
+            totalLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            totalLabel->setFixedWidth(totalColWidth);
+            h->addWidget(totalLabel);
+
+            rowsLayout->addWidget(row);
+            m_hits.push_back(r.hit);
+
+            if (!r.hit.id.isEmpty()) {
+                auto it = std::find_if(dups.begin(), dups.end(), [&](const DupGroup& g) { return g.id == r.hit.id; });
+                if (it == dups.end()) {
+                    dups.push_back({r.hit.id, r.hit.name, 1, r.hit.qty, r.hit.partial, r.unitDivine});
+                } else {
+                    ++it->count;
+                    it->qty += r.hit.qty;
+                    it->anyPartial = it->anyPartial || r.hit.partial;
+                    if (!it->unitDivine && r.unitDivine)
+                        it->unitDivine = r.unitDivine;
+                }
             }
         }
+        v->addLayout(rowsLayout);
     }
 
+    // ---- 중복 합산
     QStringList dupTexts;
     for (const DupGroup& d : dups) {
         if (d.count < 2)
@@ -234,32 +468,53 @@ void RewardPopup::rebuild(const View& view)
         dupTexts << item;
     }
     if (!dupTexts.isEmpty()) {
-        auto* dupLabel = label(QStringLiteral("중복 합산: %1").arg(dupTexts.join(QStringLiteral(" · "))), m_content,
-                               QStringLiteral("color:#b8b0a0;"));
+        v->addSpacing(6);
+        auto* dupBox = new QFrame(m_content);
+        dupBox->setObjectName(QStringLiteral("rewardDupBox"));
+        auto* dl = new QHBoxLayout(dupBox);
+        dl->setContentsMargins(8, 5, 8, 5);
+        auto* dupLabel = label(QStringLiteral("중복 합산: %1").arg(dupTexts.join(QStringLiteral(" · "))), dupBox,
+                               QStringLiteral("color:#bfb5a4;"));
         dupLabel->setObjectName(QStringLiteral("rewardDupSummary"));
-        dupLabel->setWordWrap(true);
-        dupLabel->setMaximumWidth(360);
-        v->addWidget(dupLabel);
+        dupLabel->setFont(metaFont);
+        configureWrappedWidth(dupLabel, kWrapContentWidth - 16);
+        dl->addWidget(dupLabel);
+        v->addWidget(dupBox);
     }
 
+    // ---- 못 맞춘 줄 (보조 정보로 톤 다운)
     if (!view.unmatched.isEmpty()) {
+        v->addSpacing(7);
         const QStringList shown = view.unmatched.mid(0, 3);
-        auto* miss = label(QStringLiteral("못 맞춘 줄: %1%2")
+        auto* miss = label(QStringLiteral("못 맞춘 줄 · %1%2")
                                .arg(shown.join(QStringLiteral(" / ")),
                                     view.unmatched.size() > 3 ? QStringLiteral(" …") : QString()),
-                           m_content, QStringLiteral("color:#888;"));
+                           m_content, QStringLiteral("color:%1;").arg(kMuted));
+        miss->setFont(metaFont);
         miss->setAttribute(Qt::WA_TransparentForMouseEvents, false);
         miss->setToolTip(view.unmatched.join(QLatin1Char('\n')));
-        miss->setWordWrap(true);
-        miss->setMaximumWidth(360);
+        configureWrappedWidth(miss, kWrapContentWidth);
         v->addWidget(miss);
     }
 
+    // ---- 하단 액션 바
+    v->addSpacing(8);
+    v->addWidget(divider(m_content));
+    v->addSpacing(7);
+
     auto* foot = new QHBoxLayout;
-    foot->addWidget(label(view.status, m_content, QStringLiteral("color:#888;")));
+    foot->setContentsMargins(0, 0, 0, 0);
+    foot->setSpacing(6);
+    if (!view.rows.isEmpty()) {
+        auto* hint = label(QStringLiteral("항목 클릭: 거래소 검색"), m_content, QStringLiteral("color:#6b645c;"));
+        hint->setFont(metaFont);
+        foot->addWidget(hint);
+    }
     foot->addStretch();
     auto* reselect = new QToolButton(m_content);
-    reselect->setText(QStringLiteral("영역 다시"));
+    reselect->setText(QStringLiteral("영역 재지정"));
+    reselect->setFont(metaFont);
+    reselect->setCursor(Qt::PointingHandCursor);
     reselect->setEnabled(!view.busy);
     reselect->setToolTip(view.busy ? QStringLiteral("인식 또는 모델 다운로드가 끝난 뒤 사용할 수 있습니다.")
                                    : QStringLiteral("스캔할 영역을 다시 드래그합니다 (게임 창 기준으로 저장)."));
@@ -267,6 +522,8 @@ void RewardPopup::rebuild(const View& view)
     foot->addWidget(reselect);
     auto* compare = new QToolButton(m_content);
     compare->setText(QStringLiteral("OCR 비교"));
+    compare->setFont(metaFont);
+    compare->setCursor(Qt::PointingHandCursor);
     compare->setEnabled(!view.busy);
     compare->setToolTip(view.busy ? QStringLiteral("인식 또는 모델 다운로드가 끝난 뒤 사용할 수 있습니다.")
                                   : QStringLiteral("같은 캡처를 엔진·언어·배율·전처리 조합마다 인식해서 속도와 결과를 비교합니다."));
