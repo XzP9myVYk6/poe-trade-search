@@ -3459,6 +3459,23 @@ not json
         QVERIFY(wand->q20Physical);
     }
 
+    void poe2NegatedIncreasedStat()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        // "발견하는 아이템 희귀도 15(25--25)% 감소": 범위가 양수->음수로 뒤집힌 고유 옵션 -> increased 스탯 음수값
+        auto ring = parse(QStringLiteral("poe2_ko_unique_bentos_gamble.txt"), Game::Poe2);
+        QVERIFY(ring);
+        const ParsedMod* rarity = nullptr;
+        for (const ParsedMod& m : ring->mods) {
+            if (m.statKey == QStringLiteral("stat_3917489142") && m.modType != QStringLiteral("implicit"))
+                rarity = &m;
+        }
+        QVERIFY(rarity && !rarity->unmatched);
+        QVERIFY(rarity->value);
+        QCOMPARE(*rarity->value, -15.0);
+    }
+
     void estimate()
     {
         Rates r;

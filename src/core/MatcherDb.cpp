@@ -29,6 +29,43 @@ void MatcherDb::addMatcher(const QString& s, int stat, bool hasValue, double val
         m_multiFirst[norm.section(QLatin1Char('\n'), 0, 0)].push_back(idx);
 }
 
+void MatcherDb::loadStat(const QJsonObject& o)
+{
+    const QJsonArray matchers = o.value(QStringLiteral("matchers")).toArray();
+    const QJsonObject trade = o.value(QStringLiteral("trade")).toObject();
+    if (matchers.isEmpty() || trade.isEmpty())
+        return;
+
+    MatcherStat st;
+    st.ref = o.value(QStringLiteral("ref")).toString();
+    st.better = o.value(QStringLiteral("better")).toInt(1);
+    st.inverted = trade.value(QStringLiteral("inverted")).toBool();
+    const QJsonObject ids = trade.value(QStringLiteral("ids")).toObject();
+    for (auto it = ids.begin(); it != ids.end(); ++it) {
+        QStringList list;
+        for (const auto& v : it.value().toArray())
+            list << v.toString();
+        st.ids.push_back({it.key(), list});
+        for (const QString& id : list) {
+            const QString key = id.section(QLatin1Char('.'), 1).section(QLatin1Char('|'), 0, 0);
+            if (!key.isEmpty() && !m_better.contains(key))
+                m_better.insert(key, st.better);
+        }
+    }
+    const int si = m_stats.size();
+    m_stats.push_back(st);
+
+    for (const auto& mv : matchers) {
+        const QJsonObject m = mv.toObject();
+        const bool hasValue = m.contains(QStringLiteral("value"));
+        const double value = m.value(QStringLiteral("value")).toDouble();
+        const bool negate = m.value(QStringLiteral("negate")).toBool();
+        addMatcher(m.value(QStringLiteral("string")).toString(), si, hasValue, value, negate);
+        if (m.contains(QStringLiteral("advanced")))
+            addMatcher(m.value(QStringLiteral("advanced")).toString(), si, hasValue, value, negate);
+    }
+}
+
 bool MatcherDb::load(const QString& path, QString* error)
 {
     *this = MatcherDb();
@@ -43,38 +80,22 @@ bool MatcherDb::load(const QString& path, QString* error)
         if (line.isEmpty())
             continue;
         const QJsonObject o = QJsonDocument::fromJson(line).object();
-        const QJsonArray matchers = o.value(QStringLiteral("matchers")).toArray();
-        const QJsonObject trade = o.value(QStringLiteral("trade")).toObject();
-        if (matchers.isEmpty() || trade.isEmpty())
+        const QJsonValue grouped = o.value(QStringLiteral("stats"));
+        if (!grouped.isArray()) {
+            loadStat(o);
             continue;
-
-        MatcherStat st;
-        st.ref = o.value(QStringLiteral("ref")).toString();
-        st.better = o.value(QStringLiteral("better")).toInt(1);
-        st.inverted = trade.value(QStringLiteral("inverted")).toBool();
-        const QJsonObject ids = trade.value(QStringLiteral("ids")).toObject();
-        for (auto it = ids.begin(); it != ids.end(); ++it) {
-            QStringList list;
-            for (const auto& v : it.value().toArray())
-                list << v.toString();
-            st.ids.push_back({it.key(), list});
-            for (const QString& id : list) {
-                const QString key = id.section(QLatin1Char('.'), 1).section(QLatin1Char('|'), 0, 0);
-                if (!key.isEmpty() && !m_better.contains(key))
-                    m_better.insert(key, st.better);
-            }
         }
-        const int si = m_stats.size();
-        m_stats.push_back(st);
-
-        for (const auto& mv : matchers) {
-            const QJsonObject m = mv.toObject();
-            const bool hasValue = m.contains(QStringLiteral("value"));
-            const double value = m.value(QStringLiteral("value")).toDouble();
-            const bool negate = m.value(QStringLiteral("negate")).toBool();
-            addMatcher(m.value(QStringLiteral("string")).toString(), si, hasValue, value, negate);
-            if (m.contains(QStringLiteral("advanced")))
-                addMatcher(m.value(QStringLiteral("advanced")).toString(), si, hasValue, value, negate);
+        // EE2 는 같은 문구가 아이템 종류에 따라 다른 스탯이 되는 경우를
+        // {"resolve":{"strat":"select","test":["TowerAugment",null]},"stats":[...]} 로 묶음.
+        // 매처는 아이템 종류를 모르므로 기본 갈래(test=null)를 먼저 넣어 같은 문구면 기본 스탯이 이기게 함
+        const QJsonArray stats = grouped.toArray();
+        const QJsonArray tests = o.value(QStringLiteral("resolve")).toObject().value(QStringLiteral("test")).toArray();
+        for (int pass = 0; pass < 2; ++pass) {
+            for (int i = 0; i < stats.size(); ++i) {
+                const bool fallback = i < tests.size() && tests[i].isNull();
+                if ((pass == 0) == fallback)
+                    loadStat(stats[i].toObject());
+            }
         }
     }
     if (m_stats.isEmpty() && error)

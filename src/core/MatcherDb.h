@@ -10,6 +10,8 @@
 #include <QVector>
 #include <optional>
 
+class QJsonObject;
+
 namespace pts {
 
 // Awakened PoE Trade / Exiled Exchange 2 의 stats.ndjson (MIT) 매처 데이터.
@@ -50,6 +52,7 @@ private:
         QVector<text::Token> toks;
     };
     void addMatcher(const QString& s, int stat, bool hasValue, double value, bool negate);
+    void loadStat(const QJsonObject& o); // 스탯 한 줄 (ref/matchers/trade)
 
     QVector<MatcherStat> m_stats;
     QVector<Matcher> m_matchers;
