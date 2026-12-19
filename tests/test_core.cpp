@@ -3590,6 +3590,32 @@ not json
         QCOMPARE(*rarity->value, -15.0);
     }
 
+    void poe2UnusableWarningHeader()
+    {
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        // 요구 사항 미달 경고가 희귀도 아래 한 섹션을 차지해도 이름/베이스는 다음 섹션에서 읽음
+        auto sword = parse(QStringLiteral("poe2_ko_unique_unusable_benevolence.txt"), Game::Poe2);
+        QVERIFY(sword);
+        QCOMPARE(sword->rarityId, QStringLiteral("unique"));
+        QCOMPARE(sword->name, QStringLiteral("자애"));
+        QCOMPARE(sword->type, QStringLiteral("지휘관 검"));
+        QCOMPARE(sword->category, QStringLiteral("weapon.onesword"));
+        QCOMPARE(sword->itemLevel, 79);
+        bool chaos = false;
+        for (const ParsedMod& m : sword->mods)
+            chaos = chaos || (m.statKey == QStringLiteral("stat_2223678961") && !m.unmatched);
+        QVERIFY(chaos);
+
+        // 영어도 같음 (경고 줄 다음 구분선이 없는 형식도 그대로)
+        const auto en = parseText(QStringLiteral("Item Class: Rings\nRarity: Unique\nYou cannot use this item. Its stats will be ignored\n"
+                                                 "--------\nKalandra's Touch\nRing\n--------\nItem Level: 80\n--------\n"),
+                                  Game::Poe2);
+        QVERIFY(en);
+        QCOMPARE(en->name, QStringLiteral("Kalandra's Touch"));
+        QCOMPARE(en->type, QStringLiteral("Ring"));
+    }
+
     void estimate()
     {
         Rates r;

@@ -46,6 +46,7 @@
 
     "flags": {
         "corrupted": ["타락", "Corrupted"],
+        "unusable": ["아이템 착용 불가. 아이템 효과 미적용", "You cannot use this item. Its stats will be ignored"],
         "sanctified": [["신성화", "신성화됨", "신성화된"], "Sanctified"],
         "twice_corrupted": ["두 번 타락", "Twice Corrupted"],
         "unidentified": ["미확인", "Unidentified"],

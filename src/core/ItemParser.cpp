@@ -581,6 +581,24 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
     if (!db.isLoaded())
         return fail(QStringLiteral("data not loaded"));
 
+    // 요구 사항 미달 경고 ("아이템 착용 불가. 아이템 효과 미적용"): 희귀도 아래 따로 한 섹션을 차지해 이름/베이스를
+    // 다음 섹션으로 밀어냄. 경고 줄과 바로 뒤 구분선을 빼서 이름이 헤더에 오게 함
+    {
+        QStringList unusable = m_kw.kw(QStringLiteral("unusable")).t[li(L)];
+        unusable << (L == Lang::Ko ? QStringLiteral("아이템 착용 불가. 아이템 효과 미적용")
+                                   : QStringLiteral("You cannot use this item. Its stats will be ignored"));
+        for (int i = 1; i < allLines.size(); ++i) {
+            if (allLines[i] == kSep)
+                break; // 헤더 안에서만
+            if (unusable.contains(allLines[i])) {
+                allLines.removeAt(i);
+                if (i < allLines.size() && allLines[i] == kSep)
+                    allLines.removeAt(i);
+                break;
+            }
+        }
+    }
+
     // 섹션 분리
     QVector<QStringList> sections(1);
     for (const QString& l : allLines) {
