@@ -26,9 +26,10 @@ public:
     void setMod(const ParsedMod& m, bool compactCluster = false);
     void apply(ParsedMod& m) const; // UI 값 -> ParsedMod
     void setChecked(bool on);
+    bool isChecked() const;
     bool isCheckable() const;
     // 전체 체크 대상 (원본: 색 없는 줄만. 분열은 일반 옵션 취급)
-    bool isPlain() const { return m_color.isEmpty() || m_color == QStringLiteral("fractured"); }
+    bool canSelectAll() const { return isCheckable() && (m_color.isEmpty() || m_color == QStringLiteral("fractured")); }
 
     QLineEdit* minEdit() const { return m_min; }
     QLineEdit* maxEdit() const { return m_max; }

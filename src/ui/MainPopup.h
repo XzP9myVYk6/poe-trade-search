@@ -149,6 +149,7 @@ private:
     void applyRangeAndRender();
     void copyWarrantEnglish();
     void renderRows();
+    void updateSelectAll();
     void renderMisc(const ItemFilterState& st);
     void applyRarityColor(const ParsedItem& it);
     void setPriceText(const QString& plain, const QString& color = QString());

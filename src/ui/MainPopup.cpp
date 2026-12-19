@@ -790,9 +790,12 @@ void MainPopup::buildUi()
     connect(m_settings, &QPushButton::clicked, this, &MainPopup::settingsRequested);
     connect(m_all, &ToggleLabel::toggled, this, [this](bool on) {
         for (FilterRow* r : m_rows) {
-            if (r->isPlain() && r->isCheckable())
+            if (r->canSelectAll()) {
+                const QSignalBlocker block(r);
                 r->setChecked(on);
+            }
         }
+        markStale();
     });
     auto stale = [this]() { markStale(); };
     connect(m_priceMin, &QLineEdit::textEdited, this, stale);
@@ -1578,7 +1581,6 @@ int MainPopup::filterViewportCap() const
 void MainPopup::renderRows()
 {
     clearRows();
-    bool canSelectAll = false;
     const bool cluster = m_item.category == QStringLiteral("jewel.cluster");
     auto modGroup = [](const ParsedMod& m) -> int {
         if (m.modType == QStringLiteral("enchant"))
@@ -1600,12 +1602,14 @@ void MainPopup::renderRows()
         prevGroup = grp;
         auto* r = new FilterRow(m_rowsBox);
         r->setMod(m_item.mods[i], cluster);
-        canSelectAll |= r->isPlain() && r->isCheckable();
         installActivator(r->minEdit());
         installActivator(r->maxEdit());
         for (QComboBox* c : r->findChildren<QComboBox*>())
             installActivator(c);
-        connect(r, &FilterRow::changed, this, [this]() { markStale(); });
+        connect(r, &FilterRow::changed, this, [this]() {
+            updateSelectAll();
+            markStale();
+        });
         connect(r, &FilterRow::rememberToggled, this, [this, i](bool on) {
             if (i >= 0 && i < m_item.mods.size())
                 m_item.mods[i].autoChecked = on;
@@ -1620,9 +1624,22 @@ void MainPopup::renderRows()
         r->show();
         m_rows.push_back(r);
     }
-    QSignalBlocker b(m_all);
-    m_all->setVisible(canSelectAll);
-    m_all->setChecked(m_item.checkAllUnique);
+    updateSelectAll();
+}
+
+void MainPopup::updateSelectAll()
+{
+    bool hasSelectableRows = false;
+    bool allChecked = true;
+    for (const FilterRow* row : m_rows) {
+        if (row->canSelectAll()) {
+            hasSelectableRows = true;
+            allChecked &= row->isChecked();
+        }
+    }
+    const QSignalBlocker block(m_all);
+    m_all->setVisible(hasSelectableRows);
+    m_all->setChecked(hasSelectableRows && allChecked);
 }
 
 void MainPopup::renderMisc(const ItemFilterState& st)
@@ -1822,7 +1839,6 @@ void MainPopup::updateCorruptStatus()
 ParsedItem MainPopup::collectItem() const
 {
     ParsedItem it = m_item;
-    it.checkAllUnique = m_all->isChecked();
     for (int i = 0; i < m_rows.size() && i < it.mods.size(); ++i)
         m_rows[i]->apply(it.mods[i]);
     return it;

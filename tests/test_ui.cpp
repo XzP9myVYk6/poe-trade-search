@@ -12,6 +12,7 @@
 #include "ui/MainPopup.h"
 #include "ui/RewardPopup.h"
 #include "ui/SettingsDialog.h"
+#include "ui/ToggleLabel.h"
 #include "ui/UiChoices.h"
 
 #include <QCheckBox>
@@ -1082,6 +1083,55 @@ private slots:
         const int rowH = shown.first()->sizeHint().height();
         QVERIFY2(propBox->height() <= 5 * rowH + 4 * grid->verticalSpacing() + 4,
                  qPrintable(QStringLiteral("prop height %1 row %2").arg(propBox->height()).arg(rowH)));
+    }
+
+    void selectAllFollowsOptionChecks()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")), QByteArrayLiteral(R"json(
+            {"result":[{"id":"pseudo","label":"유사","entries":[
+                {"id":"pseudo.pseudo_number_of_unrevealed_prefix_mods","text":"# 드러나지 않은 접두어 속성"},
+                {"id":"pseudo.pseudo_number_of_unrevealed_suffix_mods","text":"# 드러나지 않은 접미어 속성"}
+            ]}]}
+        )json")));
+        GameDb dbs[2];
+        GameDb& gdb = dbs[gi(Game::Poe2)];
+        QVERIFY(gdb[Lang::Ko].load(tmp.path()));
+        ItemParser parser(m_kw, dbs, nullptr);
+        const auto item = parser.parse(QStringLiteral(
+            "아이템 종류: 주얼\n아이템 희귀도: 고유\n우물의 심장\n다이아몬드\n--------\n아이템 레벨: 81\n--------\n"
+            "{ 접두어 속성 부여 \"\" }\n훼손된 접두어\n{ 접두어 속성 부여 \"\" }\n훼손된 접두어\n"
+            "{ 접미어 속성 부여 \"\" }\n훼손된 접미어\n{ 접미어 속성 부여 \"\" }\n훼손된 접미어\n"),
+            Game::Poe2, ParseOptions{});
+        QVERIFY(item);
+        QCOMPARE(item->mods.size(), 4);
+        for (const ParsedMod& mod : item->mods)
+            QVERIFY(!mod.checked);
+
+        MainPopup popup(m_kw);
+        popup.showItem(*item, &gdb, Config::defaults(), Lang::Ko);
+        QWidget* header = popup.findChild<QWidget*>(QStringLiteral("filterHeader"));
+        QVERIFY(header);
+        auto* all = header->findChild<ToggleLabel*>();
+        QVERIFY(all && !all->isHidden());
+        QVERIFY(!all->isChecked());
+
+        QTest::mouseClick(all, Qt::LeftButton);
+        QVERIFY(all->isChecked());
+        for (const ParsedMod& mod : popup.collectItem().mods)
+            QVERIFY(mod.checked);
+
+        auto* first = popup.findChild<FilterRow*>();
+        QVERIFY(first);
+        first->setChecked(false);
+        QVERIFY(!all->isChecked());
+        QTest::mouseClick(all, Qt::LeftButton);
+        QVERIFY(popup.collectItem().mods.first().checked);
+        QTest::mouseClick(all, Qt::LeftButton);
+        QVERIFY(!all->isChecked());
+        for (const ParsedMod& mod : popup.collectItem().mods)
+            QVERIFY(!mod.checked);
     }
 
     // 코드 점검(v0.0.48): 값 완화를 바꿔도 손으로 바꾼 체크는 유지, 일반/교환 줄은 따로, 새 아이템은 "더 불러오기" 상태를 물려받지 않음

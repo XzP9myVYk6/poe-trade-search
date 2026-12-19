@@ -213,7 +213,7 @@ void FilterRow::setMod(const ParsedMod& m, bool compactCluster)
 void FilterRow::apply(ParsedMod& m) const
 {
     m.selected = qMax(0, m_type->currentIndex());
-    m.checked = m_text->isChecked() && m_text->isCheckable();
+    m.checked = isChecked();
     m.totalRes = m.resistance && m_res->isChecked();
     if (!m.optionStat) {
         m.min = toOpt(m_min->text());
@@ -226,6 +226,11 @@ void FilterRow::setChecked(bool on)
 {
     if (m_text->isCheckable())
         m_text->setChecked(on);
+}
+
+bool FilterRow::isChecked() const
+{
+    return isCheckable() && m_text->isChecked();
 }
 
 bool FilterRow::isCheckable() const

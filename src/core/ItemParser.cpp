@@ -1175,8 +1175,7 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
     if (it.rarityId == QStringLiteral("unique")) {
         // 반짝이 버전은 일반 고유와 시세가 따로라 반짝이 버전만 (카카오 니미스: 고유 전체 17 = 일반 14 + 반짝이 3)
         it.rarityFilter = it.foil && it.game == Game::Poe1 ? QStringLiteral("uniquefoil") : QStringLiteral("unique");
-        it.checkAllUnique = opt.autoCheckUnique;
-        if (it.checkAllUnique) {
+        if (opt.autoCheckUnique) {
             // 이중 인격처럼 수치는 고정이지만 어떤 옵션이 붙는지가 랜덤인 고유는 고정 롤도 변종 구분에 필요
             const bool randomFixed = m_kw.isKw(QStringLiteral("random_fixed_uniques"), it.lang, it.name);
             for (auto& m : it.mods) {

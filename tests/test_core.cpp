@@ -831,7 +831,6 @@ private slots:
         ItemFilterState state;
         ParsedItem edited = applyPreset(parsed, Preset::Default, 10, &state);
         QCOMPARE(edited.mods.first().min.value_or(-1), 90.0);
-        edited.checkAllUnique = true;
         edited.mods[0].selected = 1;
         edited.mods[0].checked = true;
         edited.mods[0].totalRes = true;
@@ -842,7 +841,7 @@ private slots:
         QCOMPARE(ranged.min.value_or(-1), 80.0);
         QVERIFY(!ranged.max);
         QCOMPARE(ranged.selected, 1);
-        QVERIFY(ranged.checked && ranged.totalRes && ranged.autoChecked && edited.checkAllUnique);
+        QVERIFY(ranged.checked && ranged.totalRes && ranged.autoChecked);
 
         applyWarrantTier(edited, WarrantTier::Broad);
         QCOMPARE(edited.warrantMode, static_cast<int>(WarrantTier::AtLeast));

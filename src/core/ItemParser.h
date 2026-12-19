@@ -140,7 +140,6 @@ struct ParsedItem {
     int twiceCorruptDefault = 0; // 두 번 타락 필터 0 any / 1 yes / 2 no
     int mutatedDefault = 0;      // 삿된(PoE1) 필터 0 any / 1 yes / 2 no
     QString rarityFilter;   // "" / "unique" / "nonunique" ...
-    bool checkAllUnique = false;
 };
 
 struct ParseOptions {
