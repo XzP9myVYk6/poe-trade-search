@@ -30,9 +30,10 @@ struct OcrOutput {
 
 // 복사(Ctrl+C)가 안 되는 화면 목록(PoE2 탐험 룬 조합 보상 등)의 한 줄을 일괄 교환(static) 아이템으로 맞춘 결과
 struct RewardHit {
-    QString id;    // static id ("runic-alloy") = poe.ninja id
+    QString id;    // static id ("runic-alloy") = poe.ninja id. unique 면 거래소 category ("accessory.ring")
     QString name;  // 맞춘 언어의 이름
-    QString group; // static 그룹 ("Verisium") = poe.ninja type
+    QString group; // static 그룹 ("Verisium") = poe.ninja type. unique 면 "UniqueAccessories" 등
+    bool unique = false; // "고유 반지" 처럼 고유 아이템 종류만 나온 줄: 그 종류 고유 중 최고 시세를 보여 줌
     Lang lang = Lang::Ko;
     int qty = 1;
     double score = 0; // 이름 유사도 0~1
@@ -55,6 +56,21 @@ struct OcrTrial {
 };
 
 namespace reward {
+
+// 보상 목록의 "고유 반지" / "Unique Ring" 같은 줄이 가리키는 고유 아이템 종류
+struct UniqueCategory {
+    QString id;                  // 거래소 category ("accessory.ring")
+    QStringList ko, en;          // 화면 이름 ("고유" 뒤 부분)
+    QString ninjaType;           // poe.ninja stash item overview type ("UniqueAccessories")
+    QStringList ninjaCategories; // poe.ninja line.category ("Ring"). 비면 type 전체
+};
+const QVector<UniqueCategory>& uniqueCategories();
+const UniqueCategory* uniqueCategory(const QString& id);
+
+// 거래소 검색 창으로 넘길 클립보드 형식 텍스트
+QString stackableItemText(const QString& name, Lang lang);
+// 영문 고유 아이템 텍스트. ninjaCategory = poe.ninja line.category (아이템 종류 줄을 만들 때 씀)
+QString uniqueItemText(const QString& name, const QString& baseType, const QString& ninjaCategory);
 
 constexpr double kConfidentScore = 0.88;
 inline bool isLowConfidence(const RewardHit& h)

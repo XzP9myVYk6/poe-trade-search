@@ -20,7 +20,8 @@ class RewardPopup : public QFrame {
 public:
     struct Row {
         RewardHit hit;
-        std::optional<double> unitDivine; // 없으면 시세 없음
+        std::optional<double> unitDivine; // 없으면 시세 없음. 고유 종류 줄이면 그 종류 최고 시세
+        QString bestName;                 // 고유 종류 줄: 최고 시세 고유 이름
     };
     struct View {
         QVector<Row> rows;

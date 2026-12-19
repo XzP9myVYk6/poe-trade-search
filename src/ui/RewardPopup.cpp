@@ -245,11 +245,13 @@ void RewardPopup::rebuild(const View& view)
     v->addWidget(divider(m_content));
     v->addSpacing(8);
 
-    // 합계가 가장 큰 줄 강조
+    // 합계가 가장 큰 줄 강조 (고유 종류 줄은 최고가라 기대값이 아니므로 뺌)
     int best = -1;
     double bestTotal = 0;
     for (int i = 0; i < view.rows.size(); ++i) {
         const auto& r = view.rows[i];
+        if (r.hit.unique)
+            continue;
         const double total = r.unitDivine ? *r.unitDivine * r.hit.qty : 0;
         if (total > bestTotal) {
             bestTotal = total;
@@ -323,6 +325,8 @@ void RewardPopup::rebuild(const View& view)
         d.qtyText = QStringLiteral("%1×").arg(r.hit.qty);
         if (r.unitDivine) {
             d.totalText = reward::formatPrice(*r.unitDivine * r.hit.qty, view.exaltedPerDivine);
+            if (r.hit.unique)
+                d.totalText = QStringLiteral("최대 ") + d.totalText;
             if (r.hit.qty > 1) {
                 d.unitText = QStringLiteral("%1/개").arg(reward::formatPrice(*r.unitDivine, view.exaltedPerDivine));
                 hasUnitCol = true;
@@ -372,7 +376,11 @@ void RewardPopup::rebuild(const View& view)
                 row->setProperty("rewardBest", true);
             row->setProperty("rewardIndex", i);
             row->setCursor(Qt::PointingHandCursor);
-            row->setToolTip(QStringLiteral("클릭: 거래소 검색\nOCR: %1%2").arg(r.hit.raw, confNote));
+            const QString searchTip = r.hit.unique && !r.bestName.isEmpty()
+                                          ? QStringLiteral("클릭: 거래소 검색 (%1)\n드롭 제한·모루 강화본·매물 5개 미만 제외 최고가")
+                                                .arg(r.bestName)
+                                          : QStringLiteral("클릭: 거래소 검색");
+            row->setToolTip(QStringLiteral("%1\nOCR: %2%3").arg(searchTip, r.hit.raw, confNote));
             row->installEventFilter(this);
 
             auto* h = new QHBoxLayout(row);
@@ -404,6 +412,17 @@ void RewardPopup::rebuild(const View& view)
             nameLabel->setMaximumWidth(naturalNameW);
             nameLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             nameWrap->addWidget(nameLabel, 100);
+
+            if (!r.bestName.isEmpty()) {
+                const QString bestText = QStringLiteral("최고 %1").arg(r.bestName);
+                auto* bestLabel = new ElidedLabel(bestText, kMaxNameHintWidth, row);
+                bestLabel->setObjectName(QStringLiteral("rewardRowBest"));
+                bestLabel->setFont(unitFont);
+                bestLabel->setStyleSheet(QStringLiteral("color:%1;").arg(kSubText));
+                bestLabel->setMaximumWidth(QFontMetrics(unitFont).horizontalAdvance(bestText) + 4);
+                bestLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+                nameWrap->addWidget(bestLabel, 60, Qt::AlignVCenter);
+            }
 
             if (d.lowConf) {
                 auto* badge = label(r.hit.partial ? QStringLiteral("≈") : QStringLiteral("?"), row,
@@ -441,7 +460,7 @@ void RewardPopup::rebuild(const View& view)
             rowsLayout->addWidget(row);
             m_hits.push_back(r.hit);
 
-            if (!r.hit.id.isEmpty()) {
+            if (!r.hit.id.isEmpty() && !r.hit.unique) { // 고유 종류 줄은 최고가라 합산 안 함
                 auto it = std::find_if(dups.begin(), dups.end(), [&](const DupGroup& g) { return g.id == r.hit.id; });
                 if (it == dups.end()) {
                     dups.push_back({r.hit.id, r.hit.name, 1, r.hit.qty, r.hit.partial, r.unitDivine});

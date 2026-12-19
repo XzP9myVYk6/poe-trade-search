@@ -36,7 +36,7 @@ Poe Trade Search는 [GPL-3.0](LICENSE) 자유 소프트웨어입니다. 이 문�
 - **Exiled Exchange 2** (Kvan7) - MIT. PoE2 옵션 매칭 데이터(`stats.ndjson`)와 고유 아이템 그림 주소(`en/items.ndjson`). <https://github.com/Kvan7/Exiled-Exchange-2>
 - **거래소 데이터와 아이콘** - Grinding Gear Games, 카카오게임즈의 거래소 API와 이미지 서버에서 받습니다. 저작권은 각 회사에 있습니다.
 - **PaddleOCR 모델** (PaddlePaddle) - Apache-2.0. 글자 인식 엔진을 PaddleOCR로 고르고 처음 쓸 때만 Hugging Face에서 받아 `data/ocr/paddle`에 저장합니다(`PP-OCRv5_mobile_det_onnx`, `korean_PP-OCRv5_mobile_rec_onnx`). <https://github.com/PaddlePaddle/PaddleOCR>
-- **보상 시세** - [poe.ninja](https://poe.ninja) PoE2 화폐 시세 API에서 받습니다({OCR}, 파일로 저장하지 않음).
+- **보상 시세** - [poe.ninja](https://poe.ninja) PoE2 화폐·고유 아이템 시세 API에서 받습니다({OCR}, 파일로 저장하지 않음). "고유 X" 보상 줄의 최고가에서 뺄 드롭 제한 고유 이름은 [poe2wiki](https://www.poe2wiki.net) cargo API에서 받습니다(CC BY-NC-SA 3.0, 메모리에만 24시간 보관).
 
 ## 화폐거래소
 

@@ -58,7 +58,7 @@ private:
     void handleItemText(const QString& text);
     std::optional<ParsedItem> parseItem(const QString& text, Game game);
     void showParsedItem(const ParsedItem& item);
-    void searchReward(const RewardHit& hit); // {OCR} 결과 줄 클릭 -> 거래소 검색
+    void searchReward(const QString& text); // {OCR} 결과 줄 클릭 -> 거래소 검색 (클립보드 형식 텍스트)
     void reopenLast(); // 실수로 닫았을 때
     void openTrade();
     void priceCheck();

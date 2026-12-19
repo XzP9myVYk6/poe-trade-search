@@ -2166,7 +2166,7 @@ private slots:
         fuzzy.qty = 1;
         fuzzy.score = 0.76; // 낮은 유사도 -> 주황색
         fuzzy.raw = QStringLiteral("1x 배리시웅");
-        view.rows = {{annul1, 0.1}, {annul2, 0.1}, {fuzzy, std::nullopt}};
+        view.rows = {{annul1, 0.1, {}}, {annul2, 0.1, {}}, {fuzzy, std::nullopt, {}}};
         view.priceFailed = true;
         popup.updateView(view);
         QCoreApplication::processEvents();
@@ -2196,6 +2196,37 @@ private slots:
         QCOMPARE(dupSummary->text(), QStringLiteral("중복 합산: 소멸의 오브 ×3 = 60 ex"));
         QVERIFY(sawOrangeLowConf);
         QVERIFY(sawPriceFailed);
+
+        // 고유 종류 줄: "최대" 가격 + 최고 고유 이름, 최고가라 강조(best)와 중복 합산에서 빠짐
+        RewardHit ring;
+        ring.id = QStringLiteral("accessory.ring");
+        ring.name = QStringLiteral("고유 반지");
+        ring.group = QStringLiteral("UniqueAccessories");
+        ring.unique = true;
+        ring.score = 1.0;
+        ring.raw = QStringLiteral("고유 반지");
+        view.priceFailed = false;
+        view.rows = {{annul1, 0.1, {}}, {ring, 36.4, QStringLiteral("칼란드라의 손길")}, {ring, 36.4, QStringLiteral("칼란드라의 손길")}};
+        popup.updateView(view);
+        QCoreApplication::processEvents();
+        bool sawMax = false;
+        bool sawBestName = false;
+        bool sawDup = false;
+        for (QLabel* l : popup.findChildren<QLabel*>()) {
+            if (!l->isVisible())
+                continue;
+            sawMax = sawMax || l->text() == QStringLiteral("최대 36.4 div");
+            sawBestName = sawBestName || (l->objectName() == QStringLiteral("rewardRowBest")
+                                          && l->text() == QStringLiteral("최고 칼란드라의 손길"));
+            sawDup = sawDup || l->objectName() == QStringLiteral("rewardDupSummary");
+        }
+        QVERIFY(sawMax);
+        QVERIFY(sawBestName);
+        QVERIFY(!sawDup);
+        for (QFrame* f : popup.findChildren<QFrame*>()) {
+            if (f->property("rewardBest").toBool())
+                QCOMPARE(f->property("rewardIndex").toInt(), 0); // 소멸의 오브 20 ex 줄
+        }
         popup.hide();
 
         // SettingsDialog: OCR 디버그 저장 체크박스 왕복 확인

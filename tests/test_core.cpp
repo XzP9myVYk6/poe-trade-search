@@ -2822,6 +2822,120 @@ not json
         QVERIFY(np.hasError(QStringLiteral("LeagueA"), {QStringLiteral("Ritual")}, allExpired));
     }
 
+    void ninjaUniqueBest()
+    {
+        // stash item overview: 고유 줄은 uniques 로, static id 맵에는 안 넣음
+        const QByteArray body = R"({"core":{"rates":{"exalted":256.1,"chaos":20.13},"primary":"divine"},"lines":[
+            {"id":1,"name":"Mageblood","baseType":"Heavy Belt","category":"Belt","primaryValue":400,"listingCount":1100},
+            {"id":2,"name":"The Gnashing Sash","baseType":"Rawhide Belt","category":"Belt","primaryValue":360,"listingCount":5},
+            {"id":3,"name":"Waistgate","baseType":"Runemastered Plate Belt","category":"Belt","primaryValue":900,"listingCount":12},
+            {"id":4,"name":"Kalandra\u0027s Touch","baseType":"Ring","category":"Ring","primaryValue":36.4,"listingCount":64},
+            {"id":5,"name":"Thin Ring","baseType":"Iron Ring","category":"Ring","primaryValue":99,"listingCount":2},
+            {"id":6,"name":"Zero","baseType":"Iron Ring","category":"Ring","primaryValue":0,"listingCount":50}]})";
+        const auto o = NinjaPrices::parse(body);
+        QVERIFY(o);
+        QCOMPARE(o->exaltedPerDivine, 256.1);
+        QCOMPARE(o->uniques.size(), 5);
+        QCOMPARE(o->divine.size(), 1); // "divine" 만
+        QVERIFY(NinjaPrices::isUniqueType(QStringLiteral("UniqueAccessories")));
+        QVERIFY(!NinjaPrices::isUniqueType(QStringLiteral("Currency")));
+
+        const auto restricted = NinjaPrices::parseRestricted(
+            "{\"cargoquery\":[{\"title\":{\"name\":\"The Gnashing Sash\"}},{\"title\":{\"name\":\"Ako&#039;s Answer\"}}]}");
+        QVERIFY(restricted);
+        QVERIFY(restricted->contains(QStringLiteral("Ako's Answer")));
+        QVERIFY(!NinjaPrices::parseRestricted("{}"));
+
+        // 모루 강화본(Waistgate Runemastered), 드롭 제한(Gnashing Sash), 매물 5개 미만(Thin Ring) 제외
+        auto best = NinjaPrices::pickBestUnique(o->uniques, {QStringLiteral("Belt")}, *restricted);
+        QVERIFY(best);
+        QCOMPARE(best->name, QStringLiteral("Mageblood"));
+        best = NinjaPrices::pickBestUnique(o->uniques, {QStringLiteral("Ring")}, *restricted);
+        QVERIFY(best);
+        QCOMPARE(best->name, QStringLiteral("Kalandra's Touch"));
+        best = NinjaPrices::pickBestUnique(o->uniques, {}, *restricted);
+        QCOMPARE(best->name, QStringLiteral("Mageblood"));
+        QVERIFY(!NinjaPrices::pickBestUnique(o->uniques, {QStringLiteral("Amulet")}, *restricted));
+
+        // 캐시 + 드롭 제한 목록: 목록을 아직 못 받았으면 거르지 않음
+        NinjaPrices np;
+        const QDateTime t0 = QDateTime::fromSecsSinceEpoch(1000000, QTimeZone::utc());
+        np.seedCache(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), *o, t0);
+        const QStringList belt{QStringLiteral("Belt")};
+        const QStringList ring{QStringLiteral("Ring")};
+        QCOMPARE(np.bestUnique(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), belt, t0)->name,
+                 QStringLiteral("Mageblood"));
+        np.seedCache(QStringLiteral("L"), QStringLiteral("UniqueAccessories"),
+                     *NinjaPrices::parse(R"({"core":{"primary":"divine"},"lines":[
+                         {"name":"The Gnashing Sash","baseType":"Rawhide Belt","category":"Belt","primaryValue":360,"listingCount":5}]})"),
+                     t0);
+        QCOMPARE(np.bestUnique(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), belt, t0)->name,
+                 QStringLiteral("The Gnashing Sash"));
+        np.seedRestricted(*restricted, t0);
+        QVERIFY(!np.bestUnique(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), belt, t0));
+        QVERIFY(!np.bestUnique(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), ring, t0));
+        QVERIFY(!np.bestUnique(QStringLiteral("L"), QStringLiteral("UniqueAccessories"), belt, t0.addSecs(16 * 60)));
+    }
+
+    void rewardOcrUniqueCategories()
+    {
+        // "고유 반지" 같은 줄은 데이터 없이도 고유 종류로 맞춤
+        const GameDb db;
+        QStringList unmatched;
+        const QVector<RewardHit> hits = reward::match(
+            {{QStringLiteral("고유 반지"), {}}, {QStringLiteral("1x 고유 허리띠"), {}}, {QStringLiteral("고유 목걸0l"), {}},
+             {QStringLiteral("Unique Belt"), {}}, {QStringLiteral("고유 한손 철퇴"), {}}, {QStringLiteral("고유 장화"), {}}},
+            db, &unmatched);
+        QCOMPARE(hits.size(), 6);
+        for (const RewardHit& h : hits)
+            QVERIFY(h.unique);
+        QCOMPARE(hits[0].id, QStringLiteral("accessory.ring"));
+        QCOMPARE(hits[0].group, QStringLiteral("UniqueAccessories"));
+        QCOMPARE(hits[0].lang, Lang::Ko);
+        QCOMPARE(hits[1].id, QStringLiteral("accessory.belt"));
+        QCOMPARE(hits[2].id, QStringLiteral("accessory.amulet"));
+        QVERIFY(reward::isLowConfidence(hits[2]));
+        QCOMPARE(hits[3].id, QStringLiteral("accessory.belt"));
+        QCOMPARE(hits[3].lang, Lang::En);
+        QCOMPARE(hits[4].id, QStringLiteral("weapon.onemace"));
+        QCOMPARE(hits[4].group, QStringLiteral("UniqueWeapons"));
+        QCOMPARE(hits[5].id, QStringLiteral("armour.boots"));
+        QVERIFY(unmatched.isEmpty());
+        const auto* boots = reward::uniqueCategory(QStringLiteral("armour.boots"));
+        QVERIFY(boots);
+        QVERIFY(boots->ninjaCategories.contains(QStringLiteral("Socketless Boots")));
+
+        QCOMPARE(reward::uniqueItemText(QStringLiteral("Mageblood"), QStringLiteral("Heavy Belt"), QStringLiteral("Belt")),
+                 QStringLiteral("Item Class: Belts\nRarity: Unique\nMageblood\nHeavy Belt\n--------\n"));
+        QVERIFY(reward::uniqueItemText(QStringLiteral("Makoto"), QStringLiteral("Cursed Blade"),
+                                       QStringLiteral("[Sword|Two Hand Sword]"))
+                    .startsWith(QStringLiteral("Item Class: Two Hand Swords\n")));
+        QVERIFY(reward::uniqueItemText(QStringLiteral("X"), QStringLiteral("Y"), QStringLiteral("[Staff]"))
+                    .startsWith(QStringLiteral("Item Class: Staves\n")));
+
+        if (!haveData)
+            QSKIP("PTS_TEST_DATA 없음");
+        // 클릭 검색용 영문 고유 텍스트가 실제로 고유 아이템으로 파싱되는지
+        struct U { const char* name; const char* base; const char* cat; const char* expect; };
+        for (const U& u : {U{"Mageblood", "Utility Belt", "Belt", "accessory.belt"},
+                           U{"Kalandra's Touch", "Ring", "Ring", "accessory.ring"},
+                           U{"The Fallen Formation", "Lamellar Mail", "Body Armour", "armour.chest"}}) {
+            const auto it = parseText(reward::uniqueItemText(QString::fromUtf8(u.name), QString::fromUtf8(u.base),
+                                                             QString::fromUtf8(u.cat)),
+                                      Game::Poe2);
+            QVERIFY2(it, u.name);
+            QCOMPARE(it->rarityId, QStringLiteral("unique"));
+            QCOMPARE(it->name, QString::fromUtf8(u.name));
+            QCOMPARE(it->category, QString::fromUtf8(u.expect));
+        }
+        // 한국어 화면 표시용 번역
+        QString koType, koName;
+        QVERIFY(dbs[gi(Game::Poe2)].translateItem(Lang::En, Lang::Ko, QStringLiteral("Utility Belt"),
+                                                  QStringLiteral("Mageblood"), &koType, &koName));
+        QVERIFY(!koName.isEmpty());
+        QVERIFY(koName != QStringLiteral("Mageblood"));
+    }
+
     void rewardOcrReadingOrder()
     {
         // 비추이 비교자(A<C, C<B, B<A)에서 깨지던 3상자 계단 배치: 안전하게 정렬되고 모든 인덱스 보존

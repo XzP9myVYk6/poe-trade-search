@@ -3,6 +3,7 @@
 
 #include "core/TradeDb.h"
 
+#include <QHash>
 #include <QRegularExpression>
 
 #include <algorithm>
@@ -26,8 +27,12 @@ int parseCount(QString s)
 struct Candidate {
     QString key;
     QString jamo; // 한글을 자모로 푼 key
-    const StaticEntry* entry = nullptr;
+    QString id;
+    QString name;
+    QString group;
     Lang lang = Lang::Ko;
+    bool unique = false;
+    bool same(const Candidate& o) const { return unique == o.unique && id == o.id; }
 };
 
 // 한글 음절을 초성/중성/종성 자모로 풂. OCR 은 한 획 차이(소멸 -> 소열)로 틀리는 일이 많아서
@@ -62,7 +67,17 @@ std::vector<Candidate> candidates(const GameDb& db)
                 continue;
             const QString key = nameKey(e.text);
             if (key.size() >= 2)
-                out.push_back({key, jamoKey(key), &e, l});
+                out.push_back({key, jamoKey(key), e.id, e.text, e.group, l, false});
+        }
+    }
+    for (const UniqueCategory& c : uniqueCategories()) {
+        for (Lang l : {Lang::Ko, Lang::En}) {
+            const QString prefix = l == Lang::Ko ? QStringLiteral("고유 ") : QStringLiteral("Unique ");
+            for (const QString& label : l == Lang::Ko ? c.ko : c.en) {
+                const QString name = prefix + label;
+                const QString key = nameKey(name);
+                out.push_back({key, jamoKey(key), c.id, name, c.ninjaType, l, true});
+            }
         }
     }
     return out;
@@ -88,6 +103,104 @@ int readableCount(const QString& key)
 }
 
 } // namespace
+
+const QVector<UniqueCategory>& uniqueCategories()
+{
+    auto L = [](std::initializer_list<const char*> xs) {
+        QStringList out;
+        for (const char* x : xs)
+            out << QString::fromUtf8(x);
+        return out;
+    };
+    const QString acc = QStringLiteral("UniqueAccessories");
+    const QString arm = QStringLiteral("UniqueArmours");
+    const QString wep = QStringLiteral("UniqueWeapons");
+    // 한국어/영어 이름은 거래소 category 와 아이템 종류(parser.json) 이름. poe.ninja category 는 stash overview 값
+    static const QVector<UniqueCategory> table = {
+        {QStringLiteral("accessory.ring"), L({"반지"}), L({"Ring"}), acc, L({"Ring"})},
+        {QStringLiteral("accessory.amulet"), L({"목걸이"}), L({"Amulet"}), acc, L({"Amulet"})},
+        {QStringLiteral("accessory.belt"), L({"허리띠"}), L({"Belt"}), acc, L({"Belt"})},
+        {QStringLiteral("accessory"), L({"장신구", "액세서리"}), L({"Accessory", "Jewellery"}), acc, {}},
+        {QStringLiteral("armour.helmet"), L({"투구"}), L({"Helmet"}), arm, L({"Helmet"})},
+        {QStringLiteral("armour.chest"), L({"갑옷"}), L({"Body Armour"}), arm, L({"Body Armour"})},
+        {QStringLiteral("armour.gloves"), L({"장갑"}), L({"Gloves"}), arm, L({"Gloves"})},
+        {QStringLiteral("armour.boots"), L({"장화"}), L({"Boots"}), arm, L({"Boots", "Socketless Boots"})},
+        {QStringLiteral("armour.shield"), L({"방패"}), L({"Shield"}), arm,
+         L({"[CrestShield|Crest Shield]", "[TowerShield|Tower Shield]", "[Targe]"})},
+        {QStringLiteral("armour.buckler"), L({"버클러"}), L({"Buckler"}), arm, L({"[Buckler]"})},
+        {QStringLiteral("armour.quiver"), L({"화살통"}), L({"Quiver"}), arm, L({"[Quiver]"})},
+        {QStringLiteral("armour.focus"), L({"집중구"}), L({"Focus"}), arm, L({"[Focus]"})},
+        {QStringLiteral("armour"), L({"방어구"}), L({"Armour"}), arm, {}},
+        {QStringLiteral("weapon.bow"), L({"활"}), L({"Bow"}), wep, L({"[Bow]"})},
+        {QStringLiteral("weapon.crossbow"), L({"석궁"}), L({"Crossbow"}), wep, L({"[Crossbow]"})},
+        {QStringLiteral("weapon.wand"), L({"마법봉"}), L({"Wand"}), wep, L({"[Wand]"})},
+        {QStringLiteral("weapon.sceptre"), L({"셉터"}), L({"Sceptre"}), wep, L({"[Sceptre]"})},
+        {QStringLiteral("weapon.staff"), L({"지팡이"}), L({"Staff"}), wep, L({"[Staff]"})},
+        {QStringLiteral("weapon.warstaff"), L({"육척봉"}), L({"Quarterstaff"}), wep, L({"[Quarterstaff]"})},
+        {QStringLiteral("weapon.spear"), L({"창"}), L({"Spear"}), wep, L({"[Spear]"})},
+        {QStringLiteral("weapon.dagger"), L({"단검"}), L({"Dagger"}), wep, L({"[Dagger]"})},
+        {QStringLiteral("weapon.talisman"), L({"부적"}), L({"Talisman"}), wep, L({"[Talisman]"})},
+        {QStringLiteral("weapon.onemace"), L({"한손 철퇴"}), L({"One Hand Mace", "One-Handed Mace"}), wep,
+         L({"[Mace|One Hand Mace]"})},
+        {QStringLiteral("weapon.twomace"), L({"양손 철퇴"}), L({"Two Hand Mace", "Two-Handed Mace"}), wep,
+         L({"[Mace|Two Hand Mace]"})},
+        {QStringLiteral("weapon.onesword"), L({"한손검"}), L({"One Hand Sword", "One-Handed Sword"}), wep,
+         L({"[Sword|One Hand Sword]"})},
+        {QStringLiteral("weapon.twosword"), L({"양손검"}), L({"Two Hand Sword", "Two-Handed Sword"}), wep,
+         L({"[Sword|Two Hand Sword]"})},
+        {QStringLiteral("weapon"), L({"무기"}), L({"Weapon"}), wep, {}},
+        {QStringLiteral("jewel"), L({"주얼"}), L({"Jewel"}), QStringLiteral("UniqueJewels"), {}},
+        {QStringLiteral("flask"), L({"플라스크"}), L({"Flask"}), QStringLiteral("UniqueFlasks"), {}},
+        {QStringLiteral("flask.charm"), L({"호신부"}), L({"Charm"}), QStringLiteral("UniqueCharms"), {}},
+    };
+    return table;
+}
+
+const UniqueCategory* uniqueCategory(const QString& id)
+{
+    for (const UniqueCategory& c : uniqueCategories()) {
+        if (c.id == id)
+            return &c;
+    }
+    return nullptr;
+}
+
+QString stackableItemText(const QString& name, Lang lang)
+{
+    // 중첩 개수를 넣어 교환 페이지 연결
+    return lang == Lang::En
+               ? QStringLiteral("Item Class: Stackable Currency\nRarity: Currency\n%1\n--------\nStack Size: 1/10\n").arg(name)
+               : QStringLiteral("아이템 종류: 재화\n아이템 희귀도: 화폐\n%1\n--------\n중첩 개수: 1/10\n").arg(name);
+}
+
+QString uniqueItemText(const QString& name, const QString& baseType, const QString& ninjaCategory)
+{
+    // poe.ninja category ("[Sword|Two Hand Sword]", "Body Armour") -> 영문 아이템 종류 ("Two Hand Swords", "Body Armours")
+    QString c = ninjaCategory;
+    if (c.startsWith(QLatin1Char('[')) && c.endsWith(QLatin1Char(']')))
+        c = c.mid(1, c.size() - 2);
+    if (const int bar = c.indexOf(QLatin1Char('|')); bar >= 0)
+        c = c.mid(bar + 1);
+    static const QHash<QString, QString> special = {
+        {QStringLiteral("Staff"), QStringLiteral("Staves")},
+        {QStringLiteral("Quarterstaff"), QStringLiteral("Quarterstaves")},
+        {QStringLiteral("Focus"), QStringLiteral("Foci")},
+        {QStringLiteral("Gloves"), QStringLiteral("Gloves")},
+        {QStringLiteral("Boots"), QStringLiteral("Boots")},
+        {QStringLiteral("Socketless Boots"), QStringLiteral("Boots")},
+        {QStringLiteral("CrestShield"), QStringLiteral("Shields")},
+        {QStringLiteral("Crest Shield"), QStringLiteral("Shields")},
+        {QStringLiteral("TowerShield"), QStringLiteral("Shields")},
+        {QStringLiteral("Tower Shield"), QStringLiteral("Shields")},
+        {QStringLiteral("Targe"), QStringLiteral("Shields")},
+    };
+    QString cls;
+    if (c == QStringLiteral("Flask"))
+        cls = baseType.contains(QStringLiteral("Mana")) ? QStringLiteral("Mana Flasks") : QStringLiteral("Life Flasks");
+    else
+        cls = special.value(c, c + QLatin1Char('s'));
+    return QStringLiteral("Item Class: %1\nRarity: Unique\n%2\n%3\n--------\n").arg(cls, name, baseType);
+}
 
 int splitQuantity(const QString& line, QString* rest)
 {
@@ -176,11 +289,11 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
                              : maxLen >= 4 ? std::max(similarity(key, c.key), similarity(jamo, c.jamo))
                                            : 0.0;
             if (s > bestScore) {
-                if (best && best->entry->id != c.entry->id)
+                if (best && !best->same(c))
                     secondScore = std::max(secondScore, bestScore);
                 best = &c;
                 bestScore = s;
-            } else if (best && best->entry->id != c.entry->id) {
+            } else if (best && !best->same(c)) {
                 secondScore = std::max(secondScore, s);
             }
         }
@@ -205,9 +318,10 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
             continue;
         }
         RewardHit h;
-        h.id = best->entry->id;
-        h.name = best->entry->text;
-        h.group = best->entry->group;
+        h.id = best->id;
+        h.name = best->name;
+        h.group = best->group;
+        h.unique = best->unique;
         h.lang = best->lang;
         h.qty = qty;
         h.score = bestScore;

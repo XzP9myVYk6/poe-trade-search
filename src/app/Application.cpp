@@ -201,7 +201,7 @@ bool Application::start(QString* error)
     rewardDeps.db = [this]() -> const GameDb* { return &m_dbs[gi(Game::Poe2)]; };
     rewardDeps.ninja = m_ninja;
     rewardDeps.dataDir = m_dataDir;
-    rewardDeps.search = [this](const RewardHit& hit) { searchReward(hit); };
+    rewardDeps.search = [this](const QString& itemText) { searchReward(itemText); };
     rewardDeps.notify = [this](const QString& msg) { notify(msg); };
     m_rewardScan = new RewardScan(std::move(rewardDeps), this);
 
@@ -695,14 +695,9 @@ void Application::showParsedItem(const ParsedItem& it)
         priceCheck();
 }
 
-void Application::searchReward(const RewardHit& hit)
+void Application::searchReward(const QString& text)
 {
-    // OCR 로 맞춘 일괄 교환 아이템을 클립보드 텍스트처럼 만들어 기존 검색 창으로 (중첩 개수를 넣어 교환 페이지 연결)
-    const QString text = hit.lang == Lang::En
-                             ? QStringLiteral("Item Class: Stackable Currency\nRarity: Currency\n%1\n--------\nStack Size: 1/10\n")
-                                   .arg(hit.name)
-                             : QStringLiteral("아이템 종류: 재화\n아이템 희귀도: 화폐\n%1\n--------\n중첩 개수: 1/10\n")
-                                   .arg(hit.name);
+    // OCR 로 맞춘 보상 아이템을 클립보드 텍스트처럼 만든 것을 기존 검색 창으로
     platform::focusGame();
     m_lastGame = Game::Poe2;
     if (auto item = parseItem(text, Game::Poe2))

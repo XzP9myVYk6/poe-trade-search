@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/RewardOcr.h"
+#include "net/NinjaPrices.h"
 
 #include <QImage>
 #include <QObject>
@@ -18,7 +19,7 @@ namespace pts {
 
 struct Config;
 struct GameDb;
-class NinjaPrices;
+
 class OcrCompareDialog;
 class PaddleModels;
 class PaddleOcr;
@@ -37,7 +38,7 @@ public:
         std::function<const GameDb*()> db; // PoE2 데이터 (매번 가져옴: 갱신되면 바뀜)
         NinjaPrices* ninja = nullptr;
         QString dataDir; // 마지막 캡처 저장 (ocr/last.png)
-        std::function<void(const RewardHit&)> search;
+        std::function<void(const QString& itemText)> search; // 클립보드 형식 아이템 텍스트로 거래소 검색
         std::function<void(const QString&)> notify;
     };
 
@@ -71,6 +72,8 @@ private:
     void finishResult(const OcrTrial& trial, const QVector<RewardHit>& hits, const QStringList& unmatched);
     void present(const OcrTrial& trial, const QVector<RewardHit>& hits, const QStringList& unmatched); // 시세 받고 결과 창
     void showResult();
+    std::optional<NinjaPrices::UniqueLine> bestUnique(const RewardHit& hit) const; // 고유 종류 줄의 최고 시세
+    QString uniqueDisplayName(const NinjaPrices::UniqueLine& u, Lang lang) const;
     void showNotice(const QString& notice); // 인식 결과 없이 이유만 결과 창에 (새 스캔 결과는 비움)
     void addNotice(const QString& notice);  // 이번 스캔 결과 창에 같이 보일 안내
     void resetScan();                       // 새로 읽기 전에 이번 스캔 상태 비움

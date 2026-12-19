@@ -149,8 +149,15 @@ QStringList lineTexts(const QVector<OcrLine>& lines)
 RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::move(deps)), m_popup(new RewardPopup)
 {
     connect(m_popup, &RewardPopup::searchRequested, this, [this](const RewardHit& hit) {
-        if (m_d.search)
-            m_d.search(hit);
+        if (!m_d.search)
+            return;
+        if (!hit.unique) {
+            m_d.search(reward::stackableItemText(hit.name, hit.lang));
+            return;
+        }
+        // 고유 종류 줄: 표시한 최고 시세 고유로 검색
+        if (const auto best = bestUnique(hit))
+            m_d.search(reward::uniqueItemText(best->name, best->baseType, best->category));
     });
     connect(m_popup, &RewardPopup::reselectRequested, this, &RewardScan::reselect);
     connect(m_popup, &RewardPopup::compareRequested, this, &RewardScan::compare);
@@ -196,6 +203,25 @@ RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::m
             showResult();
         }
     });
+}
+
+std::optional<NinjaPrices::UniqueLine> RewardScan::bestUnique(const RewardHit& hit) const
+{
+    if (!m_d.ninja || !hit.unique)
+        return std::nullopt;
+    const reward::UniqueCategory* cat = reward::uniqueCategory(hit.id);
+    return m_d.ninja->bestUnique(league(), hit.group, cat ? cat->ninjaCategories : QStringList{});
+}
+
+QString RewardScan::uniqueDisplayName(const NinjaPrices::UniqueLine& u, Lang lang) const
+{
+    // 한국어 화면이면 고유 이름을 한국어로 (못 바꾸면 영문 그대로)
+    const GameDb* db = m_d.db ? m_d.db() : nullptr;
+    QString koType, koName;
+    if (lang == Lang::Ko && db && db->translateItem(Lang::En, Lang::Ko, u.baseType, u.name, &koType, &koName)
+        && !koName.isEmpty())
+        return koName;
+    return u.name;
 }
 
 void RewardScan::addNotice(const QString& notice)
@@ -605,7 +631,15 @@ void RewardScan::showResult()
     const QString lg = league();
     QStringList types;
     for (const RewardHit& h : m_hits) {
-        RewardPopup::Row row{h, m_d.ninja ? m_d.ninja->divine(lg, h.group, h.id) : std::nullopt};
+        RewardPopup::Row row{h, std::nullopt, {}};
+        if (h.unique) {
+            if (const auto best = bestUnique(h)) {
+                row.unitDivine = best->divine;
+                row.bestName = uniqueDisplayName(*best, h.lang);
+            }
+        } else if (m_d.ninja) {
+            row.unitDivine = m_d.ninja->divine(lg, h.group, h.id);
+        }
         view.rows.push_back(row);
         if (!types.contains(h.group))
             types << h.group;

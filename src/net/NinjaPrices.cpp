@@ -10,10 +10,15 @@
 #include <QNetworkRequest>
 #include <QUrlQuery>
 
+#include <algorithm>
+
 namespace pts {
 namespace {
 constexpr qint64 kFreshSeconds = 15 * 60;
 constexpr qint64 kRetrySeconds = 60;
+constexpr qint64 kRestrictedFreshSeconds = 24 * 60 * 60;
+constexpr qint64 kRestrictedRetrySeconds = 10 * 60;
+constexpr int kMinUniqueListings = 5; // 매물 몇 개짜리 호가는 튐
 
 bool isFresh(const std::optional<NinjaPrices::Overview>& data, const QDateTime& fetchedAt, const QDateTime& now)
 {
@@ -64,40 +69,137 @@ std::optional<NinjaPrices::Overview> NinjaPrices::parse(const QByteArray& body)
     o.chaosPerDivine = rates.value(QStringLiteral("chaos")).toDouble();
     for (const auto& v : lines.toArray()) {
         const QJsonObject line = v.toObject();
-        const QString id = line.value(QStringLiteral("id")).toString();
         const double value = line.value(QStringLiteral("primaryValue")).toDouble();
-        if (!id.isEmpty() && value > 0)
+        if (value <= 0)
+            continue;
+        const QString category = line.value(QStringLiteral("category")).toString();
+        const QString name = line.value(QStringLiteral("name")).toString();
+        if (!category.isEmpty() && !name.isEmpty()) {
+            o.uniques.push_back({name, line.value(QStringLiteral("baseType")).toString(), category, value,
+                                 line.value(QStringLiteral("listingCount")).toInt()});
+            continue;
+        }
+        const QString id = line.value(QStringLiteral("id")).toString();
+        if (!id.isEmpty())
             o.divine.insert(id, value);
     }
     o.divine.insert(QStringLiteral("divine"), 1.0);
     return o;
 }
 
+std::optional<QSet<QString>> NinjaPrices::parseRestricted(const QByteArray& body)
+{
+    const QJsonValue rows = QJsonDocument::fromJson(body).object().value(QStringLiteral("cargoquery"));
+    if (!rows.isArray())
+        return std::nullopt;
+    QSet<QString> out;
+    for (const auto& v : rows.toArray()) {
+        QString name = v.toObject().value(QStringLiteral("title")).toObject().value(QStringLiteral("name")).toString();
+        // cargo 는 이름을 HTML 이스케이프해서 줌 (Ako&#039;s Answer)
+        name.replace(QStringLiteral("&#039;"), QStringLiteral("'"));
+        name.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+        name.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+        name.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+        name.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+        name.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+        if (!name.isEmpty())
+            out.insert(name);
+    }
+    return out;
+}
+
+std::optional<NinjaPrices::UniqueLine> NinjaPrices::pickBestUnique(const QVector<UniqueLine>& lines,
+                                                                   const QStringList& categories,
+                                                                   const QSet<QString>& restricted)
+{
+    const UniqueLine* best = nullptr;
+    for (const UniqueLine& u : lines) {
+        if (!categories.isEmpty() && !categories.contains(u.category))
+            continue;
+        if (restricted.contains(u.name) || u.listings < kMinUniqueListings)
+            continue;
+        // 보상으로 받는 건 기본 고유. 모루 강화본은 받은 뒤 만드는 것
+        if (u.baseType.startsWith(QStringLiteral("Runeforged ")) || u.baseType.startsWith(QStringLiteral("Runemastered ")))
+            continue;
+        if (!best || u.divine > best->divine)
+            best = &u;
+    }
+    return best ? std::optional<UniqueLine>(*best) : std::nullopt;
+}
+
 NinjaPrices::NinjaPrices(QObject* parent) : QObject(parent), m_network(new QNetworkAccessManager(this))
 {
+}
+
+void NinjaPrices::prepare(QNetworkRequest& request) const
+{
+    request.setHeader(QNetworkRequest::UserAgentHeader,
+                      QStringLiteral("PoeTradeSearch/%1 (https://github.com/%2)")
+                          .arg(QStringLiteral(PTS_VERSION), QStringLiteral(PTS_HOMEPAGE_REPO)));
+    request.setRawHeader("Accept", "application/json");
+    request.setTransferTimeout(8000);
+}
+
+void NinjaPrices::fetchRestricted()
+{
+    const QDateTime now = QDateTime::currentDateTimeUtc();
+    if (m_restrictedLoading || (m_restrictedAt.isValid() && m_restrictedAt.secsTo(now) < kRestrictedFreshSeconds)
+        || (m_restrictedRetryAt.isValid() && now < m_restrictedRetryAt))
+        return;
+    m_restrictedLoading = true;
+    QUrl url(QStringLiteral("https://www.poe2wiki.net/w/api.php"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("action"), QStringLiteral("cargoquery"));
+    q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    q.addQueryItem(QStringLiteral("tables"), QStringLiteral("items"));
+    q.addQueryItem(QStringLiteral("fields"), QStringLiteral("items.name"));
+    q.addQueryItem(QStringLiteral("where"),
+                   QStringLiteral("items.rarity=\"Unique\" AND (items.is_drop_restricted=1 OR items.drop_enabled=0)"));
+    q.addQueryItem(QStringLiteral("limit"), QStringLiteral("500"));
+    url.setQuery(q);
+    QNetworkRequest request(url);
+    prepare(request);
+    QNetworkReply* reply = m_network->get(request);
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        m_restrictedLoading = false;
+        const QDateTime finishedAt = QDateTime::currentDateTimeUtc();
+        std::optional<QSet<QString>> parsed;
+        if (reply->error() == QNetworkReply::NoError)
+            parsed = parseRestricted(reply->readAll());
+        if (parsed && !parsed->isEmpty()) {
+            m_restricted = std::move(*parsed);
+            m_restrictedAt = finishedAt;
+            m_restrictedRetryAt = {};
+        } else {
+            qWarning().noquote() << "poe2wiki drop-restricted fetch failed:" << reply->errorString();
+            m_restrictedRetryAt = finishedAt.addSecs(kRestrictedRetrySeconds);
+        }
+        reply->deleteLater();
+        emit updated();
+    });
 }
 
 void NinjaPrices::fetch(const QString& league, const QStringList& groups)
 {
     const QDateTime now = QDateTime::currentDateTimeUtc();
-    for (const QString& type : expandTypes(groups)) {
+    const QStringList types = expandTypes(groups);
+    if (std::any_of(types.begin(), types.end(), isUniqueType))
+        fetchRestricted();
+    for (const QString& type : types) {
         if (type.isEmpty() || league.isEmpty())
             continue;
         Entry& e = m_cache[key(league, type)];
         if (e.loading || isFresh(e.data, e.fetchedAt, now) || (e.retryAt.isValid() && now < e.retryAt))
             continue;
         e.loading = true;
-        QUrl url(QStringLiteral("https://poe.ninja/poe2/api/economy/exchange/current/overview"));
+        QUrl url(isUniqueType(type) ? QStringLiteral("https://poe.ninja/poe2/api/economy/stash/current/item/overview")
+                                    : QStringLiteral("https://poe.ninja/poe2/api/economy/exchange/current/overview"));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("league"), league);
         q.addQueryItem(QStringLiteral("type"), type);
         url.setQuery(q);
         QNetworkRequest request(url);
-        request.setHeader(QNetworkRequest::UserAgentHeader,
-                          QStringLiteral("PoeTradeSearch/%1 (https://github.com/%2)")
-                              .arg(QStringLiteral(PTS_VERSION), QStringLiteral(PTS_HOMEPAGE_REPO)));
-        request.setRawHeader("Accept", "application/json");
-        request.setTransferTimeout(8000);
+        prepare(request);
         QNetworkReply* reply = m_network->get(request);
         const QString k = key(league, type);
         connect(reply, &QNetworkReply::finished, this, [this, k, reply]() {
@@ -130,6 +232,8 @@ bool NinjaPrices::isLoading(const QString& league, const QStringList& groups) co
     for (const QString& type : expandTypes(groups)) {
         const auto it = m_cache.constFind(key(league, type));
         if (it != m_cache.constEnd() && it->loading)
+            return true;
+        if (m_restrictedLoading && isUniqueType(type))
             return true;
     }
     return false;
@@ -211,6 +315,24 @@ bool NinjaPrices::hasError(const QString& league, const QStringList& groups, con
             return true;
     }
     return false;
+}
+
+std::optional<NinjaPrices::UniqueLine> NinjaPrices::bestUnique(const QString& league, const QString& type,
+                                                               const QStringList& categories, const QDateTime& now) const
+{
+    const QDateTime ts = now.isValid() ? now : QDateTime::currentDateTimeUtc();
+    const auto it = m_cache.constFind(key(league, type));
+    if (it == m_cache.constEnd() || !isFresh(it->data, it->fetchedAt, ts))
+        return std::nullopt;
+    return pickBestUnique(it->data->uniques, categories, m_restricted);
+}
+
+void NinjaPrices::seedRestricted(QSet<QString> names, const QDateTime& fetchedAt)
+{
+    m_restricted = std::move(names);
+    m_restrictedAt = fetchedAt;
+    m_restrictedRetryAt = {};
+    m_restrictedLoading = false;
 }
 
 void NinjaPrices::seedCache(const QString& league, const QString& type, Overview overview, const QDateTime& fetchedAt)
