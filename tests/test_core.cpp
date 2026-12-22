@@ -3589,6 +3589,51 @@ not json
         QCOMPARE(*rarity->value, -15.0);
     }
 
+    void poe2PragmatismCharmSlotQuery()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")), QByteArrayLiteral(R"json(
+            {"result":[{"id":"explicit","entries":[
+                {"id":"explicit.stat_2582079000","text":"호신부 슬롯 #개"},
+                {"id":"explicit.stat_1416292992","text":"호신부 슬롯 #개 보유"},
+                {"id":"explicit.stat_554899692","text":"호신부 슬롯 #개(일반)"}
+            ]}]}
+        )json")));
+        GameDb data[2];
+        QVERIFY(data[gi(Game::Poe2)][Lang::Ko].load(tmp.path()));
+        ItemParser parser(kw, data, &checked);
+        auto item = parser.parse(QStringLiteral(
+            "아이템 종류: 갑옷\n아이템 희귀도: 고유\n실용주의\n마지 판금 갑옷\n--------\n"
+            "아이템 레벨: 80\n--------\n"
+            "{ 고유 속성 부여 — 호신부 }\n호신부 슬롯 +2(1-3)개\n"),
+            Game::Poe2, {});
+        QVERIFY(item && item->mods.size() == 1);
+        QVERIFY(item->mods[0].checked);
+
+        const char* global = "explicit.stat_554899692";
+        const char* local = "explicit.stat_2582079000";
+        const auto query = searchQuery(*item, defaultFilterState(*item), false);
+        QCOMPARE(activeStat(query, global).value(QStringLiteral("value")).toObject()
+                     .value(QStringLiteral("min")).toDouble(), 2.0);
+        QVERIFY(activeStat(query, local).isEmpty());
+
+        item->lang = Lang::En;
+        item->name = QStringLiteral("Pragmatism");
+        item->type = QStringLiteral("Maji Platemail");
+        // 영어 거래소에 같은 문구로 등록된 두 explicit ID
+        auto& slot = item->mods[0].cands[0];
+        slot.anyIds = {QString::fromLatin1(local), QStringLiteral("explicit.stat_1416292992")};
+        const auto english = searchQuery(*item, defaultFilterState(*item), false);
+        QVERIFY(!activeStat(english, global).isEmpty());
+        QVERIFY(activeStat(english, local).isEmpty());
+
+        item->type = QStringLiteral("Explorer Armour");
+        const auto legacy = searchQuery(*item, defaultFilterState(*item), false);
+        QVERIFY(!activeStat(legacy, local).isEmpty());
+        QVERIFY(activeStat(legacy, global).isEmpty());
+    }
+
     void poe2UnusableWarningHeader()
     {
         if (!haveData)

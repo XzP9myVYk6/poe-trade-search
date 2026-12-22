@@ -208,6 +208,9 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
                              QVector<StatCountGroup>& countGroups)
 {
     QVector<StatQuery> stats;
+    const bool isMajiPragmatism = it.game == Game::Poe2 && it.rarityId == QStringLiteral("unique") &&
+                                  ((it.name == QStringLiteral("Pragmatism") && it.type == QStringLiteral("Maji Platemail")) ||
+                                   (it.name == QStringLiteral("실용주의") && it.type == QStringLiteral("마지 판금 갑옷")));
     // 옵션 줄
     double resSum = 0;
     bool resAny = false;
@@ -225,10 +228,13 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
         }
         if (it.isWarrant && (m.tier > 0 || m.exactIds.size() > 1)) // 아래에서 count 그룹으로
             continue;
+        // 1.0 실용주의의 호신부 슬롯은 거래소에서 전역 옵션 ID로 색인됨.
+        const bool useGlobalCharmSlots = isMajiPragmatism && (c->id == QStringLiteral("explicit.stat_2582079000") ||
+                                                            c->id == QStringLiteral("explicit.stat_1416292992"));
         // 문구가 같은 stat 여럿 (지팡이/마법봉/집중구 "more Spell Damage" 등): 그중 아무거나 하나 (EE2 trivial-merge).
         // 비로그인 검색은 count 그룹이 4개면 "Query is too complex" 로 거부돼서, 이런 옵션은 전부 count 그룹 하나에
         // 모으고 최소 개수 = 옵션 수로 둠 (같은 문구 stat 끼리는 한 아이템에 같이 붙지 않음)
-        if (c->anyIds.size() > 1 && m.checked && !m.lockedOff && !m.optionStat && !it.isWarrant) {
+        if (!useGlobalCharmSlots && c->anyIds.size() > 1 && m.checked && !m.lockedOff && !m.optionStat && !it.isWarrant) {
             bool overlap = false;
             for (const QString& id : c->anyIds) {
                 for (const StatQuery& o : anyGroup.valued)
@@ -242,7 +248,7 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
             }
         }
         StatQuery q;
-        q.id = c->id;
+        q.id = useGlobalCharmSlots ? QStringLiteral("explicit.stat_554899692") : c->id;
         q.disabled = !m.checked || m.lockedOff;
         if (m.optionStat) {
             q.option = c->option;
