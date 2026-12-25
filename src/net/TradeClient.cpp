@@ -285,6 +285,7 @@ TradeClient::SearchResult TradeClient::parseSearchReply(int status, const QByteA
 {
     SearchResult r;
     r.error = error;
+    r.rateLimited = status == 429;
     if (!error.isEmpty()) {
         const QString message = apiError(data);
         r.tooComplex = status == 400 &&
@@ -443,22 +444,27 @@ void TradeClient::fetchListings(Game g, Lang server, const QString& searchId, co
         }, token);
 }
 
-void TradeClient::exchange(Game g, Lang server, const QString& league, const QString& have, const QString& want,
-                           ExchangeFn cb, quint64 token)
+QJsonObject TradeClient::exchangeQuery(const QString& have, const QString& want)
 {
     QJsonObject ex;
     ex.insert(QStringLiteral("status"), QJsonObject{{QStringLiteral("option"), QStringLiteral("online")}});
     ex.insert(QStringLiteral("have"), QJsonArray{have});
     ex.insert(QStringLiteral("want"), QJsonArray{want});
-    const QJsonObject body{{QStringLiteral("exchange"), ex}};
+    return {{QStringLiteral("exchange"), ex}};
+}
 
+void TradeClient::exchange(Game g, Lang server, const QString& league, const QString& have, const QString& want,
+                           ExchangeFn cb, quint64 token)
+{
+    const QJsonObject body = exchangeQuery(have, want);
     post(Policy::Exchange, endpoints::exchange(g, server, league), QJsonDocument(body).toJson(QJsonDocument::Compact),
-         [cb](int, const QByteArray& data, const QString& error) {
+         [cb](int status, const QByteArray& data, const QString& error) {
              ExchangeResult r;
              if (error.isEmpty())
                  r = parseExchangeReply(data);
              else
                  r.error = error;
+             r.rateLimited = status == 429;
              cb(r);
          },
          token);

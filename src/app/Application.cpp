@@ -47,6 +47,12 @@ const QString kPause = QStringLiteral("{pause}");
 const QString kRestart = QStringLiteral("{restart}");
 const QString kLink = QStringLiteral("{link}");
 const QString kOcr = QStringLiteral("{ocr}");
+
+bool usesExchangePage(const Config& config, const ParsedItem& item)
+{
+    // 쌓이는 화폐는 즉시 구입 일반 검색 매물이 거의 없어 교환 페이지를 엶 (초대장 등 안 쌓이는 건 일반 검색)
+    return config.exchangeSearch && !item.exchangeId.isEmpty() && item.stackSize > 0;
+}
 } // namespace
 
 Application::Application(const QString& dataDir, QObject* parent) : QObject(parent), m_dataDir(dataDir)
@@ -722,7 +728,10 @@ void Application::refreshRateLimit()
         return;
     const RateLimiter::Status st = m_client->rateLimitStatus(TradeClient::Policy::Search);
     m_popup->setRateLimitStatus(st);
-    if (m_popup->isVisible() && st.hasActivity()) {
+    const bool exchangeWaiting = m_popup->hasItem() && usesExchangePage(m_cfg, m_popup->parsedItem()) &&
+                                 m_client->waitMs(TradeClient::Policy::Exchange) > 0;
+    m_popup->setTradeRateLimited(st.waitMs > 0 || exchangeWaiting);
+    if (m_popup->isVisible() && (st.hasActivity() || exchangeWaiting)) {
         if (!m_rateTimer.isActive())
             m_rateTimer.start();
     } else {
@@ -753,35 +762,48 @@ void Application::openTrade()
 {
     if (!m_popup->hasItem())
         return;
+    m_client->cancel(m_openTradeToken);
+    m_openTradeToken = 0;
+    m_popup->setSearchBusy(false);
+    auto openBrowser = [this](const QUrl& url) {
+        if (QDesktopServices::openUrl(url))
+            m_popup->hide();
+    };
     const QUrl fallback = m_popup->directTradeSearch();
     if (!fallback.isEmpty()) {
-        if (QDesktopServices::openUrl(fallback))
-            m_popup->hide();
+        openBrowser(fallback);
         return;
     }
-    m_client->cancel(m_openTradeToken);
-    m_openTradeToken = m_client->newToken();
-    const quint64 token = m_openTradeToken;
 
     const SearchSnapshot snapshot = m_popup->searchSnapshot();
     const ParsedItem& it = snapshot.item;
     const Game g = it.game;
     const QString league = m_cfg.leagueFor(g);
     const Lang server = snapshot.server;
+    const bool searchWaiting = m_client->waitMs(TradeClient::Policy::Search) > 0;
 
-    // 쌓이는 화폐는 즉시 구입 일반 검색 매물이 거의 없어 교환 페이지를 엶 (초대장 등 안 쌓이는 건 일반 검색)
-    const bool exchangePage = m_cfg.exchangeSearch && !it.exchangeId.isEmpty() && it.stackSize > 0;
-    if (exchangePage) {
+    if (usesExchangePage(m_cfg, it)) {
         const QString want = Rates::exchangePayFor(g, it.exchangeId);
+        const QUrl directUrl = endpoints::redirectExchange(
+            g, server, league, QJsonDocument(TradeClient::exchangeQuery(want, it.exchangeId)).toJson(QJsonDocument::Compact));
+        if (searchWaiting || m_client->waitMs(TradeClient::Policy::Exchange) > 0) {
+            openBrowser(directUrl);
+            return;
+        }
+        const quint64 token = m_openTradeToken = m_client->newToken();
         m_popup->setSearchBusy(true);
         // 시세 조회와 같은 방향: 화폐를 내고 이 아이템을 받는 판매 매물
         m_client->exchange(
             g, server, league, want, it.exchangeId,
-            [this, token, g, server, league](const TradeClient::ExchangeResult& r) {
+            [this, token, g, server, league, directUrl](const TradeClient::ExchangeResult& r) {
                 if (token != m_openTradeToken)
                     return;
                 m_openTradeToken = 0;
                 m_popup->setSearchBusy(false);
+                if (r.rateLimited) {
+                    showPopupMessage(QStringLiteral("거래소 요청 제한"), QStringLiteral("거래소가 요청을 제한했습니다."), directUrl);
+                    return;
+                }
                 if (!r.error.isEmpty() && fallBackToGlobal(server)) {
                     openTrade(); // 카카오 응답 없음 -> 글로벌 거래소로
                     return;
@@ -810,12 +832,11 @@ void Application::openTrade()
     const QJsonObject& q = req.query;
     const QUrl directUrl = endpoints::redirectSearch(g, req.server, league, QJsonDocument(q).toJson(QJsonDocument::Compact));
 
-    if (m_cfg.serverRedirect) {
-        m_openTradeToken = 0;
-        QDesktopServices::openUrl(directUrl);
-        m_popup->hide();
+    if (m_cfg.serverRedirect || searchWaiting) {
+        openBrowser(directUrl);
         return;
     }
+    const quint64 token = m_openTradeToken = m_client->newToken();
     m_popup->setSearchBusy(true);
     m_client->search(
         g, req.server, league, q,
@@ -824,6 +845,10 @@ void Application::openTrade()
                 return;
             m_openTradeToken = 0;
             m_popup->setSearchBusy(false);
+            if (r.rateLimited) {
+                showPopupMessage(QStringLiteral("거래소 요청 제한"), QStringLiteral("거래소가 요청을 제한했습니다."), directUrl);
+                return;
+            }
             if (r.tooComplex) {
                 showPopupMessage(QStringLiteral("검색 조건이 너무 복잡합니다"),
                                  QStringLiteral("선택한 필터 조합이 비로그인 검색 한도를 넘었습니다.\n"

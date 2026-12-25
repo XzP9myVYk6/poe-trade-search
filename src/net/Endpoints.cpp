@@ -23,6 +23,14 @@ QString web(Game g, Lang server)
 {
     return base(server) + (g == Game::Poe1 ? QStringLiteral("/trade") : QStringLiteral("/trade2"));
 }
+
+QUrl withQuery(QUrl url, const QByteArray& queryJson)
+{
+    // QUrlQuery 는 '+' 와 '%XX' 를 그대로 둬서 서버가 공백/다른 글자로 읽음 -> 값 전체를 직접 인코딩
+    url.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(queryJson))),
+                 QUrl::StrictMode);
+    return url;
+}
 } // namespace
 
 QString base(Lang server)
@@ -69,11 +77,12 @@ QUrl webExchange(Game g, Lang server, const QString& league, const QString& id)
 QUrl redirectSearch(Game g, Lang server, const QString& league, const QByteArray& queryJson)
 {
     // 원본 server_redirect: 브라우저가 직접 검색 POST 를 대신하도록
-    QUrl u(web(g, server) + QStringLiteral("/search/") + realmPath(g) + enc(league));
-    // QUrlQuery 는 '+' 와 '%XX' 를 그대로 둬서 서버가 공백/다른 글자로 읽음 -> 값 전체를 직접 인코딩
-    u.setQuery(QStringLiteral("q=") + QString::fromLatin1(QUrl::toPercentEncoding(QString::fromUtf8(queryJson))),
-               QUrl::StrictMode);
-    return u;
+    return withQuery(QUrl(web(g, server) + QStringLiteral("/search/") + realmPath(g) + enc(league)), queryJson);
+}
+
+QUrl redirectExchange(Game g, Lang server, const QString& league, const QByteArray& queryJson)
+{
+    return withQuery(QUrl(web(g, server) + QStringLiteral("/exchange/") + realmPath(g) + enc(league)), queryJson);
 }
 
 QString itemSymbol(const QString& name)

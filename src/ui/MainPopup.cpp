@@ -2659,11 +2659,16 @@ void MainPopup::showPriceContextMenu(const QPoint& pos)
 
 void MainPopup::setSearchBusy(bool busy)
 {
-    m_search->setEnabled(!busy);
-    if (busy)
-        m_search->setText(QStringLiteral("거래소 여는 중..."));
-    else
-        setDirectTradeSearch(m_directTradeSearch);
+    m_searchBusy = busy;
+    updateTradeButton();
+}
+
+void MainPopup::setTradeRateLimited(bool limited)
+{
+    if (m_tradeRateLimited == limited)
+        return;
+    m_tradeRateLimited = limited;
+    updateTradeButton();
 }
 
 void MainPopup::setDirectTradeSearch(const QUrl& url)
@@ -2671,11 +2676,26 @@ void MainPopup::setDirectTradeSearch(const QUrl& url)
     m_directTradeSearch = url;
     if (!url.isEmpty() && !m_webLookupStarted)
         setPriceText(m_priceText, QStringLiteral("#ff7676"));
-    if (m_search->isEnabled())
-        m_search->setText(url.isEmpty() ? QStringLiteral("거래소에서 찾기") : QStringLiteral("거래소에서 직접 검색"));
-    m_search->setToolTip(url.isEmpty()
-                            ? QStringLiteral("지금 조건으로 거래소 웹 페이지를 엽니다. 팝업은 Esc 로 닫습니다")
-                            : QStringLiteral("브라우저에서 같은 조건으로 검색합니다. 거래소 로그인이 필요할 수 있습니다."));
+    updateTradeButton();
+}
+
+void MainPopup::updateTradeButton()
+{
+    const bool browser = m_tradeRateLimited || !m_directTradeSearch.isEmpty();
+    const bool busy = m_searchBusy && !browser;
+    m_search->setEnabled(!busy);
+    if (browser)
+        m_search->setText(QStringLiteral("거래소에서 직접 검색"));
+    else if (busy)
+        m_search->setText(QStringLiteral("거래소 여는 중..."));
+    else
+        m_search->setText(QStringLiteral("거래소에서 찾기"));
+    if (m_tradeRateLimited)
+        m_search->setToolTip(QStringLiteral("브라우저에서 같은 조건을 엽니다. 거래소 요청 제한은 브라우저에도 적용될 수 있습니다."));
+    else if (browser)
+        m_search->setToolTip(QStringLiteral("브라우저에서 같은 조건으로 검색합니다. 거래소 로그인이 필요할 수 있습니다."));
+    else
+        m_search->setToolTip(QStringLiteral("지금 조건으로 거래소 웹 페이지를 엽니다. 팝업은 Esc 로 닫습니다"));
 }
 
 void MainPopup::keyPressEvent(QKeyEvent* e)

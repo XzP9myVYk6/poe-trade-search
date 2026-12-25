@@ -79,6 +79,7 @@ public:
     static QVector<Listing> parseFetchListings(const QJsonArray& res);
 
     static ExchangeResult parseExchangeReply(const QByteArray& data);
+    static QJsonObject exchangeQuery(const QString& have, const QString& want);
     void exchange(Game g, Lang server, const QString& league, const QString& have, const QString& want,
                   ExchangeFn cb, quint64 token = 0) override;
     void setThrottleListener(ThrottleFn fn) override { m_throttleListener = std::move(fn); }

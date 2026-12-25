@@ -24,6 +24,7 @@ public:
         bool tooComplex = false;
         bool invalidQuery = false; // 400 code 2 "Invalid query": 끝난 리그로 검색해도 이렇게 옴
         bool unreachable = false;  // 서버 응답 없음 (5xx, 연결 실패·시간 초과)
+        bool rateLimited = false;
     };
     struct PriceProgress {
         QVector<Listing> listings; // 이번에 새로 받은 것
@@ -37,6 +38,7 @@ public:
         QVector<Listing> listings;
         int total = 0;
         QString error;
+        bool rateLimited = false;
     };
     using ProgressFn = std::function<void(const PriceProgress&)>;
     using PriceDoneFn = std::function<void(const PriceProgress& all, const QString& error)>;

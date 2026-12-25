@@ -97,6 +97,7 @@ public:
     void setRateLimitStatus(const RateLimiter::Status& status);
     void clearPrices();
     void setSearchBusy(bool busy);
+    void setTradeRateLimited(bool limited);
     void setDirectTradeSearch(const QUrl& url);
     QUrl directTradeSearch() const { return m_directTradeSearch; }
 
@@ -145,6 +146,7 @@ private:
     void clearRows();
     void installActivator(QWidget* w);
     void markStale();
+    void updateTradeButton();
     void applyPresetAndRender();
     void applyRangeAndRender();
     void copyWarrantEnglish();
@@ -322,6 +324,8 @@ private:
     QLabel* m_rateLimit = nullptr; // "요청 가능 4/5" / "요청 대기 7초" (호버 시 3구간 상세)
 
     QPushButton* m_search;
+    bool m_searchBusy = false;
+    bool m_tradeRateLimited = false;
     QUrl m_directTradeSearch;
     QPushButton* m_copyEnglish;
 

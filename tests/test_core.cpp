@@ -464,6 +464,14 @@ private slots:
         QVERIFY2(!q.contains(QLatin1Char('+')), qPrintable(q));
         QCOMPARE(QUrlQuery(u).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded),
                  QStringLiteral("{\"a\":\"1+1 50%\"}"));
+
+        const auto exchange = TradeClient::exchangeQuery(QStringLiteral("exalted"), QStringLiteral("divine"));
+        const auto exchangeUrl = endpoints::redirectExchange(Game::Poe2, Lang::Ko, QStringLiteral("Conquerors of Wraeclast"),
+                                                              QJsonDocument(exchange).toJson(QJsonDocument::Compact));
+        QCOMPARE(exchangeUrl.host(), QStringLiteral("poe.kakaogames.com"));
+        QCOMPARE(exchangeUrl.path(), QStringLiteral("/trade2/exchange/poe2/Conquerors of Wraeclast"));
+        QCOMPARE(QJsonDocument::fromJson(QUrlQuery(exchangeUrl).queryItemValue(QStringLiteral("q"), QUrl::FullyDecoded).toUtf8())
+                     .object(), exchange);
     }
 
     void searchComplexityError()
@@ -568,7 +576,10 @@ private slots:
         QVERIFY(TradeClient::parseSearchReply(503, {}, err).unreachable);
         QVERIFY(TradeClient::parseSearchReply(0, {}, QStringLiteral("Operation canceled")).unreachable);
         QVERIFY(!TradeClient::parseSearchReply(400, R"({"error":{"code":2,"message":"Invalid query"}})", err).unreachable);
-        QVERIFY(!TradeClient::parseSearchReply(429, {}, err).unreachable);
+        const auto blocked = TradeClient::parseSearchReply(429, {}, err);
+        QVERIFY(blocked.rateLimited);
+        QVERIFY(!blocked.unreachable);
+        QVERIFY(!TradeClient::parseSearchReply(503, {}, err).rateLimited);
         QVERIFY(!TradeClient::parseSearchReply(200, R"({"id":"a","total":0,"result":[]})", QString()).unreachable);
 
         QCOMPARE(TradeClient::serverOf(endpoints::search(Game::Poe2, Lang::Ko, QStringLiteral("Standard"))), std::optional<Lang>(Lang::Ko));

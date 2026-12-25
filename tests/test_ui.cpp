@@ -305,6 +305,28 @@ private slots:
         popup.setRateLimitStatus(s3);
         QCOMPARE(lbl->text(), QStringLiteral("요청 대기 8초"));
         QVERIFY(lbl->styleSheet().contains(QStringLiteral("#e07a6f")));
+
+        QPushButton* trade = nullptr;
+        for (auto* button : popup.findChildren<QPushButton*>()) {
+            if (button->text() == QStringLiteral("거래소에서 찾기")) {
+                trade = button;
+                break;
+            }
+        }
+        QVERIFY(trade);
+        popup.setSearchBusy(true);
+        QVERIFY(!trade->isEnabled());
+        popup.setTradeRateLimited(true);
+        QVERIFY(trade->isEnabled());
+        QCOMPARE(trade->text(), QStringLiteral("거래소에서 직접 검색"));
+        QSignalSpy openRequested(&popup, &MainPopup::openTradeRequested);
+        trade->click();
+        QCOMPARE(openRequested.count(), 1);
+        popup.setTradeRateLimited(false);
+        QVERIFY(!trade->isEnabled());
+        popup.setSearchBusy(false);
+        QVERIFY(trade->isEnabled());
+        QCOMPARE(trade->text(), QStringLiteral("거래소에서 찾기"));
     }
 
     // #9: matchers.ndjson 이 없어도 matchers.tried 가 있으면 매 시작마다 stale 로 보지 않음
