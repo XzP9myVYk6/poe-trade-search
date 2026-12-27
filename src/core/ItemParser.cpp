@@ -950,8 +950,9 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
                 x.tier = hdrTier;
                 x.affix = hdrAffix;
                 // 고급 복사에서 이름 일부가 "(...)" 로 줄어 나오는 경우 ("지도에 바란의 시타델(...) 등장")
-                if (t.contains(QStringLiteral("(...)")))
-                    t = t.remove(QStringLiteral("(...)")).simplified();
+                // 허무의 산물처럼 핵심노드 이름 뒤에 빈 괄호가 붙기도 함.
+                if (t.contains(QStringLiteral("(...)")) || t.contains(QStringLiteral("()")))
+                    t = t.remove(QStringLiteral("(...)")).remove(QStringLiteral("()")).simplified();
                 const QString withRanges = text::stripDashSuffix(t).trimmed();
                 t = text::stripAdvancedRanges(withRanges).trimmed();
                 x.display = t;

@@ -3600,6 +3600,33 @@ not json
         QCOMPARE(*rarity->value, -15.0);
     }
 
+    void poe2FromNothingKeystoneQuery()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")), QByteArrayLiteral(R"json(
+            {"result":[{"id":"explicit","entries":[
+                {"id":"explicit.stat_2422708892|61942","text":"반경 야생의 군주 내 패시브 스킬이 트리와 연결되지 않아도 할당 가능"},
+                {"id":"explicit.stat_2422708892|32349","text":"반경 거인의 피 내 패시브 스킬이 트리와 연결되지 않아도 할당 가능"}
+            ]}]}
+        )json")));
+        GameDb data[2];
+        QVERIFY(data[gi(Game::Poe2)][Lang::Ko].load(tmp.path()));
+        ItemParser parser(kw, data, &checked);
+        const auto item = parser.parse(QStringLiteral(
+            "아이템 종류: 주얼\n아이템 희귀도: 고유\n허무의 산물\n다이아몬드\n--------\n"
+            "중복 사용 제한: 1\n적용 반경: 작게\n--------\n아이템 레벨: 81\n--------\n"
+            "{ 고유 속성 부여 }\n"
+            "반경 야생의 군주() 내 패시브 스킬이 트리와 연결되지 않아도 할당 가능 — 변경이 불가능한 값\n"
+            "--------\n타락\n"), Game::Poe2, {});
+        QVERIFY(item && item->corrupted);
+        QCOMPARE(item->mods.size(), 1);
+        QVERIFY(item->mods[0].checked && item->mods[0].optionStat);
+        const auto query = searchQuery(*item, defaultFilterState(*item), false);
+        const auto stat = activeStat(query, "explicit.stat_2422708892");
+        QCOMPARE(stat.value(QStringLiteral("value")).toObject().value(QStringLiteral("option")).toInt(), 61942);
+    }
+
     void poe2PragmatismCharmSlotQuery()
     {
         QTemporaryDir tmp;
