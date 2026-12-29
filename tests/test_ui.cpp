@@ -1156,6 +1156,86 @@ private slots:
             QVERIFY(!mod.checked);
     }
 
+    void rememberedOptionsReturnOnNextSearch()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")), QByteArrayLiteral(R"json(
+            {"result":[
+                {"id":"implicit","entries":[{"id":"implicit.stat_9001","text":"+# to Intelligence"}]},
+                {"id":"explicit","entries":[{"id":"explicit.stat_9002","text":"#% increased Stun Threshold"}]}
+            ]}
+        )json")));
+        GameDb dbs[2];
+        GameDb& gdb = dbs[gi(Game::Poe2)];
+        QVERIFY(gdb[Lang::En].load(tmp.path()));
+        const QString path = tmp.filePath(QStringLiteral("Checked.txt"));
+        CheckedStore checked;
+        checked.load(path);
+        ItemParser parser(m_kw, dbs, &checked);
+        const QString clip = QStringLiteral(
+            "Item Class: Body Armours\nRarity: Rare\n%1\nTest Plate\n--------\nItem Level: 80\n--------\n"
+            "{ Implicit Modifier }\n+12 to Intelligence\n"
+            "{ Suffix Modifier \"of Resolve\" (Tier: 3) }\n25% increased Stun Threshold\n");
+        const auto first = parser.parse(clip.arg(QStringLiteral("Havoc Shell")), Game::Poe2, {});
+        QVERIFY(first);
+        QCOMPARE(first->top, QStringLiteral("armour"));
+        QCOMPARE(first->mods.size(), 2);
+        QCOMPARE(first->mods[0].modType, QStringLiteral("implicit"));
+        QCOMPARE(first->mods[1].tier, 3);
+
+        MainPopup popup(m_kw);
+        connect(&popup, &MainPopup::rememberToggled, &popup, [&](const QString& id, const QString& top, bool on) {
+            checked.toggle(id, top, on);
+            QVERIFY(checked.save());
+        });
+        popup.showItem(*first, &gdb, Config::defaults(), Lang::En);
+        const auto rows = popup.findChildren<FilterRow*>();
+        QCOMPARE(rows.size(), 2);
+        for (FilterRow* row : rows) {
+            QVERIFY(!row->isChecked());
+            auto* label = row->findChild<ToggleLabel*>();
+            QVERIFY(label);
+            QTest::mouseClick(label, Qt::RightButton);
+            QVERIFY(row->isChecked());
+        }
+        QComboBox* preset = nullptr;
+        for (auto* combo : popup.findChildren<QComboBox*>()) {
+            if (combo->findText(QStringLiteral("프리셋: 베이스")) >= 0) {
+                preset = combo;
+                break;
+            }
+        }
+        QVERIFY(preset);
+        preset->setCurrentIndex(preset->findData(static_cast<int>(Preset::Base)));
+        for (const ParsedMod& mod : popup.collectItem().mods)
+            QVERIFY(!mod.checked);
+        preset->setCurrentIndex(preset->findData(static_cast<int>(Preset::Default)));
+        for (const ParsedMod& mod : popup.collectItem().mods)
+            QVERIFY(mod.checked);
+
+        QVERIFY(checked.load(path));
+        QCOMPARE(checked.entries().size(), 2);
+        const auto next = parser.parse(clip.arg(QStringLiteral("Viper Shell")), Game::Poe2, {});
+        QVERIFY(next);
+        QCOMPARE(next->mods.size(), 2);
+        popup.showItem(*next, &gdb, Config::defaults(), Lang::En);
+        const auto snapshot = popup.searchSnapshot();
+        for (const ParsedMod& mod : snapshot.item.mods)
+            QVERIFY(mod.autoChecked && mod.checked);
+        const auto context = snapshot.requestContext(QStringLiteral("Standard"), false);
+        const auto query = buildTradeQuery(snapshot.item, snapshot.state, m_kw, &gdb, context).query;
+        const auto groups = query.value(QStringLiteral("query")).toObject().value(QStringLiteral("stats")).toArray();
+        QVERIFY(!groups.isEmpty());
+        const auto filters = groups.first().toObject().value(QStringLiteral("filters")).toArray();
+        QCOMPARE(filters.size(), 2);
+        QCOMPARE(filters[0].toObject().value(QStringLiteral("id")).toString(), QStringLiteral("implicit.stat_9001"));
+        QCOMPARE(filters[1].toObject().value(QStringLiteral("id")).toString(), QStringLiteral("explicit.stat_9002"));
+
+        for (const ParsedMod& mod : applyPreset(*next, Preset::Exact, 0, nullptr).mods)
+            QVERIFY(mod.checked);
+    }
+
     // 코드 점검(v0.0.48): 값 완화를 바꿔도 손으로 바꾼 체크는 유지, 일반/교환 줄은 따로, 새 아이템은 "더 불러오기" 상태를 물려받지 않음
     void auditPopupFixes()
     {

@@ -160,6 +160,8 @@ ParsedItem applyPreset(const ParsedItem& parsed, Preset p, int rangePct, ItemFil
                                       m.modType == QStringLiteral("desecrated");
             if (m.lockedOff)
                 m.checked = false;
+            else if (m.autoChecked)
+                m.checked = true;
             else if (m.checked && (m.modType == QStringLiteral("fractured") || m.rangeLocked ||
                                    (it.category == QStringLiteral("jewel.cluster") && m.optionStat)))
                 continue;

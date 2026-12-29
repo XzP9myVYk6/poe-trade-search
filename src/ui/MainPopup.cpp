@@ -1613,8 +1613,10 @@ void MainPopup::renderRows()
         connect(r, &FilterRow::rememberToggled, this, [this, i](bool on) {
             if (i >= 0 && i < m_item.mods.size())
                 m_item.mods[i].autoChecked = on;
-            if (i >= 0 && i < m_parsed.mods.size())
+            if (i >= 0 && i < m_parsed.mods.size()) {
                 m_parsed.mods[i].autoChecked = on;
+                m_parsed.mods[i].checked = on;
+            }
             const ParsedMod& m = m_item.mods[i];
             emit rememberToggled(m.statKey, m_item.top, on);
             markStale();

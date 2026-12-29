@@ -418,17 +418,8 @@ ParsedMod ItemParser::buildMod(const ParsedItem& it, const TradeDb& db, const Ma
                      mod.modType != QStringLiteral("desecrated");
     mod.totalRes = mod.resistance && opt.autoCheckTotalRes;
     mod.lockedOff = m_kw.isDisabled(pe.key);
-    if (mod.lockedOff) {
+    if (mod.lockedOff)
         mod.checked = false;
-    } else if (m_checked && mod.modType != QStringLiteral("implicit") && (mod.tier == 0 || mod.tier < 3)) {
-        const QString key = mod.cands[mod.selected].group == QStringLiteral("pseudo")
-                                ? db.stat(mod.cands[mod.selected].entry).key
-                                : mod.statKey;
-        if (m_checked->isChecked(mod.statKey, it.top) || m_checked->isChecked(key, it.top)) {
-            mod.checked = true;
-            mod.autoChecked = true;
-        }
-    }
 
     return mod;
 }
@@ -1412,6 +1403,20 @@ std::optional<ParsedItem> ItemParser::parse(const QString& input, Game game, con
                 }
             }
             it.checkLevel = true;
+        }
+    }
+
+    // 우클릭으로 저장한 옵션은 아이템별 기본 체크 규칙을 적용한 뒤 켬.
+    if (m_checked) {
+        for (ParsedMod& mod : it.mods) {
+            const ModCandidate* candidate = mod.current();
+            if (!candidate || mod.lockedOff || mod.unmatched)
+                continue;
+            const QString pseudoKey = candidate->group == QStringLiteral("pseudo") ? db.stat(candidate->entry).key : QString();
+            if (m_checked->isChecked(mod.statKey, it.top) || m_checked->isChecked(pseudoKey, it.top)) {
+                mod.checked = true;
+                mod.autoChecked = true;
+            }
         }
     }
 
