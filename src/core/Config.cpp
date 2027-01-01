@@ -222,6 +222,12 @@ void Config::migrate()
             shortcuts.insert(at, Shortcut{0x56, 5, kOcrShortcutText, QStringLiteral("poe2")});
         }
     }
+    if (configVersion < 15) {
+        // v15: 거래소 PoE2 가격 옵션에 엑잘티드+카오스+신성이 생김 -> 예전 기본값(엑잘티드+신성)만 전환
+        // (사용자가 직접 바꾼 값은 유지)
+        if (priceCurrencyPoe2 == QStringLiteral("exalted_divine"))
+            priceCurrencyPoe2 = QStringLiteral("exalted_chaos_divine");
+    }
     configVersion = kConfigVersion;
     migrated = true;
 }

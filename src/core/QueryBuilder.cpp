@@ -317,9 +317,11 @@ QVector<TradeChoice> indexedChoices()
 
 QVector<TradeChoice> priceCurrencies(Game g)
 {
-    // 카카오 거래소 /api/trade(2)/data/filters 의 price 옵션 표기 그대로 (자주 쓰는 것만)
+    // 카카오 거래소 /api/trade(2)/data/filters 의 price 옵션 표기 그대로 (자주 쓰는 것만).
+    // exalted_chaos_divine 은 PoE2 에만 있고 (PoE1 은 "Unknown currency type" 으로 거절), 카카오도 영문 표기라 번역해 씀
     if (g == Game::Poe2) {
         return {{QString(), QStringLiteral("엑잘티드 오브 상당 아이템")},
+                {QStringLiteral("exalted_chaos_divine"), QStringLiteral("엑잘티드, 카오스, 신성한 오브")},
                 {QStringLiteral("exalted_divine"), QStringLiteral("엑잘티드 오브 및 신성한 오브")},
                 {QStringLiteral("exalted"), QStringLiteral("엑잘티드 오브")},
                 {QStringLiteral("divine"), QStringLiteral("신성한 오브")},

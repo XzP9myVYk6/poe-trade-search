@@ -2095,12 +2095,36 @@ not json
         const Config d = Config::defaults();
         QCOMPARE(d.tradeStatus, QStringLiteral("securable"));
         QCOMPARE(d.priceCurrencyFor(Game::Poe1), QStringLiteral("chaos_divine"));
-        QCOMPARE(d.priceCurrencyFor(Game::Poe2), QStringLiteral("exalted_divine"));
+        QCOMPARE(d.priceCurrencyFor(Game::Poe2), QStringLiteral("exalted_chaos_divine"));
         for (Game g : {Game::Poe1, Game::Poe2}) {
             bool found = false;
             for (const TradeChoice& pc : priceCurrencies(g))
                 found = found || pc.id == d.priceCurrencyFor(g);
             QVERIFY(found);
+        }
+        for (const TradeChoice& pc : priceCurrencies(Game::Poe1))
+            QVERIFY(pc.id != QStringLiteral("exalted_chaos_divine")); // PoE1 거래소는 거절함
+
+        // v14 -> v15: PoE2 예전 기본값만 새 기본값으로. 직접 고른 값, 등가물, v15 에서 다시 고른 값은 유지
+        struct Case { int ver; QString options; QString poe2; };
+        const QVector<Case> cases = {
+            {14, QStringLiteral("\"price_currency_poe2\":\"exalted_divine\""), QStringLiteral("exalted_chaos_divine")},
+            {14, QString(), QStringLiteral("exalted_chaos_divine")},
+            {14, QStringLiteral("\"price_currency_poe2\":\"divine\""), QStringLiteral("divine")},
+            {14, QStringLiteral("\"price_currency_poe2\":\"\""), QString()},
+            {15, QStringLiteral("\"price_currency_poe2\":\"exalted_divine\""), QStringLiteral("exalted_divine")},
+        };
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QString path = tmp.filePath(QStringLiteral("config.txt"));
+        for (const Case& t : cases) {
+            QVERIFY(json::writeRaw(path, QStringLiteral("{\"config_version\":%1,\"options\":{%2},\"shortcuts\":[]}")
+                                             .arg(t.ver).arg(t.options).toUtf8()));
+            Config c;
+            QVERIFY(c.load(path));
+            QCOMPARE(c.priceCurrencyPoe2, t.poe2);
+            QCOMPARE(c.priceCurrency, QStringLiteral("chaos_divine"));
+            QCOMPARE(c.configVersion, Config::kConfigVersion);
         }
     }
 

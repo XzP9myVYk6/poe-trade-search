@@ -80,6 +80,64 @@ private slots:
         QVERIFY2(m_kw.load(QStringLiteral(":/data/parser.json"), &err), qPrintable(err));
     }
 
+    void priceCurrencyComboIcons()
+    {
+        // 묶음 화폐는 화폐마다 아이콘 하나씩: 엑잘티드+카오스+신성이 엑잘티드+신성과 똑같이 보이면 안 됨
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        const QVector<QPair<QString, QColor>> icons = {{QStringLiteral("엑잘"), QColor(Qt::yellow)},
+                                                       {QStringLiteral("카오스"), QColor(Qt::red)},
+                                                       {QStringLiteral("디바인"), QColor(Qt::blue)}};
+        MainPopup popup(m_kw);
+        GameDb db;
+        const Config cfg = Config::defaults();
+        ParsedItem item;
+        item.game = Game::Poe2;
+        item.rarityId = QStringLiteral("rare");
+        item.type = QStringLiteral("태양의 목걸이");
+        popup.showItem(item, &db, cfg, Lang::Ko);
+        popup.show();
+        QCoreApplication::processEvents();
+        QComboBox* combo = nullptr;
+        for (QComboBox* c : popup.findChildren<QComboBox*>()) {
+            if (c->findData(QStringLiteral("exalted_chaos_divine")) >= 0)
+                combo = c;
+        }
+        QVERIFY(combo);
+        QCOMPARE(popup.searchSnapshot().priceCurrency, QStringLiteral("exalted_chaos_divine"));
+
+        for (const auto& [name, color] : icons) {
+            QPixmap pm(18, 18);
+            pm.fill(color);
+            const QString path = tmp.filePath(QString::number(color.rgb(), 16) + QStringLiteral(".png"));
+            QVERIFY(pm.save(path));
+            popup.setUnitIcon(name, path);
+        }
+        auto colorsOf = [&](const QString& id) {
+            QVector<QColor> out;
+            const int i = combo->findData(id);
+            const QImage img = combo->itemIcon(i).pixmap(combo->iconSize(), 1.0).toImage();
+            for (int x = 9; x < img.width(); x += 20) {
+                const QColor c = img.pixelColor(x, 9);
+                if (c.alpha() > 0)
+                    out << QColor(c.rgb());
+            }
+            return out;
+        };
+        const QColor ex(Qt::yellow), chaos(Qt::red), div(Qt::blue);
+        QCOMPARE(combo->iconSize(), QSize(58, 18));
+        QCOMPARE(colorsOf(QStringLiteral("exalted_chaos_divine")), (QVector<QColor>{ex, chaos, div}));
+        QCOMPARE(colorsOf(QStringLiteral("exalted_divine")), (QVector<QColor>{ex, div}));
+        QCOMPARE(colorsOf(QStringLiteral("chaos")), QVector<QColor>{chaos});
+        QVERIFY(combo->currentText().isEmpty()); // 아이콘만
+
+        item.game = Game::Poe1;
+        popup.showItem(item, &db, cfg, Lang::Ko);
+        QCOMPARE(popup.searchSnapshot().priceCurrency, QStringLiteral("chaos_divine"));
+        QCOMPARE(combo->iconSize(), QSize(38, 18));
+        QCOMPARE(colorsOf(QStringLiteral("chaos_divine")), (QVector<QColor>{chaos, div}));
+    }
+
     void currencyExchangeTabSwitchAndFallback()
     {
         Config cfg = Config::defaults();

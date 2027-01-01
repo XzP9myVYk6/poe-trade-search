@@ -2215,23 +2215,24 @@ void MainPopup::applyUnitIcon(QTableWidgetItem* item) const
 
 void MainPopup::refreshCurrencyCombo()
 {
-    // 화폐 이름 대신 아이콘으로 폭 줄이기: 등가물 = [기준] 등가물, A 또는 신성 = [A][신성], 단일 = [A]
+    // 화폐 이름 대신 아이콘으로 폭 줄이기: 등가물 = [기준][≈], 묶음(exalted_chaos_divine) = [엑잘][카오스][신성], 단일 = [A]
     // 아이콘을 아직 못 받았으면 원래 이름 그대로
     const QString base = m_parsed.game == Game::Poe2 ? QStringLiteral("exalted") : QStringLiteral("chaos");
     const QSize one(18, 18);
+    int cells = 2; // 아이콘 칸 수: 가장 긴 묶음에 맞춤 (PoE1 2칸, PoE2 3칸)
+    for (int i = 0; i < m_currency->count(); ++i)
+        cells = std::max(cells, static_cast<int>(m_currency->itemData(i).toString().count(QLatin1Char('_'))) + 1);
+    const QSize strip(one.width() * cells + 2 * (cells - 1), one.height());
     for (int i = 0; i < m_currency->count(); ++i) {
         const QString id = m_currency->itemData(i).toString();
         const QString full = m_currency->itemData(i, Qt::ToolTipRole).toString();
         QStringList ids;
         QString shortText;
         const bool equiv = id.isEmpty(); // 등가물: [기준 화폐][≈] 를 그림 (글자 없이 폭 줄이기)
-        if (equiv) {
+        if (equiv)
             ids << base;
-        } else if (id.endsWith(QStringLiteral("_divine"))) {
-            ids << id.section(QLatin1Char('_'), 0, 0) << QStringLiteral("divine");
-        } else {
-            ids << id;
-        }
+        else
+            ids = id.split(QLatin1Char('_'));
         QStringList paths;
         for (const QString& c : ids) {
             const QString p = m_unitIcons.value(shortCurrencyName(c));
@@ -2243,7 +2244,7 @@ void MainPopup::refreshCurrencyCombo()
             m_currency->setItemText(i, full.isEmpty() ? m_currency->itemText(i) : full);
             continue;
         }
-        QPixmap pm(one.width() * 2 + 2, one.height());
+        QPixmap pm(strip);
         pm.fill(Qt::transparent);
         {
             QPainter p(&pm);
@@ -2261,7 +2262,7 @@ void MainPopup::refreshCurrencyCombo()
         m_currency->setItemIcon(i, QIcon(pm));
         m_currency->setItemText(i, shortText);
     }
-    m_currency->setIconSize(QSize(one.width() * 2 + 2, one.height()));
+    m_currency->setIconSize(strip);
     m_currency->setToolTip(QStringLiteral("가격 화폐: %1\n(등가물 = 모든 화폐. 색채의 오브 같은 화폐로 올린 매물을 제외하려면 기준 화폐 또는 신성한 오브를 고르세요)")
                                .arg(m_currency->currentData(Qt::ToolTipRole).toString()));
 }
