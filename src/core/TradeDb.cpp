@@ -41,6 +41,13 @@ void splitQualifier(const QString& text, QString* body, QString* qualifier)
 
 } // namespace
 
+QString fullStatId(const QString& id, const QJsonValue& option)
+{
+    if (option.isUndefined() || option.isNull())
+        return id;
+    return id + QLatin1Char('|') + (option.isDouble() ? QString::number(option.toInt()) : option.toString());
+}
+
 bool TradeDb::load(const QString& dir, QString* error)
 {
     *this = TradeDb();
@@ -184,10 +191,7 @@ void TradeDb::resolveScopes(const Keywords& kw, const TradeDb* english)
             continue;
         QString enQ = s.qualifier;
         if (english && english != this) {
-            QString full = s.id;
-            if (!s.option.isUndefined() && !s.option.isNull())
-                full += QLatin1Char('|') + (s.option.isDouble() ? QString::number(s.option.toInt()) : s.option.toString());
-            const int i = english->findStat(full);
+            const int i = english->findStat(fullStatId(s.id, s.option));
             if (i >= 0)
                 enQ = english->stat(i).qualifier;
         }

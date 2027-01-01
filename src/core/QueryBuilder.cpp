@@ -141,9 +141,8 @@ private:
 };
 
 struct StatQuery {
-    QString id; // "explicit.stat_123"
+    QString id; // "explicit.stat_123", 선택지형은 "explicit.stat_123|45"
     OptDouble min, max;
-    QJsonValue option;
     bool disabled = false;
 };
 
@@ -242,7 +241,7 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
             }
             if (!overlap) {
                 for (const QString& id : c->anyIds)
-                    anyGroup.valued.push_back({id, m.min, m.max, {}});
+                    anyGroup.valued.push_back({id, m.min, m.max});
                 ++anyGroup.min;
                 continue;
             }
@@ -251,7 +250,8 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
         q.id = useGlobalCharmSlots ? QStringLiteral("explicit.stat_554899692") : c->id;
         q.disabled = !m.checked || m.lockedOff;
         if (m.optionStat) {
-            q.option = c->option;
+            // 거래소는 stats.json 의 id("stat|번호")를 통째로 받음. 번호를 value.option 으로 나눠 보내면 오류 없이 0건 (PoE1/PoE2 실측)
+            q.id = fullStatId(q.id, c->option);
         } else {
             q.min = m.min;
             q.max = m.max;
@@ -293,9 +293,9 @@ QVector<StatQuery> buildStats(const ParsedItem& it, const ItemFilterState& st, c
         stats.prepend(q);
     }
     if (it.emptyPrefixes > 0 && st.emptyPrefixes.use && st.emptyPrefixes.min > 0)
-        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_prefix_mods"), st.emptyPrefixes.min, std::nullopt, {}});
+        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_prefix_mods"), st.emptyPrefixes.min, std::nullopt});
     if (it.emptySuffixes > 0 && st.emptySuffixes.use && st.emptySuffixes.min > 0)
-        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_suffix_mods"), st.emptySuffixes.min, std::nullopt, {}});
+        stats.push_back({QStringLiteral("pseudo.pseudo_number_of_empty_suffix_mods"), st.emptySuffixes.min, std::nullopt});
     return stats;
 }
 
@@ -515,9 +515,7 @@ TradeQuery buildTradeQuery(const ParsedItem& it, const ItemFilterState& st, cons
             continue;
         QJsonObject f;
         f.insert(QStringLiteral("id"), s.id);
-        QJsonObject v = minMax(s.min, s.max);
-        if (!s.option.isUndefined() && !s.option.isNull())
-            v.insert(QStringLiteral("option"), s.option);
+        const QJsonObject v = minMax(s.min, s.max);
         if (!v.isEmpty())
             f.insert(QStringLiteral("value"), v);
         if (s.disabled)

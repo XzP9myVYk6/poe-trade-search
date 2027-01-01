@@ -30,6 +30,9 @@ struct StatEntry {
     bool optionList = false; // 옵션 목록을 따로 고르는 형식 (사원 방 등) - 자동 매칭 안 함
 };
 
+// 나눠 둔 id 와 옵션을 stats.json 의 원래 id("explicit.stat_123|17")로 합침. 옵션이 없으면 id 그대로
+QString fullStatId(const QString& id, const QJsonValue& option);
+
 struct StatGroup {
     QString id;
     QString label;

@@ -1684,8 +1684,8 @@ private slots:
         bool citOk = false, orgOk = false;
         for (const auto& v : stats) {
             const QJsonObject f = v.toObject();
-            if (f.value(QStringLiteral("id")).toString() == QStringLiteral("implicit.stat_2563183002"))
-                citOk = f.value(QStringLiteral("value")).toObject().value(QStringLiteral("option")).toInt() == 1;
+            if (f.value(QStringLiteral("id")).toString() == QStringLiteral("implicit.stat_2563183002|1"))
+                citOk = !f.contains(QStringLiteral("value"));
             if (f.value(QStringLiteral("id")).toString() == QStringLiteral("implicit.stat_2696470877"))
                 orgOk = true;
         }
@@ -3413,7 +3413,7 @@ not json
         query = searchQuery(exact, st);
         const auto passives = activeStat(query, "enchant.stat_3086156145").value(QStringLiteral("value")).toObject();
         QCOMPARE(passives.value(QStringLiteral("max")).toDouble(), 8.0);
-        QVERIFY(!activeStat(query, "enchant.stat_3948993189").isEmpty());
+        QVERIFY(!activeStat(query, "enchant.stat_3948993189|13").isEmpty());
         QVERIFY(activeStat(query, "enchant.stat_4079888060").isEmpty());
     }
 
@@ -3647,8 +3647,9 @@ not json
         QCOMPARE(item->mods.size(), 1);
         QVERIFY(item->mods[0].checked && item->mods[0].optionStat);
         const auto query = searchQuery(*item, defaultFilterState(*item), false);
-        const auto stat = activeStat(query, "explicit.stat_2422708892");
-        QCOMPARE(stat.value(QStringLiteral("value")).toObject().value(QStringLiteral("option")).toInt(), 61942);
+        // 번호를 value.option 으로 나눠 보내면 거래소가 0건을 돌려주므로 id 에 붙어 있어야 함
+        const auto stat = activeStat(query, "explicit.stat_2422708892|61942");
+        QVERIFY(!stat.isEmpty() && !stat.contains(QStringLiteral("value")));
     }
 
     void poe2PragmatismCharmSlotQuery()
