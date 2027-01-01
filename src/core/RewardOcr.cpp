@@ -83,6 +83,23 @@ std::vector<Candidate> candidates(const GameDb& db)
     return out;
 }
 
+std::vector<Candidate> gemCandidates(const GameDb& db)
+{
+    const QString group = QStringLiteral("gem");
+    std::vector<Candidate> out;
+    for (Lang lang : {Lang::Ko, Lang::En}) {
+        const TradeDb& trade = db[lang];
+        const int count = trade.groupItemCount(group);
+        for (int order = 0; order < count; ++order) {
+            const ItemEntry& item = trade.item(trade.itemAt(group, order));
+            const QString key = nameKey(item.type);
+            if (key.size() >= 2 && item.disc.isEmpty())
+                out.push_back({key, jamoKey(key), item.type, item.type, {}, lang});
+        }
+    }
+    return out;
+}
+
 int letterCount(const QString& key)
 {
     int n = 0;
@@ -171,6 +188,24 @@ QString stackableItemText(const QString& name, Lang lang)
     return lang == Lang::En
                ? QStringLiteral("Item Class: Stackable Currency\nRarity: Currency\n%1\n--------\nStack Size: 1/10\n").arg(name)
                : QStringLiteral("아이템 종류: 재화\n아이템 희귀도: 화폐\n%1\n--------\n중첩 개수: 1/10\n").arg(name);
+}
+
+QString gemItemText(const RewardHit& hit)
+{
+    const bool support = hit.gem == RewardGem::Support;
+    QString text;
+    if (hit.lang == Lang::En) {
+        const QString itemClass = support ? QStringLiteral("Support Gems") : QStringLiteral("Skill Gems");
+        text = QStringLiteral("Item Class: %1\nRarity: Gem\n%2\n--------\n").arg(itemClass, hit.name);
+        if (hit.gemLevel > 0)
+            text += QStringLiteral("Level: %1\n").arg(hit.gemLevel);
+    } else {
+        const QString itemClass = support ? QStringLiteral("보조 젬") : QStringLiteral("스킬 젬");
+        text = QStringLiteral("아이템 종류: %1\n아이템 희귀도: 젬\n%2\n--------\n").arg(itemClass, hit.name);
+        if (hit.gemLevel > 0)
+            text += QStringLiteral("레벨: %1\n").arg(hit.gemLevel);
+    }
+    return text;
 }
 
 QString uniqueItemText(const QString& name, const QString& baseType, const QString& ninjaCategory)
@@ -271,10 +306,26 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
     constexpr double kMinMargin = 0.08;
 
     const std::vector<Candidate> cands = candidates(db);
+    std::optional<std::vector<Candidate>> gems;
+    static const QRegularExpression gemPrefix(
+        QStringLiteral(R"(^(스킬|보조|skill|support)(?:\s*(?:레벨|level)\s*([0-9lI|]{1,2}))?\s*[:：]\s*(.+)$)"),
+        QRegularExpression::CaseInsensitiveOption);
     QVector<RewardHit> hits;
     for (const OcrLine& line : lines) {
         QString rest;
         const int qty = splitQuantity(line.text, &rest);
+        RewardGem gem = RewardGem::None;
+        int gemLevel = 0;
+        const auto prefix = gemPrefix.match(rest);
+        if (prefix.hasMatch()) {
+            const QString kind = prefix.captured(1).toLower();
+            gem = (kind == QStringLiteral("보조") || kind == QStringLiteral("support")) ? RewardGem::Support : RewardGem::Skill;
+            gemLevel = parseCount(prefix.captured(2));
+            rest = prefix.captured(3);
+            if (!gems)
+                gems = gemCandidates(db);
+        }
+        const std::vector<Candidate>& pool = gems && gem != RewardGem::None ? *gems : cands;
         const QString key = nameKey(rest);
         if (letterCount(key) < 2)
             continue;
@@ -283,7 +334,7 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
         const Candidate* best = nullptr;
         double bestScore = 0;
         double secondScore = 0; // best 와 다른 아이템 중 최고
-        for (const Candidate& c : cands) {
+        for (const Candidate& c : pool) {
             const int maxLen = std::max(key.size(), c.key.size());
             const double s = key == c.key  ? 1.0
                              : maxLen >= 4 ? std::max(similarity(key, c.key), similarity(jamo, c.jamo))
@@ -301,9 +352,12 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
 
         bool partial = false;
         if (!fuzzyOk) {
+            best = nullptr;
+            bestScore = 0;
+        }
+        if (!best && gem == RewardGem::None) {
             partial = true;
             // 이름 앞뒤에 다른 글자가 붙은 줄: 이름이 통째로 들어 있으면 가장 긴 이름
-            best = nullptr;
             for (const Candidate& c : cands) {
                 if (c.key.size() >= 4 && key.contains(c.key) && (!best || c.key.size() > best->key.size()))
                     best = &c;
@@ -313,12 +367,13 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
         if (!best) {
             // 못 맞춘 줄은 이름처럼 보이는 것만 (아이콘을 읽은 한자/기호 줄은 버림)
             const int readable = readableCount(key);
-            if (unmatched && readable >= 3 && readable * 10 >= letterCount(key) * 7)
+            if (unmatched && (gem != RewardGem::None || (readable >= 3 && readable * 10 >= letterCount(key) * 7)))
                 unmatched->append(line.text.trimmed());
             continue;
         }
         RewardHit h;
-        h.id = best->id;
+        if (gem == RewardGem::None)
+            h.id = best->id;
         h.name = best->name;
         h.group = best->group;
         h.unique = best->unique;
@@ -328,6 +383,8 @@ QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStrin
         h.partial = partial;
         h.raw = line.text.trimmed();
         h.box = line.box;
+        h.gem = gem;
+        h.gemLevel = gemLevel;
         hits.push_back(h);
     }
     return hits;

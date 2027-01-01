@@ -102,8 +102,10 @@ void score(const Sample& s, const OcrOutput& o, const GameDb& db, bool verbose, 
     QStringList unmatched;
     const QVector<RewardHit> hits = reward::match(o.lines, db, &unmatched);
     QMap<QString, int> got;
-    for (const RewardHit& h : hits)
-        got[h.id] += h.qty;
+    for (const RewardHit& h : hits) {
+        if (h.gem == RewardGem::None)
+            got[h.id] += h.qty;
+    }
     for (auto it = got.cbegin(); it != got.cend(); ++it) {
         if (s.expected.contains(it.key())) {
             ++r->correct;
@@ -119,6 +121,11 @@ void score(const Sample& s, const OcrOutput& o, const GameDb& db, bool verbose, 
             out() << "      | " << l.text << "\n";
         for (auto it = got.cbegin(); it != got.cend(); ++it)
             out() << "      = " << it.key() << " x" << it.value() << (s.expected.contains(it.key()) ? "" : "  (WRONG)") << "\n";
+        for (const RewardHit& h : hits) {
+            if (h.gem != RewardGem::None)
+                out() << "      = " << h.name << (h.gemLevel > 0 ? QStringLiteral(" (레벨 %1)").arg(h.gemLevel) : QString())
+                      << " (거래소 조회)\n";
+        }
     }
 }
 

@@ -2970,6 +2970,56 @@ not json
         QVERIFY(koName != QStringLiteral("Mageblood"));
     }
 
+    void rewardOcrGemSearch()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("stats.json")), QByteArrayLiteral(R"json(
+            {"result":[{"id":"explicit","entries":[{"id":"explicit.stat_1","text":"# to maximum Life"}]}]}
+        )json")));
+        QVERIFY(json::writeRaw(tmp.filePath(QStringLiteral("items.json")), QByteArrayLiteral(R"json(
+            {"result":[{"id":"gem","entries":[
+                {"type":"베리시움 현신"}, {"type":"베리시움 동력 공급"}, {"type":"칼구르의 잔류물"},
+                {"type":"으스스한 기둥"}, {"type":"원통한 망자"}, {"type":"정제의 불길"},
+                {"type":"룬벼림 칼날"}
+            ]}]}
+        )json")));
+        GameDb gemDbs[2];
+        GameDb& db = gemDbs[gi(Game::Poe2)];
+        QVERIFY(db[Lang::Ko].load(tmp.path()));
+        QStringList unmatched;
+        const auto hits = reward::match(
+            {{QStringLiteral("스킬레벨 20:베리시움 현신"), {}},
+             {QStringLiteral("스킬 레벨 20: 베리시움 동력 공급"), {}},
+             {QStringLiteral("스킬 레벨 20: 칼구르의 잔류물"), {}},
+             {QStringLiteral("스킬 레벨 20: 으스스한 기둥"), {}},
+             {QStringLiteral("스킬 레벨 20: 원통한 망자"), {}},
+             {QStringLiteral("보조:정제의불길"), {}},
+             {QStringLiteral("보조: 룬벼림 칼날"), {}},
+             {QStringLiteral("스킬: 베리시움 현신"), {}},
+             {QStringLiteral("스킬: 알 수 없는 보상"), {}}},
+            db, &unmatched);
+        QCOMPARE(hits.size(), 8);
+        QCOMPARE(unmatched, QStringList{QStringLiteral("스킬: 알 수 없는 보상")});
+        ItemParser parser(kw, gemDbs, &checked);
+        for (int i = 0; i < hits.size(); ++i) {
+            const RewardHit& hit = hits[i];
+            QCOMPARE(hit.gem, i == 5 || i == 6 ? RewardGem::Support : RewardGem::Skill);
+            QCOMPARE(hit.gemLevel, i < 5 ? 20 : 0);
+            QVERIFY(hit.group.isEmpty());
+            QCOMPARE(hit.score, 1.0);
+            const auto item = parser.parse(reward::gemItemText(hit), Game::Poe2, {});
+            QVERIFY(item && item->isGem);
+            QCOMPARE(item->type, hit.name);
+            if (hit.gemLevel > 0) {
+                QCOMPARE(item->level, 20);
+                const auto query = searchQuery(*item, defaultFilterState(*item), false);
+                const auto filters = searchFilters(query, "misc_filters");
+                QCOMPARE(filters.value(QStringLiteral("gem_level")).toObject().value(QStringLiteral("min")).toInt(), 20);
+            }
+        }
+    }
+
     void rewardOcrReadingOrder()
     {
         // 비추이 비교자(A<C, C<B, B<A)에서 깨지던 3상자 계단 배치: 안전하게 정렬되고 모든 인덱스 보존

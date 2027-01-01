@@ -151,6 +151,10 @@ RewardScan::RewardScan(Deps deps, QObject* parent) : QObject(parent), m_d(std::m
     connect(m_popup, &RewardPopup::searchRequested, this, [this](const RewardHit& hit) {
         if (!m_d.search)
             return;
+        if (hit.gem != RewardGem::None) {
+            m_d.search(reward::gemItemText(hit));
+            return;
+        }
         if (!hit.unique) {
             m_d.search(reward::stackableItemText(hit.name, hit.lang));
             return;
@@ -615,7 +619,7 @@ void RewardScan::present(const OcrTrial& trial, const QVector<RewardHit>& hits, 
     if (m_d.ninja) {
         QStringList types;
         for (const RewardHit& h : hits) {
-            if (!types.contains(h.group))
+            if (!h.group.isEmpty() && !types.contains(h.group))
                 types << h.group;
         }
         m_d.ninja->fetch(league(), types);
@@ -637,11 +641,11 @@ void RewardScan::showResult()
                 row.unitDivine = best->divine;
                 row.bestName = uniqueDisplayName(*best, h.lang);
             }
-        } else if (m_d.ninja) {
+        } else if (m_d.ninja && !h.group.isEmpty()) {
             row.unitDivine = m_d.ninja->divine(lg, h.group, h.id);
         }
         view.rows.push_back(row);
-        if (!types.contains(h.group))
+        if (!h.group.isEmpty() && !types.contains(h.group))
             types << h.group;
     }
     view.unmatched = m_unmatched;

@@ -331,6 +331,8 @@ void RewardPopup::rebuild(const View& view)
                 d.unitText = QStringLiteral("%1/개").arg(reward::formatPrice(*r.unitDivine, view.exaltedPerDivine));
                 hasUnitCol = true;
             }
+        } else if (r.hit.gem != RewardGem::None) {
+            d.totalText = QStringLiteral("클릭 조회");
         } else {
             d.totalText = view.loading ? QStringLiteral("…")
                                        : (view.priceFailed ? QStringLiteral("조회 실패") : QStringLiteral("시세 없음"));
@@ -404,11 +406,14 @@ void RewardPopup::rebuild(const View& view)
             const QString rowColor = d.isBest ? kGold : kText;
             const QString nameColor = d.lowConf ? kWarn : rowColor;
             const QFont& nameFont = d.isBest ? rowBoldFont : rowFont;
-            auto* nameLabel = new ElidedLabel(r.hit.name, kMaxNameHintWidth, row);
+            const QString name = r.hit.gemLevel > 0
+                                     ? QStringLiteral("%1 (%2레벨)").arg(r.hit.name).arg(r.hit.gemLevel)
+                                     : r.hit.name;
+            auto* nameLabel = new ElidedLabel(name, kMaxNameHintWidth, row);
             nameLabel->setObjectName(QStringLiteral("rewardRowName"));
             nameLabel->setFont(nameFont);
             nameLabel->setStyleSheet(QStringLiteral("color:%1;").arg(nameColor));
-            const int naturalNameW = QFontMetrics(nameFont).horizontalAdvance(r.hit.name) + 4;
+            const int naturalNameW = QFontMetrics(nameFont).horizontalAdvance(name) + 4;
             nameLabel->setMaximumWidth(naturalNameW);
             nameLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
             nameWrap->addWidget(nameLabel, 100);

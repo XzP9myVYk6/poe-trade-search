@@ -706,8 +706,11 @@ void Application::searchReward(const QString& text)
     // OCR 로 맞춘 보상 아이템을 클립보드 텍스트처럼 만든 것을 기존 검색 창으로
     platform::focusGame();
     m_lastGame = Game::Poe2;
-    if (auto item = parseItem(text, Game::Poe2))
+    if (auto item = parseItem(text, Game::Poe2)) {
+        if (item->isGem && item->level > 0)
+            item->checkLevel = true;
         showParsedItem(*item);
+    }
 }
 
 void Application::reopenLast()

@@ -28,7 +28,9 @@ struct OcrOutput {
     QVector<OcrLine> lines;
 };
 
-// 복사(Ctrl+C)가 안 되는 화면 목록(PoE2 탐험 룬 조합 보상 등)의 한 줄을 일괄 교환(static) 아이템으로 맞춘 결과
+// 복사(Ctrl+C)가 안 되는 화면 목록(PoE2 탐험 룬 조합 보상 등)의 한 줄을 거래소 아이템으로 맞춘 결과
+enum class RewardGem { None, Skill, Support };
+
 struct RewardHit {
     QString id;    // static id ("runic-alloy") = poe.ninja id. unique 면 거래소 category ("accessory.ring")
     QString name;  // 맞춘 언어의 이름
@@ -40,6 +42,8 @@ struct RewardHit {
     bool partial = false; // 줄 안에 이름이 들어 있기만 함 ("베리시움 더미" -> 베리시움): 대략값
     QString raw;      // OCR 원문
     QRectF box;
+    RewardGem gem = RewardGem::None;
+    int gemLevel = 0;
 };
 
 // OCR 설정 하나로 돌린 결과 (비교 모드 표 한 줄)
@@ -69,6 +73,7 @@ const UniqueCategory* uniqueCategory(const QString& id);
 
 // 거래소 검색 창으로 넘길 클립보드 형식 텍스트
 QString stackableItemText(const QString& name, Lang lang);
+QString gemItemText(const RewardHit& hit);
 // 영문 고유 아이템 텍스트. ninjaCategory = poe.ninja line.category (아이템 종류 줄을 만들 때 씀)
 QString uniqueItemText(const QString& name, const QString& baseType, const QString& ninjaCategory);
 
@@ -84,7 +89,7 @@ int splitQuantity(const QString& line, QString* rest);
 QString nameKey(const QString& s);
 // 1 - 편집거리 / 긴 쪽 길이
 double similarity(const QString& a, const QString& b);
-// OCR 줄들을 static 아이템 이름(한국어/영어)에 맞춤. 못 맞춘 줄(글자 3개 이상)은 unmatched 로
+// OCR 줄들을 거래소 아이템 이름(한국어/영어)에 맞춤. 못 맞춘 줄(글자 3개 이상)은 unmatched 로
 QVector<RewardHit> match(const QVector<OcrLine>& lines, const GameDb& db, QStringList* unmatched = nullptr);
 
 // 가격 표시: 1 신성 이상이면 "1.25 div", 아니면 엑잘 환산 "16 ex" (환율 모르면 신성 소수)
